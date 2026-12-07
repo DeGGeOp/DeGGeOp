@@ -251,8 +251,8 @@ export const CONFIG = {
     knockdownChance: 1.6,
     /** 넘어진 동안(무방비) 명중률 보너스 */
     downedHitBonus: 0.35,
-    /** 창벽 반격: 속도비 이 이상으로 대기 창병 정면에 달려들면, 공격자가 창병 피해×배율×속도비 만큼 받음 */
-    braceMin: 0.45,
+    /** 창벽 반격: 속도비 이 이상(달리기)으로 대기 창병 정면에 달려들면, 공격자가 창병 피해×배율×속도비 만큼 받음 */
+    braceMin: 0.7,
     braceCounter: 1.4,
   },
   /** 기병 돌파 (자동): 최대 속도의 speedRatio 이상으로 적 부대와 부딪히면 진형을 뚫고 지나감 */
@@ -269,8 +269,8 @@ export const CONFIG = {
     maxTime: 9,
     /** 맞은 병사 넘어짐 시간 배율 (1 = 클립 기본, 무방비 ~1.6초) */
     knockdownRate: [0.85, 1.15] as [number, number],
-    /** 맞은 부대 사기 하락 (병사 1명 칠 때마다, 사기 시스템은 5단계) */
-    moraleHit: 0.6,
+    /** 맞은 부대 사기 하락 (병사 1명 칠 때마다) */
+    moraleHit: 0.9,
     /** 옆으로 튕겨내는 힘 */
     sidePush: 3.2,
   },
@@ -299,6 +299,72 @@ export const CONFIG = {
     horse: { runDrain: 0.75, combatDrain: 0.15, walkDrain: 0.02, recoverIdle: 1.4, chargeImpact: 0.6 },
     /** 지친 모습: 숨 헐떡임/구부정함 강도 */
     fatigueLook: 1,
+  },
+  /**
+   * 사기 (0~100). 0이 되면 패주.
+   * 하락: 사상자(최근 손실이 몰릴수록 더 큼), 측면·후방 공격, 수적 열세, 피로, 근처 아군 패주/전멸, 돌격.
+   * 회복: 적과 떨어져 있을 때 천천히 (최대치는 손실 비율만큼 낮아짐).
+   */
+  morale: {
+    /** 병사 1명 사망당 하락, 최근 손실 1명당 추가 비율 (최근 손실은 recentHalfLife 초마다 절반) */
+    perDeath: 2.6,
+    recentMul: 0.15,
+    recentHalfLife: 8,
+    /** 사상자 비율에 따른 사기 상한: 100 - 손실비율 × capLoss */
+    capLoss: 100,
+    /** 우리 병사를 노리는 적 1명당 초당 하락 (부대 대형 기준 측면 / 후방), 초당 최대 */
+    flankDrain: 0.13,
+    rearDrain: 0.3,
+    positionDrainMax: 7,
+    /** 근처(localRadius) 적/아군 병사 비율이 outnumberedAt 이상이면 초당 (비율-outnumberedAt)×outnumberedDrain */
+    localRadius: 16,
+    outnumberedAt: 1.4,
+    outnumberedDrain: 0.9,
+    /** 스태미나 효율이 낮으면 하락 배율 (1 + (1-효율) × fatigueMul) */
+    fatigueMul: 0.8,
+    /** 개별 타격: 측면 / 후방 명중 시 하락, 화살 명중 시 하락 */
+    flankHit: 0.3,
+    rearHit: 0.6,
+    arrowHit: 0.18,
+    /** 근처(nearbyRadius) 아군 부대 패주 / 전멸 시 하락, 적 부대 패주 시 상승 */
+    nearbyRadius: 45,
+    allyRout: 12,
+    allyDestroyed: 9,
+    enemyRout: 6,
+    /** 교전이 없고 적이 calmRadius 밖이면 초당 회복 */
+    calmRadius: 22,
+    recover: 2.2,
+    /** 병과별 사기 하락 배율 (낮을수록 단단함) */
+    resist: { spear: 0.9, sword: 0.85, archer: 1.25, cavalry: 0.95 } as Record<string, number>,
+    /** 동요(이 값 미만)하면 공격·방어 배율 */
+    waverAt: 20,
+    waverEfficiency: 0.88,
+  },
+  /** 패주: 도망 → 안전해지면 재집결, 두 번째 패주는 붕괴(전장 이탈) */
+  rout: {
+    /** 패주 최소 시간 (초) 후, 적이 safeRadius 안에 없는 시간이 safeTime 이상이면 재집결 */
+    minTime: 7,
+    safeRadius: 26,
+    safeTime: 4,
+    /** 재집결 시 사기 */
+    rallyMorale: 40,
+    /** 남은 병력이 이 비율 미만이면 재집결 불가 (붕괴) */
+    minRallyRatio: 0.25,
+    /** 재집결 가능 횟수 (이후 패주는 붕괴: 맵 밖으로 이탈) */
+    maxRallies: 1,
+    /** 패주 중 방어 배율, 맵 가장자리 이탈 여유 */
+    defenseMul: 0.35,
+    edgeMargin: 6,
+  },
+  /** 측면/후방 공격 보너스 (공격자 위치 기준, 맞는 병사가 바라보는 방향과 비교) */
+  flank: {
+    /** 정면: 각도 < frontAngle, 후방: > rearAngle (도) */
+    frontAngle: 60,
+    rearAngle: 120,
+    hitBonus: { flank: 0.1, rear: 0.18 },
+    damageMul: { flank: 1.15, rear: 1.3 },
+    /** 화살: 뒤에서 맞으면 피해 배율 */
+    arrowRearMul: 1.25,
   },
   /** 디버그 표시 (설정 메뉴) */
   debug: { stamina: false, targets: false },
@@ -329,4 +395,19 @@ export const STAMINA_STAGES: StaminaStage[] = [
 export function staminaStage(stamina: number): StaminaStage {
   for (const s of STAMINA_STAGES) if (stamina >= s.min) return s;
   return STAMINA_STAGES[STAMINA_STAGES.length - 1];
+}
+
+/** 사기 단계 (UI 표시) */
+export interface MoraleState {
+  name: string;
+  color: string;
+}
+
+export function moraleState(morale: number, routing = false, shattered = false): MoraleState {
+  if (shattered) return { name: '붕괴', color: '#9b51e0' };
+  if (routing) return { name: '패주', color: '#eb5757' };
+  if (morale >= 70) return { name: '굳건함', color: '#5aa0ff' };
+  if (morale >= 40) return { name: '안정', color: '#8fc1f0' };
+  if (morale >= CONFIG.morale.waverAt) return { name: '흔들림', color: '#f2c94c' };
+  return { name: '동요', color: '#f2994a' };
 }

@@ -13,7 +13,7 @@ import { Formation, formationCenter, formationFromCenter, computeSlots } from '.
 import { EnemyAI } from '../ai/EnemyAI';
 import { CampaignSave, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
 import { DeployZone } from '../render/DeployZone';
-import { BattleResult, Screens, UnitResult } from '../ui/Screens';
+import { BattleResult, ScenarioKind, Screens, UnitResult } from '../ui/Screens';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
@@ -93,7 +93,7 @@ export class Game {
   private victory = false;
   private start0 = { blue: 0, red: 0 };
   /** 테스트 시나리오 진행 중 (결과 화면 없음) */
-  private scenario: 'sword' | 'spear' | null = null;
+  private scenario: ScenarioKind | null = null;
 
   constructor(container: HTMLElement) {
     this.renderer = new Renderer(container);
@@ -237,17 +237,36 @@ export class Game {
    * 테스트 시나리오: 기병 1부대 vs 검병 1부대(돌파) / 대기 창병 1부대(창벽).
    * 적은 제자리 대기(AI 없음), 아군 기병이 선택된 상태로 바로 시작.
    */
-  private startScenario(kind: 'sword' | 'spear') {
+  private startScenario(kind: ScenarioKind) {
     this.screens.hide();
     this.clearBattle();
     this.stage = null;
     this.scenario = kind;
     this.setPhase('battle');
+    this.paused = false;
+    this.toolbar.update(this.paused, this.speed, false);
+    if (kind === 'flank') {
+      // 대기 진형 창병을 검병 2부대가 정면과 등 뒤에서 협공 → 측면/후방 보너스, 사기 하락, 패주
+      const enemy = this.addUnit('red', 'spear', 0, 12, Math.PI);
+      const front = this.addUnit(PLAYER, 'sword', 0, -6, 0);
+      const rear = this.addUnit(PLAYER, 'sword', 0, 34, Math.PI);
+      this.start0 = { blue: front.aliveCount + rear.aliveCount, red: enemy.aliveCount };
+      this.setSelection([front, rear]);
+      this.screens.scenarioBar('협공 테스트 · 검병 2 (정면+후방) vs 창병', {
+        charge: () => {
+          for (const u of [front, rear]) if (u.alive && enemy.alive) u.orderAttack(enemy);
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(0, 0, 12);
+      this.cam.yaw = -Math.PI / 2 - 0.5;
+      this.cam.setDistance(50);
+      return;
+    }
     const enemy = this.addUnit('red', kind, 0, 12, Math.PI);
     const cav = this.addUnit(PLAYER, 'cavalry', 0, -48, 0);
     this.start0 = { blue: cav.aliveCount, red: enemy.aliveCount };
-    this.paused = false;
-    this.toolbar.update(this.paused, this.speed, false);
     this.setSelection([cav]);
     this.screens.scenarioBar(kind === 'sword' ? '돌파 테스트 · 기병 vs 검병' : '창벽 테스트 · 기병 vs 대기 창병', {
       charge: () => {
@@ -381,13 +400,17 @@ export class Game {
   /** 전투 종료 판정 → 2.5초 뒤 결과 */
   private checkEnd(dt: number) {
     if (this.phase !== 'battle' || this.scenario) return;
-    const blue = this.battle.unitsOf(PLAYER).filter((u) => u.alive).length;
-    const red = this.battle.unitsOf('red').filter((u) => u.alive).length;
+    // 싸울 수 있는 부대 = 살아있고 패주 중이 아닌 부대
+    const active = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && !u.routing).length;
+    const anyAlive = (t: Team) => this.battle.unitsOf(t).some((u) => u.alive);
+    const blue = active(PLAYER);
+    const red = active('red');
     if (this.endT < 0) {
       if (red === 0 || blue === 0) {
         this.victory = red === 0;
         this.endT = 2.5;
-        toast(this.victory ? '적 섬멸! 승리' : '아군 전멸…');
+        if (this.victory) toast(anyAlive('red') ? '적 전원 패주! 승리' : '적 섬멸! 승리');
+        else toast(anyAlive(PLAYER) ? '아군 전원 패주…' : '아군 전멸…');
       }
       return;
     }
@@ -395,10 +418,29 @@ export class Game {
     if (this.endT <= 0) this.showResult();
   }
 
+  /** 패주/재집결/붕괴 알림 */
+  private flushUnitEvents() {
+    const ev = this.battle.events;
+    if (!ev.length) return;
+    const MSG: Record<string, string> = { rout: '패주!', rally: '재집결', shatter: '붕괴! 전장 이탈', destroyed: '전멸' };
+    for (const e of ev) {
+      if (e.kind === 'destroyed' || this.phase !== 'battle') continue;
+      const side = e.unit.team === PLAYER ? '아군' : '적';
+      toast(`${side} ${e.unit.type.name} 부대 ${MSG[e.kind]}`);
+    }
+    ev.length = 0;
+  }
+
   private showResult() {
     this.endT = -1;
     const res = (team: Team): UnitResult[] =>
-      this.battle.unitsOf(team).map((u) => ({ type: u.type.id, alive: u.aliveCount, size: u.type.size, kills: u.kills }));
+      this.battle.unitsOf(team).map((u) => ({
+        type: u.type.id,
+        alive: u.aliveCount,
+        size: u.type.size,
+        kills: u.kills,
+        status: !u.alive ? (u.fled > 0 ? '이탈' : '전멸') : u.shattered ? '붕괴' : u.routing ? '패주' : u.rallies > 0 ? '재집결' : '',
+      }));
     const mine = res(PLAYER);
     const alive = mine.reduce((a, u) => a + u.alive, 0);
     const stars = starsFor(this.victory, alive / Math.max(1, this.start0.blue));
@@ -783,6 +825,7 @@ export class Game {
         this.ai?.update(step);
         this.battle.step(step, this.cam.camera);
         this.checkEnd(step);
+        this.flushUnitEvents();
         left -= step;
       }
     }

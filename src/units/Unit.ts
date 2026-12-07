@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
-import { getHeight } from '../core/Terrain';
+import { getHeight, MAP_HALF } from '../core/Terrain';
 import {
   assignSlots,
   computeSlots,
@@ -31,7 +31,11 @@ export interface UnitWorld {
   targetScore(s: Soldier, t: Soldier): number;
   /** team 의 적 부대 목록 (살아있는 것만) */
   enemyUnits(team: Team): Unit[];
+  /** (x,z) 반경 r 안의 team 병사 수 / 적 병사 수 */
+  countNear(x: number, z: number, r: number, team: Team): { ally: number; enemy: number };
 }
+
+export type UnitEvent = 'rout' | 'rally' | 'shatter' | 'destroyed';
 
 let nextId = 1;
 
@@ -95,8 +99,30 @@ export class Unit {
   version = 0;
   /** 이 부대가 쓰러뜨린 적 수 (결과 화면) */
   kills = 0;
-  /** 사기 0~100 (5단계에서 패주 판정에 사용, 지금은 돌파 피격 등으로 감소만) */
+  /** 사기 0~100. 0이 되면 패주 */
   morale = 100;
+  /** 패주 중 (명령 불가, 도망) */
+  routing = false;
+  /** 붕괴: 재집결 불가, 전장 이탈 */
+  shattered = false;
+  /** 재집결 횟수 */
+  rallies = 0;
+  /** 전장을 이탈한 병사 수 */
+  fled = 0;
+  /** 최근 손실 (반감기 감쇠) */
+  private recentLoss = 0;
+  private routT = 0;
+  private safeT = 0;
+  private moraleScanT = 0;
+  /** 마지막 검사의 측면/후방 공격자 수와 초당 하락량 (디버그/UI) */
+  flankAttackers = 0;
+  rearAttackers = 0;
+  private positionDrain = 0;
+  private outnumberDrain = 0;
+  /** 공격 명령 시 목표가 이미 패주 중이었음 (→ 추격 허용) */
+  private chaseRouted = false;
+  /** 패주/재집결/붕괴/전멸 알림 (Battle 이 연결) */
+  static onEvent?: (u: Unit, e: UnitEvent) => void;
 
   // --- 기병 돌파 ---
   /** 적 진형을 뚫고 지나가는 중 */
@@ -157,7 +183,202 @@ export class Unit {
     this.aliveCount--;
     this.version++;
     this.reformDirty = true;
+    const m = CONFIG.morale;
+    this.recentLoss += 1;
+    this.loseMorale(m.perDeath * (1 + this.recentLoss * m.recentMul));
+    if (this.aliveCount <= 0) Unit.onEvent?.(this, 'destroyed');
   }
+
+  /** 패주 병사가 맵 밖으로 빠져나감 (사망 아님) */
+  onSoldierLeft(_s: Soldier) {
+    this.aliveCount--;
+    this.fled++;
+    this.version++;
+    this.reformDirty = true;
+  }
+
+  // -------------------------------------------------------------------------
+  // 사기
+  // -------------------------------------------------------------------------
+
+  /** 병과 저항·피로가 반영된 사기 하락 */
+  loseMorale(amount: number) {
+    if (this.routing || amount <= 0 || !this.alive) return;
+    const m = CONFIG.morale;
+    const k = (m.resist[this.type.id] ?? 1) * (1 + (1 - this.efficiency) * m.fatigueMul);
+    this.morale = Math.max(0, this.morale - amount * k);
+  }
+
+  gainMorale(amount: number) {
+    if (this.routing || !this.alive) return;
+    this.morale = Math.min(this.moraleCap, this.morale + amount);
+  }
+
+  /** 손실 비율만큼 낮아지는 사기 상한 */
+  get moraleCap() {
+    const lost = (this.type.size - this.aliveCount - this.fled) / this.type.size;
+    return Math.max(0, 100 - lost * CONFIG.morale.capLoss);
+  }
+
+  /** 동요(사기 낮음) 시 공격·방어 배율 */
+  get moraleMul() {
+    const m = CONFIG.morale;
+    return this.morale < m.waverAt ? m.waverEfficiency : 1;
+  }
+
+  /** 명령을 받을 수 있는지 (패주 중엔 불가) */
+  get commandable() {
+    return this.alive && !this.routing;
+  }
+
+  private updateMorale(dt: number, world: UnitWorld) {
+    const m = CONFIG.morale;
+    this.recentLoss *= Math.pow(0.5, dt / m.recentHalfLife);
+    if (this.routing) return;
+    this.moraleScanT -= dt;
+    if (this.moraleScanT <= 0) {
+      this.moraleScanT = 0.5;
+      this.scanThreats(world);
+    }
+    const drain = this.positionDrain + this.outnumberDrain;
+    if (drain > 0) this.loseMorale(drain * dt);
+    else if (this.fightingCount === 0 && !world.nearestEnemy(this.center.x, this.center.z, m.calmRadius, this.team))
+      this.gainMorale(m.recover * dt);
+    // 손실이 쌓이면 사기 상한이 내려가고, 현재 사기도 그쪽으로 끌려 내려감
+    if (this.morale > this.moraleCap) this.morale = Math.max(this.moraleCap, this.morale - 6 * dt);
+    if (this.morale <= 0) this.beginRout();
+  }
+
+  /**
+   * 우리 병사를 노리는 적의 위치를 대형 기준(정면/측면/후방)으로 분류해 초당 하락량 계산,
+   * 근처 수적 열세도 계산.
+   */
+  private scanThreats(world: UnitWorld) {
+    const m = CONFIG.morale;
+    const f = this.formation;
+    const fx = Math.sin(f.facing);
+    const fz = Math.cos(f.facing);
+    const cols = Math.min(f.cols, this.aliveCount);
+    const hw = ((cols - 1) * (f.sx ?? CONFIG.formation.spacingX)) / 2;
+    const hd = formationDepth(this.aliveCount, cols, f.sz) / 2;
+    let flank = 0;
+    let rear = 0;
+    for (const e of world.enemyUnits(this.team)) {
+      if (e.routing) continue;
+      for (const o of e.soldiers) {
+        if (!o.alive || !o.target || o.target.unit !== this) continue;
+        const rx = o.position.x - this.center.x;
+        const rz = o.position.z - this.center.z;
+        const lz = rx * fx + rz * fz; // 앞 +
+        const lx = rx * fz - rz * fx; // 옆
+        const ex = Math.abs(lx) - hw; // 대형 옆으로 벗어난 정도
+        if (ex <= 1.5) {
+          if (lz < -hd * 0.4) rear++;
+        } else if (lz > ex) {
+          // 앞쪽 모서리 → 정면
+        } else if (-lz - hd > ex) rear++;
+        else flank++;
+      }
+    }
+    this.flankAttackers = flank;
+    this.rearAttackers = rear;
+    this.positionDrain = Math.min(m.positionDrainMax, flank * m.flankDrain + rear * m.rearDrain);
+    // 수적 열세 (교전 중이거나 적이 가까울 때만)
+    const c = world.countNear(this.center.x, this.center.z, m.localRadius, this.team);
+    const ratio = c.enemy / Math.max(1, c.ally);
+    this.outnumberDrain = c.enemy > 0 && ratio > m.outnumberedAt ? (ratio - m.outnumberedAt) * m.outnumberedDrain : 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // 패주
+  // -------------------------------------------------------------------------
+
+  private beginRout() {
+    if (this.routing || !this.alive) return;
+    this.routing = true;
+    this.shattered = this.rallies >= CONFIG.rout.maxRallies || this.aliveCount < this.type.size * CONFIG.rout.minRallyRatio;
+    this.morale = 0;
+    this.routT = 0;
+    this.safeT = 0;
+    this.breaking = false;
+    this.clearLock();
+    this.order = 'move';
+    this.attackTarget = null;
+    this.engaged = false;
+    this.chargeTimer = 0;
+    this.running = true;
+    this.flankAttackers = this.rearAttackers = 0;
+    this.positionDrain = this.outnumberDrain = 0;
+    for (const s of this.soldiers) {
+      s.target = null;
+      s.canAttack = false;
+    }
+    this.updateTravelSpeeds();
+    Unit.onEvent?.(this, this.shattered ? 'shatter' : 'rout');
+  }
+
+  private updateRout(dt: number, world: UnitWorld) {
+    const r = CONFIG.rout;
+    this.routT += dt;
+    // 도망 방향: 가까운 적 부대들에게서 멀어지는 쪽 + 자기 진영 쪽
+    let dx = 0;
+    let dz = this.team === 'blue' ? -0.6 : 0.6;
+    for (const e of world.enemyUnits(this.team)) {
+      if (e.routing) continue;
+      const ox = this.center.x - e.center.x;
+      const oz = this.center.z - e.center.z;
+      const d2 = ox * ox + oz * oz;
+      if (d2 > 80 * 80) continue;
+      const w = 30 / Math.max(25, d2);
+      dx += ox * w;
+      dz += oz * w;
+    }
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l;
+    dz /= l;
+    const edge = MAP_HALF - (this.shattered ? 0 : 4);
+    const speed = this.type.walkSpeed * this.runMultiplier * Math.max(0.6, this.efficiency);
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      s.target = null;
+      s.canAttack = false;
+      const g = s.fleePoint;
+      // 병사마다 조금씩 흩어져 도망
+      const side = (s.phaseSeed - 0.5) * 0.9;
+      g.x = THREE.MathUtils.clamp(s.position.x + (dx - dz * side) * 10, -edge, edge);
+      g.z = THREE.MathUtils.clamp(s.position.z + (dz + dx * side) * 10, -edge, edge);
+      s.goal = g;
+      s.goalFacing = Math.atan2(dx, dz);
+      s.goalSpeed = speed * (0.9 + s.phaseSeed * 0.15);
+      if (this.shattered && (Math.abs(s.position.x) > MAP_HALF - r.edgeMargin || Math.abs(s.position.z) > MAP_HALF - r.edgeMargin)) s.leave();
+    }
+    if (this.shattered) return;
+    // 재집결: 충분히 도망쳐서 근처에 적이 없으면
+    const near = world.nearestEnemy(this.center.x, this.center.z, r.safeRadius, this.team);
+    this.safeT = near ? 0 : this.safeT + dt;
+    if (this.routT > r.minTime && this.safeT > r.safeTime) this.rally(world);
+  }
+
+  private rally(world: UnitWorld) {
+    this.routing = false;
+    this.rallies++;
+    this.morale = Math.min(this.moraleCap, CONFIG.rout.rallyMorale);
+    this.running = false;
+    // 가장 가까운 적을 바라보며 그 자리에서 진형
+    let facing = this.facing;
+    let bestD = Infinity;
+    for (const e of world.enemyUnits(this.team)) {
+      const d = distXZ(e.center, this.center);
+      if (d < bestD) {
+        bestD = d;
+        facing = Math.atan2(e.center.x - this.center.x, e.center.z - this.center.z);
+      }
+    }
+    for (const s of this.soldiers) s.canAttack = true;
+    this.orderHold(this.fromCenter(this.center.x, this.center.z, facing));
+    Unit.onEvent?.(this, 'rally');
+  }
+
 
   // -------------------------------------------------------------------------
   // 명령
@@ -173,6 +394,7 @@ export class Unit {
 
   /** 대기: 지정 진형으로 이동해 자리를 잡는다 (적 무시) */
   orderHold(f: Formation) {
+    if (this.routing) return;
     this.breaking = false;
     this.clearLock();
     this.order = 'hold';
@@ -184,6 +406,7 @@ export class Unit {
 
   /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로. 적과 접촉 시 교전 */
   orderMove(cx: number, cz: number) {
+    if (this.routing) return;
     const dx = cx - this.center.x;
     const dz = cz - this.center.z;
     const facing = Math.hypot(dx, dz) > 3 ? Math.atan2(dx, dz) : this.facing;
@@ -197,7 +420,8 @@ export class Unit {
 
   /** 공격: 대상 부대를 향해 진격 */
   orderAttack(target: Unit) {
-    if (target.team === this.team || !target.alive) return;
+    if (this.routing || target.team === this.team || !target.alive) return;
+    this.chaseRouted = target.routing;
     this.breaking = false;
     this.clearLock();
     this.order = 'attack';
@@ -223,6 +447,7 @@ export class Unit {
   }
 
   setRunning(on: boolean) {
+    if (this.routing) return;
     this.running = on;
     this.updateTravelSpeeds();
   }
@@ -397,6 +622,11 @@ export class Unit {
     this.fightingCount = this.fighters.length;
     this.updateStamina(dt);
     this.breakBlockedT = Math.max(0, this.breakBlockedT - dt);
+    this.updateMorale(dt, world);
+    if (this.routing) {
+      this.updateRout(dt, world);
+      return;
+    }
 
     if (this.breaking) {
       this.updateBreakthrough(dt);
@@ -461,8 +691,8 @@ export class Unit {
 
   private updateAttackOrder(dt: number) {
     const tgt = this.attackTarget;
-    if (!tgt || !tgt.alive) {
-      // 목표 전멸 → 현재 자리에서 대기
+    if (!tgt || !tgt.alive || (tgt.routing && !this.chaseRouted)) {
+      // 목표 전멸/패주 → 현재 자리에서 대기 (패주 중인 부대를 직접 지정했으면 추격)
       this.order = 'hold';
       this.attackTarget = null;
       this.engaged = false;

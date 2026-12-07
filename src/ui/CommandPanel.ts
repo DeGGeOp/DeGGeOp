@@ -1,4 +1,4 @@
-import { staminaStage } from '../core/config';
+import { moraleState, staminaStage } from '../core/config';
 import { Unit } from '../units/Unit';
 import { unitIcon } from './Icons';
 
@@ -81,9 +81,13 @@ export class CommandPanel {
     const ammoMax = rangedU.reduce((a, u) => a + u.type.size * u.type.ranged!.ammo, 0);
     const firing = rangedU.some((u) => u.fireUnit);
     const orders = new Set(live.map((u) => u.order));
+    const morale = live.reduce((a, u) => a + u.morale, 0) / live.length;
+    const routing = live.filter((u) => u.routing);
+    const ms = moraleState(morale, routing.length === live.length, routing.length === live.length && live.every((u) => u.shattered));
+    const flank = live.reduce((a, u) => a + u.flankAttackers + u.rearAttackers, 0);
     const formedTxt =
       first.order === 'hold' ? (live.every((u) => u.formed) ? '진형 완성' : '진형 갖추는 중') : first.engaged ? '교전 중' : '';
-    const key = [live.map((u) => u.id).join(','), count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
+    const key = [live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
     if (key === this.key) return;
     this.key = key;
     this.root.classList.add('open');
@@ -94,10 +98,10 @@ export class CommandPanel {
       <div class="cp-title"><span class="cp-icons">${icons}</span><span>${title}</span></div>
       <div class="cp-stats">
         <div><label>병력</label><b>${count}</b>/${max}</div>
-        <div><label>상태</label><b>${orders.size === 1 ? ORDER_NAMES[first.order] : '혼합'}</b> ${firing ? '사격 중' : formedTxt}</div>
+        <div><label>상태</label><b>${routing.length === live.length ? (ms.name === '붕괴' ? '붕괴 (이탈 중)' : '패주 중') : orders.size === 1 ? ORDER_NAMES[first.order] : '혼합'}</b> ${routing.length ? '' : firing ? '사격 중' : formedTxt}</div>
         ${rangedU.length ? `<div><label>화살</label><b>${ammo}</b>/${ammoMax}</div><div></div>` : ''}
         <div class="bar"><label>체력</label><i style="--v:${(hp * 100).toFixed(0)}%;--c:#e25555"></i></div>
-        <div class="bar"><label>사기</label><i style="--v:100%;--c:#5aa0ff"></i></div>
+        <div class="bar" title="${flank ? `측면·후방에서 공격받는 중 (${flank}명)` : ''}"><label>사기</label><i style="--v:${morale.toFixed(0)}%;--c:${ms.color}"></i><em style="color:${ms.color}">${ms.name}${flank ? ' ⚠' : ''}</em></div>
         <div class="bar" title="${act} · 효율 ${Math.round(st.efficiency * 100)}%"><label>${cav.length === live.length ? '기수' : '스태미나'}</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
         ${horse >= 0 ? `<div class="bar" title="말 스태미나: 이동 속도·돌격력"><label>말</label><i style="--v:${horse.toFixed(0)}%;--c:${hst.color}"></i><em style="color:${hst.color}">${hst.name}</em></div>` : ''}
         ${act ? `<div class="cp-act">${act} · 효율 ${Math.round(st.efficiency * 100)}%</div>` : ''}
@@ -107,6 +111,7 @@ export class CommandPanel {
       this.buttons[m].classList.toggle('pending', mode === m);
       this.buttons[m].classList.toggle('current', orders.size === 1 && first.order === m);
     }
+    for (const b of Object.values(this.buttons)) b.classList.toggle('locked', routing.length === live.length);
     this.buttons.run.classList.toggle('on', allRun);
     this.buttons.run.querySelector('small')!.textContent = allRun ? 'ON' : 'OFF';
     this.hint.textContent = mode ? HINTS[mode] : '';

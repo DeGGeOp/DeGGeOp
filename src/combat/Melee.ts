@@ -16,6 +16,18 @@ function tryExecution(att: Soldier, def: Soldier): boolean {
   return true;
 }
 
+/** 공격자가 맞는 병사의 정면/측면/후방 중 어디에 있는지 (맞는 병사가 바라보는 방향 기준) */
+export function attackSide(def: Soldier, ax: number, az: number): 'front' | 'flank' | 'rear' {
+  const dx = ax - def.position.x;
+  const dz = az - def.position.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const cos = (dx * Math.sin(def.heading) + dz * Math.cos(def.heading)) / d;
+  const f = CONFIG.flank;
+  if (cos >= Math.cos((f.frontAngle * Math.PI) / 180)) return 'front';
+  if (cos <= Math.cos((f.rearAngle * Math.PI) / 180)) return 'rear';
+  return 'flank';
+}
+
 /**
  * 근접 타격 판정 (공격 클립의 hitTime 순간 호출).
  * 명중률 = 기본 + (공격 기술 - 방어 기술)/100, 범위 제한.
@@ -52,12 +64,18 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
 
   const atkEff = att.unit.efficiency;
   const defEff = def.unit.efficiency;
-  const attack = att.type.attack * atkEff;
-  // 상대가 공격 중이면 방어가 약해짐
-  const defense = def.type.defense * defEff * (def.attacking ? 0.75 : 1);
+  const attack = att.type.attack * atkEff * att.unit.moraleMul;
+  // 상대가 공격 중이면 방어가 약해짐, 패주 중이면 거의 무방비
+  const defense =
+    def.type.defense * defEff * def.unit.moraleMul * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
+  // 측면/후방 보너스
+  const side = attackSide(def, att.position.x, att.position.z);
+  const fl = CONFIG.flank;
+  const sideHit = side === 'front' ? 0 : fl.hitBonus[side];
+  const sideDmg = side === 'front' ? 1 : fl.damageMul[side];
   const chance = Math.min(
     c.maxHitChance,
-    Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3,
+    Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3 + sideHit,
   );
   if (Math.random() > chance) {
     def.onDefended(att);
@@ -65,7 +83,8 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
-  const dmg = att.type.damage * bonus * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
+  const dmg = att.type.damage * bonus * sideDmg * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
+  if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);
   if (dmg >= def.hp && momK < 0.3 && tryExecution(att, def)) return;
   // 가로베기로 마무리하면 머리가 날아갈 수 있음
   const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';

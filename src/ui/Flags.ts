@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, staminaStage } from '../core/config';
+import { CONFIG, moraleState, staminaStage } from '../core/config';
 import { Unit } from '../units/Unit';
 import { unitIcon } from './Icons';
 
@@ -13,6 +13,7 @@ interface FlagEl {
   root: HTMLDivElement;
   count: HTMLSpanElement;
   stam: HTMLSpanElement;
+  mor: HTMLSpanElement;
   icon: HTMLSpanElement;
   info: HTMLSpanElement;
   key: string;
@@ -37,6 +38,7 @@ export class Flags {
         <span class="flag-icon">${unitIcon(unit.type.id, 22)}</span>
         <span class="flag-count"></span>
         <span class="flag-stam"></span>
+        <span class="flag-mor"><i></i></span>
       </div>
       <span class="flag-info"></span>
       <div class="flag-pole"></div>`;
@@ -59,6 +61,7 @@ export class Flags {
       root,
       count: root.querySelector('.flag-count')!,
       stam: root.querySelector('.flag-stam')!,
+      mor: root.querySelector('.flag-mor')!,
       icon: root.querySelector('.flag-icon')!,
       info: root.querySelector('.flag-info')!,
       key: '',
@@ -96,9 +99,15 @@ export class Flags {
       // 아래 작은 정보 줄: 궁병 남은 화살, 디버그 스태미나 수치
       const parts: string[] = [];
       if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
-      if (CONFIG.debug.stamina) parts.push(u.isCavalry ? `기${Math.round(u.stamina)} 말${Math.round(u.horseStamina)}` : `기${Math.round(u.stamina)}`);
+      if (u.routing) parts.push(u.shattered ? '붕괴' : '패주');
+      if (CONFIG.debug.stamina) {
+        parts.push(u.isCavalry ? `기${Math.round(u.stamina)} 말${Math.round(u.horseStamina)}` : `기${Math.round(u.stamina)}`);
+        parts.push(`사${Math.round(u.morale)}`);
+      }
       const info = parts.join(' · ');
-      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}|${info}`;
+      const ms = moraleState(u.morale, u.routing, u.shattered);
+      const mv = Math.round(u.morale / 5);
+      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}|${info}|${mv}|${ms.name}`;
       if (key !== f.key) {
         f.info.textContent = info;
         f.info.style.display = info ? '' : 'none';
@@ -106,6 +115,12 @@ export class Flags {
         f.count.textContent = String(u.aliveCount);
         f.stam.style.background = st.color;
         f.stam.title = st.name;
+        const bar = f.mor.firstElementChild as HTMLElement;
+        bar.style.width = `${mv * 5}%`;
+        bar.style.background = ms.color;
+        f.mor.title = `사기: ${ms.name}`;
+        f.root.classList.toggle('routing', u.routing);
+        f.root.classList.toggle('wavering', !u.routing && u.morale < CONFIG.morale.waverAt);
         // 생생할 땐 흰색, 지칠수록 단계 색으로 아이콘이 물듦
         f.icon.style.color = st.efficiency >= 1 ? '' : st.color;
         f.root.classList.toggle('selected', u.selected);

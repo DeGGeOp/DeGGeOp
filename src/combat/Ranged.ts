@@ -25,6 +25,9 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
   }
   if (Math.random() < def.type.defense / c.armorDivisor) return;
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
-  const dmg = r.damage * att.unit.efficiency * bonus * (0.85 + Math.random() * 0.3);
+  // 등 뒤로 날아온 화살은 더 아픔
+  const fromBehind = (a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / (Math.hypot(a.vx, a.vz) || 1) > 0.5;
+  const dmg = r.damage * att.unit.efficiency * bonus * (fromBehind ? CONFIG.flank.arrowRearMul : 1) * (0.85 + Math.random() * 0.3);
+  def.unit.loseMorale(CONFIG.morale.arrowHit * (fromBehind ? 2 : 1));
   def.takeHit(dmg, att, -0.6, 'arrow');
 }

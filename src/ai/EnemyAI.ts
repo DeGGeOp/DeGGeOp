@@ -46,11 +46,11 @@ export class EnemyAI {
   }
 
   private mine() {
-    return this.units().filter((u) => u.team === this.team && u.alive);
+    return this.units().filter((u) => u.team === this.team && u.alive && !u.routing);
   }
 
   private foes() {
-    return this.units().filter((u) => u.team !== this.team && u.alive);
+    return this.units().filter((u) => u.team !== this.team && u.alive && !u.routing);
   }
 
   private m(u: Unit): Memo {

@@ -8,7 +8,7 @@ import { resolveChargeImpact } from '../combat/Charge';
 import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
 import { Soldier, SoldierWorld } from '../units/Soldier';
-import { Unit, UnitWorld } from '../units/Unit';
+import { Unit, UnitEvent, UnitWorld } from '../units/Unit';
 import { LooseHead } from '../units/LooseHead';
 import { HEAD_CENTER_HEIGHT } from '../units/Stickman';
 import { DustSystem } from '../render/Effects';
@@ -37,7 +37,11 @@ export class Battle implements UnitWorld, SoldierWorld {
   /** 충돌 연출 훅 (먼지·카메라 흔들림) — Game 이 설정. strength 0~1 */
   onImpact: ((x: number, z: number, strength: number) => void) | null = null;
 
+  /** 패주/재집결/붕괴/전멸 알림 (Game 이 토스트 표시용으로 비움) */
+  events: { unit: Unit; kind: UnitEvent }[] = [];
+
   constructor(scene: THREE.Scene) {
+    Unit.onEvent = (u, kind) => this.onUnitEvent(u, kind);
     this.renderer = new SoldierRenderer(scene);
     this.arrows = new ArrowSystem(scene);
     this.dust = new DustSystem(scene);
@@ -50,6 +54,34 @@ export class Battle implements UnitWorld, SoldierWorld {
       );
       this.heads.push(new LooseHead(s, pos, vel, s.heading));
     };
+  }
+
+  /** 부대 패주/전멸 → 근처 아군 사기 하락, 근처 적 사기 상승 */
+  private onUnitEvent(u: Unit, kind: UnitEvent) {
+    this.events.push({ unit: u, kind });
+    if (kind === 'rally') return;
+    const m = CONFIG.morale;
+    const r2 = m.nearbyRadius * m.nearbyRadius;
+    for (const o of this.units) {
+      if (o === u || !o.alive) continue;
+      const dx = o.center.x - u.center.x;
+      const dz = o.center.z - u.center.z;
+      if (dx * dx + dz * dz > r2) continue;
+      if (o.team === u.team) o.loseMorale(kind === 'destroyed' ? m.allyDestroyed : m.allyRout);
+      else if (kind !== 'destroyed') o.gainMorale(m.enemyRout);
+    }
+  }
+
+  countNear(x: number, z: number, r: number, team: Team) {
+    let ally = 0;
+    let enemy = 0;
+    if (!this.peaceful)
+      this.hash.query(x, z, r, (o) => {
+        if (!o.alive) return;
+        if (o.team === team) ally++;
+        else if (!o.unit.routing) enemy++;
+      });
+    return { ally, enemy };
   }
 
   /** 시체 수 제한: 넘치면 오래된 시체부터 가라앉힘 */
@@ -98,6 +130,7 @@ export class Battle implements UnitWorld, SoldierWorld {
     this.time = 0;
     this.chargeHits = 0;
     this.peaceful = false;
+    this.events.length = 0;
   }
 
   enemyUnits(team: Team): Unit[] {

@@ -22,11 +22,15 @@ function stars(n: number, max = 3) {
   return `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(max - n)}</i></span>`;
 }
 
+export type ScenarioKind = 'sword' | 'spear' | 'flank';
+
 export interface UnitResult {
   type: UnitTypeId;
   alive: number;
   size: number;
   kills: number;
+  /** 패주 / 붕괴 / 전멸 등 마지막 상태 */
+  status?: string;
 }
 
 export interface BattleResult {
@@ -83,7 +87,7 @@ export class Screens {
       free: () => void;
       settings: () => void;
       reset: () => void;
-      scenario: (kind: 'sword' | 'spear') => void;
+      scenario: (kind: ScenarioKind) => void;
     },
   ) {
     const rec = save.stages[stage.id];
@@ -99,6 +103,9 @@ export class Screens {
             <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
             <button class="sc-btn" data-sc="spear">창벽 테스트 <small>기병 vs 대기 창병</small></button>
           </div>
+          <div class="sc-row">
+            <button class="sc-btn" data-sc="flank">협공 테스트 <small>검병 2 (정면+후방) vs 창병 · 사기/패주</small></button>
+          </div>
           <button class="sc-btn" data-a="settings">설정</button>
         </div>
         <div class="sc-foot">
@@ -110,7 +117,7 @@ export class Screens {
     this.on('[data-a=resume]', h.resume);
     this.on('[data-a=free]', h.free);
     this.on('[data-a=settings]', h.settings);
-    this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as 'sword' | 'spear'));
+    this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as ScenarioKind));
     this.on('[data-a=reset]', () => {
       if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
     });
@@ -201,7 +208,7 @@ export class Screens {
   results(r: BattleResult, h: { retry: () => void; menu: () => void; recruit?: () => void }) {
     const row = (u: UnitResult) => `<tr>
       <td>${unitIcon(u.type, 16)} ${UNIT_TYPES[u.type].name}</td>
-      <td><span class="sc-bar"><i style="width:${(u.alive / u.size) * 100}%"></i></span> ${u.alive}/${u.size}</td>
+      <td><span class="sc-bar"><i style="width:${(u.alive / u.size) * 100}%"></i></span> ${u.alive}/${u.size}${u.status ? ` <em class="sc-status">${u.status}</em>` : ''}</td>
       <td>${u.kills}</td></tr>`;
     const sum = (l: UnitResult[]) => ({
       alive: l.reduce((a, u) => a + u.alive, 0),

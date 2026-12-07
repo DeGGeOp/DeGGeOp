@@ -77,6 +77,10 @@ export class Soldier {
   goalFacing: number | null = null;
   /** 지원 위치 (Unit이 재사용하는 버퍼) */
   readonly supportPoint = { x: 0, z: 0 };
+  /** 패주 시 도망 목표 */
+  readonly fleePoint = { x: 0, z: 0 };
+  /** 패주해 전장을 벗어남 (사망 아님) */
+  left = false;
   private _target: Soldier | null = null;
   /** 나를 목표로 삼은 적 수 (교전 슬롯 제한용, Battle이 매 프레임 재집계) */
   attackerCount = 0;
@@ -353,6 +357,20 @@ export class Soldier {
     this.knockVZ *= 0.5;
     this.unit.onSoldierDied(this);
     if (from && from.team !== this.team) from.unit.kills++;
+  }
+
+  /** 패주 병사가 맵 밖으로 이탈: 시체 없이 사라짐 */
+  leave() {
+    if (!this.alive) return;
+    if (this.exec) this.abortExecution();
+    this.alive = false;
+    this.left = true;
+    this.visible = false;
+    this.action.stop();
+    this.actionKind = null;
+    this.target = null;
+    this.goal = null;
+    this.unit.onSoldierLeft(this);
   }
 
   /** 시체 정리: 가라앉기 시작 */

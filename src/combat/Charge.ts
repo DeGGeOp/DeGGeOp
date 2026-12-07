@@ -49,7 +49,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
     foot.push((-hz * side * 1.0 + hx * 0.5) * sp, (hx * side * 1.0 + hz * 0.5) * sp);
     const [r0, r1] = b.knockdownRate;
     foot.knockdown(cav, 1 / (r0 + Math.random() * (r1 - r0)));
-    foot.unit.morale = Math.max(0, foot.unit.morale - b.moraleHit);
+    foot.unit.loseMorale(b.moraleHit);
   }
   cav.speed *= cav.unit.breaking ? b.speedLossPerHit : c.speedLossPerHit;
   cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact);

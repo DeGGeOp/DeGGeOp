@@ -136,7 +136,7 @@ export class SettingsMenu {
           </section>
           <section>
             <h3>디버그</h3>
-            ${chk('debugStamina', '스태미나 수치 표시', '깃발에 기력(기병은 말 기력도) 숫자')}
+            ${chk('debugStamina', '스태미나·사기 수치 표시', '깃발에 기력(기병은 말 기력도)·사기 숫자')}
             ${chk('debugTargets', '공격 목표 선 표시', '선택한 부대 병사 → 목표 (초록: 지정 부대, 노랑: 길막 적, 빨강: 그 외)')}
           </section>
           ${
@@ -227,10 +227,18 @@ export class Toolbar {
 
 /** 화면 상단 잠깐 뜨는 알림 */
 export function toast(msg: string) {
+  let box = document.getElementById('toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'toasts';
+    document.body.appendChild(box);
+  }
+  // 너무 많이 쌓이면 오래된 것부터 제거
+  while (box.childElementCount >= 4) box.firstElementChild!.remove();
   const el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;
-  document.body.appendChild(el);
+  box.appendChild(el);
   setTimeout(() => el.classList.add('hide'), 2200);
   setTimeout(() => el.remove(), 2800);
 }
