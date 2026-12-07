@@ -13,6 +13,17 @@ import { Formation, formationFromCenter, computeSlots } from '../units/Formation
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
 import { Hud } from '../ui/Hud';
+import { SettingsMenu, toast, Toolbar } from '../ui/SettingsMenu';
+import {
+  applyGameplaySettings,
+  GameSettings,
+  loadSettings,
+  QUALITY_ORDER,
+  QUALITY_PRESETS,
+  saveSettings,
+} from './Settings';
+
+const SPEEDS = [0.5, 1, 2, 3];
 
 const PLAYER = 'blue' as const;
 
@@ -37,6 +48,17 @@ export class Game {
   private boxEl: HTMLDivElement;
   private boxStart = { x: 0, y: 0 };
 
+  // 설정 / 시간 제어
+  private settings: GameSettings = loadSettings();
+  private settingsMenu: SettingsMenu;
+  private toolbar: Toolbar;
+  private paused = false;
+  private speed = 1;
+  // 자동 품질: 최근 FPS 측정
+  private perfFrames = 0;
+  private perfTime = 0;
+  private perfLowStreak = 0;
+
   constructor(container: HTMLElement) {
     this.renderer = new Renderer(container);
     this.input = new Input(this.renderer.domElement);
@@ -53,6 +75,22 @@ export class Game {
       onMode: (m) => this.setMode(this.mode === m ? null : m),
       onToggleRun: () => this.toggleRun(),
     });
+
+    this.settingsMenu = new SettingsMenu(
+      this.settings,
+      (st) => {
+        this.settings = st;
+        saveSettings(st);
+        this.applySettings();
+      },
+      () => this.toolbar.update(this.paused, this.speed, this.settingsMenu.open),
+    );
+    this.toolbar = new Toolbar({
+      onPause: () => this.togglePause(),
+      onSpeed: () => this.changeSpeed(this.speed >= 3 ? -99 : 1),
+      onSettings: () => this.settingsMenu.toggle(),
+    });
+    this.applySettings();
 
     this.boxEl = document.createElement('div');
     this.boxEl.id = 'select-box';
@@ -336,15 +374,82 @@ export class Game {
   // 루프
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // 설정 / 시간
+  // -------------------------------------------------------------------------
+
+  private applySettings() {
+    const st = this.settings;
+    const pre = QUALITY_PRESETS[st.quality];
+    this.renderer.setQuality(Math.min(pre.pixelRatio, Math.max(1, window.devicePixelRatio)), pre.shadow);
+    applyGameplaySettings(st);
+    this.cam.edgeScroll = st.edgeScroll;
+    this.cam.moveSpeed = 1.1 * st.cameraSpeed;
+    this.cam.rotateSpeed = 1.8 * Math.sqrt(st.cameraSpeed);
+    this.hud.setFpsVisible(st.showFps);
+    document.body.classList.toggle('key-hints', st.showKeyHints);
+    document.body.classList.toggle('desktop-app', !!window.desktop);
+  }
+
+  private togglePause() {
+    this.paused = !this.paused;
+    this.toolbar.update(this.paused, this.speed, this.settingsMenu.open);
+  }
+
+  /** dir: +1 빠르게, -1 느리게, -99 = 1x 로 */
+  private changeSpeed(dir: number) {
+    if (dir === -99) this.speed = 1;
+    else {
+      const i = SPEEDS.indexOf(this.speed);
+      this.speed = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i + dir))];
+    }
+    this.toolbar.update(this.paused, this.speed, this.settingsMenu.open);
+  }
+
+  /** FPS가 계속 낮으면 품질을 한 단계씩 낮춘다 (자동 품질 옵션) */
+  private autoQuality(rawDt: number) {
+    if (!this.settings.autoQuality || this.paused || this.settingsMenu.open || document.hidden) return;
+    this.perfFrames++;
+    this.perfTime += rawDt;
+    if (this.perfTime < 2) return;
+    const fps = this.perfFrames / this.perfTime;
+    this.perfFrames = 0;
+    this.perfTime = 0;
+    this.perfLowStreak = fps < 38 ? this.perfLowStreak + 1 : 0;
+    if (this.perfLowStreak < 2) return;
+    this.perfLowStreak = 0;
+    const st = { ...this.settings };
+    const qi = QUALITY_ORDER.indexOf(st.quality);
+    if (qi > 0) st.quality = QUALITY_ORDER[qi - 1];
+    else if (st.ragdoll || st.maxCorpses > 80) {
+      // 최저 품질에서도 느리면 연출을 줄인다
+      st.ragdoll = false;
+      st.maxCorpses = Math.min(st.maxCorpses, 80);
+    } else return;
+    this.settings = st;
+    this.settingsMenu.sync(st);
+    this.applySettings(); // 자동 조정은 저장하지 않음 (다음 실행 때 다시 판단)
+    toast(qi > 0 ? `프레임 저하 → 그래픽 품질 '${QUALITY_PRESETS[st.quality].label}'(으)로 낮춤` : '프레임 저하 → 래그돌/시체 수 줄임');
+  }
+
   private handleKeys() {
     const i = this.input;
+    if (i.wasPressed('F10')) this.settingsMenu.toggle();
+    if (this.settingsMenu.open) {
+      if (i.wasPressed('Escape')) this.settingsMenu.hide();
+      return;
+    }
+    if (i.wasPressed('KeyP') || i.wasPressed('Pause')) this.togglePause();
+    if (i.wasPressed('BracketLeft')) this.changeSpeed(-1);
+    if (i.wasPressed('BracketRight')) this.changeSpeed(1);
     if (i.wasPressed('KeyZ')) this.setMode(this.mode === 'hold' ? null : 'hold');
     if (i.wasPressed('KeyX')) this.setMode(this.mode === 'move' ? null : 'move');
     if (i.wasPressed('KeyC')) this.setMode(this.mode === 'attack' ? null : 'attack');
     if (i.wasPressed('KeyR')) this.toggleRun();
     if (i.wasPressed('Escape')) {
       if (this.mode) this.mode = null;
-      else this.setSelection([]);
+      else if (this.selected.length) this.setSelection([]);
+      else this.settingsMenu.show();
     }
     if (i.wasPressed('Backquote') || (i.isDown('ControlLeft') && i.wasPressed('KeyA'))) {
       this.setSelection(this.battle.unitsOf(PLAYER));
@@ -359,7 +464,16 @@ export class Game {
 
     this.cam.update(dt, this.input);
     this.cam.camera.updateMatrixWorld();
-    this.battle.update(dt, this.cam.camera);
+    // 일시정지/설정 메뉴 중엔 시간 정지 (카메라는 계속 움직임). 배속은 0.05초 단위로 나눠 계산.
+    if (!this.paused && !this.settingsMenu.open) {
+      let left = dt * this.speed;
+      while (left > 1e-6) {
+        const step = Math.min(left, 0.05);
+        this.battle.step(step, this.cam.camera);
+        left -= step;
+      }
+    }
+    this.battle.draw(this.cam.camera);
     this.selected = this.selected.filter((u) => u.alive);
     this.markers.updateSelection(this.battle.units);
     this.flags.update(this.cam.camera);
@@ -369,6 +483,7 @@ export class Game {
     this.renderer.render(this.cam.camera);
 
     this.hud.update(rawDt, this.battle.renderer.drawn);
+    this.autoQuality(rawDt);
     this.input.endFrame();
   }
 }

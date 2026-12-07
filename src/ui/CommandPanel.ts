@@ -33,10 +33,10 @@ export class CommandPanel {
       <div class="cp-body">
         <div class="cp-info"></div>
         <div class="cp-buttons">
-          <button data-cmd="hold"><b>대기</b><small>진형</small></button>
-          <button data-cmd="move"><b>이동</b><small>지점</small></button>
-          <button data-cmd="attack"><b>공격</b><small>적 부대</small></button>
-          <button data-cmd="run" class="toggle"><b>달리기</b><small>OFF</small></button>
+          <button data-cmd="hold"><kbd>Z</kbd><b>대기</b><small>진형</small></button>
+          <button data-cmd="move"><kbd>X</kbd><b>이동</b><small>지점</small></button>
+          <button data-cmd="attack"><kbd>C</kbd><b>공격</b><small>적 부대</small></button>
+          <button data-cmd="run" class="toggle"><kbd>R</kbd><b>달리기</b><small>OFF</small></button>
           <button data-cmd="special" disabled><b>특수능력</b><small>준비 중</small></button>
         </div>
       </div>`;

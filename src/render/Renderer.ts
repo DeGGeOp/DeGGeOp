@@ -84,6 +84,27 @@ export class Renderer {
     this.sun.position.set(fx + this.sunOffset.x, focus.y + this.sunOffset.y, fz + this.sunOffset.z);
   }
 
+  /** 품질 적용: 렌더 해상도 배율, 그림자 맵 크기 (0 = 그림자 끔) */
+  setQuality(pixelRatio: number, shadowSize: number) {
+    this.renderer.setPixelRatio(pixelRatio);
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    const on = shadowSize > 0;
+    if (this.renderer.shadowMap.enabled !== on) {
+      this.renderer.shadowMap.enabled = on;
+      this.sun.castShadow = on;
+      // 그림자 on/off 시 재질 셰이더 재컴파일 필요
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        if (m) (Array.isArray(m) ? m : [m]).forEach((x) => (x.needsUpdate = true));
+      });
+    }
+    if (on && this.sun.shadow.mapSize.x !== shadowSize) {
+      this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+  }
+
   resize() {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }

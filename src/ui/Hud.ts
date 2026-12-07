@@ -19,7 +19,8 @@ export class Hud {
           : `카메라: WASD · Q/E 회전 · 휠 줌 · 가장자리 스크롤<br>
              좌클릭: 선택 (Shift 추가, 드래그 박스) · Ctrl+A 전체<br>
              우클릭: 이동/공격 · 우클릭 드래그: 진형<br>
-             단축키: Z 대기 · X 이동 · C 공격 · R 달리기 · Esc 취소`
+             단축키: Z 대기 · X 이동 · C 공격 · R 달리기 · Esc 취소<br>
+             P 일시정지 · [ ] 게임 속도 · F10 설정 (전체 단축키 목록)`
       }</div>`;
     this.fpsEl = this.el.querySelector('.fps')!;
     const help = this.el.querySelector<HTMLElement>('.hud-help')!;
@@ -28,6 +29,10 @@ export class Hud {
       help.style.display = help.style.display === 'none' ? '' : 'none';
     });
     this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
+
+  setFpsVisible(v: boolean) {
+    this.fpsEl.style.display = v ? '' : 'none';
   }
 
   update(dt: number, drawn: number) {

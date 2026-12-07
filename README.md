@@ -10,6 +10,16 @@ Three.js + TypeScript로 만드는 브라우저 3D 중세 RTS 전투 게임.
 
 `main` 브랜치에 push하면 GitHub Actions가 자동으로 빌드해 GitHub Pages에 배포한다.
 
+## 💻 PC 버전 (Windows)
+
+**⬇ https://github.com/DeGGeOp/DeGGeOp/releases/tag/pc-latest**
+
+- `JollamanTotalWar-x.y.z-portable.exe` — 설치 없이 바로 실행
+- `JollamanTotalWar-x.y.z-setup.exe` — 설치형 (시작 메뉴/바탕화면 바로가기)
+- 서명되지 않은 exe라 처음 실행 시 Windows SmartScreen 경고가 뜰 수 있음 → *추가 정보 → 실행*
+- `main` push 시 `.github/workflows/release-pc.yml` 이 windows-latest 에서 Electron 으로 빌드해 위 릴리스를 갱신
+- 로컬 빌드: `npm run dist:win` (결과물 `release/`), 개발 실행: `npm run build && npm run electron`
+
 ## 로컬 실행
 
 ```bash
@@ -31,7 +41,8 @@ npm run build    # 타입체크 + 프로덕션 빌드
 src/
 ├─ main.ts                 진입점 (모바일 확대 방지 포함)
 ├─ core/                   엔진 공통
-│  ├─ Game.ts              메인 루프, 선택·명령·드래그 처리
+│  ├─ Game.ts              메인 루프, 선택·명령·드래그, 일시정지·배속, 자동 품질
+│  ├─ Settings.ts          설정(품질 프리셋·연출·조작) + localStorage 저장
 │  ├─ Battle.ts            부대/병사 시뮬레이션, 겹침 분리, 병사 피킹
 │  ├─ config.ts            ★ 밸런스 값 모음 (병과 스탯, 대형, 전투, 스태미나 단계)
 │  ├─ Input.ts             키보드 + 마우스 위치(가장자리 스크롤)
@@ -49,6 +60,7 @@ src/
 │  ├─ Unit.ts              부대: 명령(대기/이동/공격), 진형 완성 판정, 교전
 │  ├─ Soldier.ts           병사: 이동, 공격/피격/사망 애니메이션
 │  ├─ Formation.ts         직사각형 대형 슬롯 계산, 슬롯 배정
+│  ├─ LooseHead.ts         떨어진 머리 (튕김·굴러감)
 │  ├─ Stickman.ts / Pose.ts / Weapons.ts / Materials.ts
 ├─ animations/             ★ 모션 데이터 (새 모션 = defineClip 한 번)
 │  ├─ Clip.ts              키프레임 클립, easing, 블렌드 인/아웃, ClipPlayer
@@ -56,10 +68,11 @@ src/
 │  ├─ attacks.ts           무기별 공격 클립 (검 3종, 창 3종 …)
 │  ├─ reactions.ts         방패 막기, 창대 쳐내기, 피하기, 피격 반응
 │  ├─ idle.ts              잔동작 (무기 고쳐잡기, 두리번, 들썩임 …)
-│  └─ death.ts             사망 포즈
+│  └─ death.ts             사망 모션 8종 (넘어짐 물리 + 스프링 래그돌)
 ├─ combat/Melee.ts         근접 명중/피해 판정, 병과 상성
 ├─ ai/                     (캠페인 단계) 적 전술 AI
-└─ ui/                     깃발(Flags), 명령창(CommandPanel), HUD, 아이콘, CSS
+└─ ui/                     깃발, 명령창, HUD, 설정 메뉴·툴바(SettingsMenu), 아이콘, CSS
+electron/                  PC(Windows) 버전 진입점 (main.cjs, preload.cjs)
 ```
 
 ## 진행 단계 (개정)
@@ -69,7 +82,8 @@ src/
 - [x] 2.1 개선: 둥글통통한 마네킹 외형 (squash & stretch)
 - [x] 2.2 개선: 키프레임 모션 시스템(`src/animations/`), 블렌딩·easing, 무기별 공격 3종, 가드 자세·잔동작·옆걸음, 방향별 피격·넉백·방패 막기, 개체별 속도/체격 차이, 창 양손 IK, 거리 LOD
 - [x] 2.3 개선: 교전 슬롯 — 적 1명당 공격자 3명(창병 +2) 제한, 붐비는 적 회피로 측면 감싸기, 뒷줄 빈자리 채우기, 창병 2열 찌르기, 지원 자세(밀어주기·방패 들기)
-- [ ] 2.4 개선: 사망 모션 6종+, 머리 분리, 래그돌, 시체 가라앉기
+- [x] 2.4 개선: 사망 모션 8종(뒤로·앞으로·옆으로·무릎 꿇고·비틀거리다·주저앉기·날아가기·머리 분리), 맞은 방향 반영, 스프링 래그돌, 머리가 튕기며 굴러감(피 없음), 시체 일정 시간 후 가라앉기 + 최대 시체 수 제한
+- [x] PC 버전: Windows exe(Electron, Actions 자동 빌드 → Releases), 설정 메뉴(품질 4단계·자동 품질·연출 토글·시체 수·카메라 속도), 일시정지·배속, 버튼 단축키 표시, 큰 화면 레이아웃
 - [ ] 2.5 개선: 킬 모션 (처형 연출)
 - [ ] 3단계: 스태미나 시스템 (소모/회복/5단계 효율, 애니메이션 감속) + 궁병(포물선 화살) + 기병(말, 달리기 돌격 보너스)
 - [ ] 4단계: 캠페인 1스테이지 — 소개 → 모병 → 배치 → 전투 → 결과, 적 AI, 승패 판정, localStorage 저장
@@ -88,7 +102,11 @@ src/
 | 명령창 버튼 또는 Z / X / C | 대기 / 이동 / 공격 모드 → 땅·적 클릭 |
 | R | 달리기 토글 |
 | 우클릭 | 바로 이동 (적 클릭 시 공격) · 우클릭 드래그 = 진형 지정 |
-| Esc | 명령 모드 취소 / 선택 해제 |
+| Esc | 명령 모드 취소 → 선택 해제 → 설정 메뉴 |
+| P / Pause | 일시정지 (카메라는 계속 이동 가능) |
+| [ / ] | 게임 속도 0.5x · 1x · 2x · 3x |
+| F10 / 우상단 ⚙ | 설정 메뉴 (전체 단축키 목록 포함) |
+| F11 | 전체화면 (PC 버전) |
 
 ### 모바일 (가로 모드)
 | 입력 | 동작 |
@@ -98,6 +116,7 @@ src/
 | 깃발·병사 탭 | 부대 선택 → 하단 명령창 |
 | 대기 → 한 손가락 드래그 | 진형 앞줄(폭·방향) 지정 |
 | 이동 → 땅 탭 / 공격 → 적 탭 | 명령 실행 |
+| 우상단 ⏸ / 1x / ⚙ | 일시정지 / 배속 / 설정 (모바일은 자동 품질 기본 ON) |
 
 ### 명령 규칙
 - **대기**: 지정한 진형 위치로 걸어가 자리를 잡음. 이동 중엔 적을 무시하고 맞아도 반격하지 않음. 병사 60% 이상이 자기 자리에 오면 *진형 완성* → 이후 슬롯 근처에 온 적과만 교전

@@ -3,6 +3,7 @@ import { Soldier } from '../units/Soldier';
 import { Stickman } from '../units/Stickman';
 import { Team } from '../units/Materials';
 import { WeaponType } from '../units/Weapons';
+import { LooseHead } from '../units/LooseHead';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -22,6 +23,8 @@ interface Batch {
 interface Template {
   rig: Stickman;
   parts: { mesh: THREE.Mesh; batch: Batch }[];
+  /** 머리 그룹 안의 부위들 (떨어진 머리 렌더링용, 머리 그룹 기준 로컬 행렬) */
+  headParts: { local: THREE.Matrix4; batch: Batch }[];
 }
 
 export class SoldierRenderer {
@@ -85,13 +88,25 @@ export class SoldierRenderer {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
       });
-      t = { rig, parts };
+      const headParts: Template['headParts'] = [];
+      rig.head.updateMatrix();
+      rig.head.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.updateMatrix();
+        headParts.push({ local: mesh.matrix.clone(), batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+      });
+      t = { rig, parts, headParts };
       this.templates.set(key, t);
     }
     return t;
   }
 
-  update(soldiers: Soldier[], camera: THREE.Camera) {
+  private hm = new THREE.Matrix4();
+  private hm2 = new THREE.Matrix4();
+  private hs = new THREE.Vector3();
+
+  update(soldiers: Soldier[], camera: THREE.Camera, heads: LooseHead[] = []) {
     for (const b of this.batches.values()) b.count = 0;
     this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projView);
@@ -114,6 +129,22 @@ export class SoldierRenderer {
         const b = part.batch;
         this.ensure(b, b.count + 1);
         b.mesh.setMatrixAt(b.count++, part.mesh.matrixWorld);
+      }
+    }
+
+    // 떨어진 머리
+    for (const h of heads) {
+      if (!h.visible) continue;
+      this.sphere.center.copy(h.position);
+      if (!this.frustum.intersectsSphere(this.sphere)) continue;
+      const t = this.getTemplate(h.team, 'sword');
+      this.hs.setScalar(h.scale);
+      this.hm.compose(h.position, h.quaternion, this.hs);
+      for (const part of t.headParts) {
+        const b = part.batch;
+        this.ensure(b, b.count + 1);
+        this.hm2.multiplyMatrices(this.hm, part.local);
+        b.mesh.setMatrixAt(b.count++, this.hm2);
       }
     }
 

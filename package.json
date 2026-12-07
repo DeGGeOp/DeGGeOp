@@ -7,14 +7,48 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "electron": "electron .",
+    "dist:win": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
+  },
+  "description": "졸라맨 토탈워 - 3D 중세 RTS",
+  "author": "DeGGeOp",
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "io.github.deggeop.jollaman",
+    "productName": "JollamanTotalWar",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "portable": {
+      "artifactName": "JollamanTotalWar-${version}-portable.exe"
+    },
+    "nsis": {
+      "artifactName": "JollamanTotalWar-${version}-setup.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "졸라맨 토탈워"
+    }
   }
 }

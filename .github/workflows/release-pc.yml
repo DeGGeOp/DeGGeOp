@@ -1,0 +1,47 @@
+name: Build Windows exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-pc
+  cancel-in-progress: true
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Package exe (portable + installer)
+        run: npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JollamanTotalWar-windows
+          path: release/*.exe
+      - name: Publish to GitHub Release (pc-latest)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete pc-latest --yes --cleanup-tag || true
+          gh release create pc-latest release/*.exe \
+            --title "졸라맨 토탈워 PC (최신 빌드)" \
+            --notes "main 브랜치 최신 커밋(${GITHUB_SHA::7})으로 자동 빌드된 Windows 버전입니다.
+
+          - **portable.exe**: 설치 없이 바로 실행
+          - **setup.exe**: 설치형 (시작 메뉴/바탕화면 바로가기)
+
+          조작: F11 전체화면 · F10 설정 · P 일시정지 · [ ] 게임 속도"

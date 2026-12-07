@@ -6,6 +6,8 @@ import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
 import { Soldier, SoldierWorld } from '../units/Soldier';
 import { Unit, UnitWorld } from '../units/Unit';
+import { LooseHead } from '../units/LooseHead';
+import { HEAD_CENTER_HEIGHT } from '../units/Stickman';
 
 /**
  * 전투 상태: 모든 부대/병사, 공간 해시, 매 프레임 시뮬레이션.
@@ -15,9 +17,46 @@ export class Battle implements UnitWorld, SoldierWorld {
   readonly soldiers: Soldier[] = [];
   private hash = new SpatialHash<Soldier>(4);
   readonly renderer: SoldierRenderer;
+  /** 떨어져 나간 머리들 */
+  readonly heads: LooseHead[] = [];
+  /** 사망 순서대로 쌓인 시체 (최대 수 관리) */
+  private corpses: Soldier[] = [];
+  private corpseSeen = new WeakSet<Soldier>();
 
   constructor(scene: THREE.Scene) {
     this.renderer = new SoldierRenderer(scene);
+    Soldier.onDecapitate = (s, px, pz) => {
+      const pos = new THREE.Vector3(s.position.x, s.position.y + HEAD_CENTER_HEIGHT * s.scaleH, s.position.z);
+      const vel = new THREE.Vector3(
+        px * (2 + Math.random() * 1.5) + (Math.random() - 0.5) * 1.5,
+        3 + Math.random() * 2,
+        pz * (2 + Math.random() * 1.5) + (Math.random() - 0.5) * 1.5,
+      );
+      this.heads.push(new LooseHead(s, pos, vel, s.heading));
+    };
+  }
+
+  /** 시체 수 제한: 넘치면 오래된 시체부터 가라앉힘 */
+  private manageCorpses() {
+    for (const s of this.soldiers) {
+      if (!s.alive && !this.corpseSeen.has(s)) {
+        this.corpseSeen.add(s);
+        this.corpses.push(s);
+      }
+    }
+    let lying = 0;
+    for (const c of this.corpses) if (c.visible && c.sinkT < 0) lying++;
+    const max = CONFIG.effects.maxCorpses;
+    for (let i = 0; lying > max && i < this.corpses.length; i++) {
+      const c = this.corpses[i];
+      if (c.visible && c.sinkT < 0) {
+        c.startSinking();
+        lying--;
+      }
+    }
+    // 완전히 사라진 시체/머리 정리
+    if (this.corpses.length > 64 && !this.corpses[0].visible) this.corpses = this.corpses.filter((c) => c.visible);
+    for (let i = this.heads.length - 1; i >= 0; i--) if (!this.heads[i].owner.visible) this.heads.splice(i, 1);
   }
 
   addUnit(team: Team, type: UnitTypeId, x: number, z: number, facing: number): Unit {
@@ -79,7 +118,19 @@ export class Battle implements UnitWorld, SoldierWorld {
     return found;
   }
 
+  /** 한 스텝 시뮬레이션 + 렌더 데이터 갱신 */
   update(dt: number, camera: THREE.Camera) {
+    this.step(dt, camera);
+    this.draw(camera);
+  }
+
+  /** 렌더 데이터만 갱신 (일시정지 중) */
+  draw(camera: THREE.Camera) {
+    this.renderer.update(this.soldiers, camera, this.heads);
+  }
+
+  /** 시뮬레이션 한 스텝 (렌더 없음). camera 는 애니메이션 LOD 거리 계산용 */
+  step(dt: number, camera: THREE.Camera) {
     // 1) 공간 해시 재구성 + 공격자 수 재집계 (누적 오차 방지)
     this.hash.clear();
     for (const s of this.soldiers) {
@@ -96,20 +147,21 @@ export class Battle implements UnitWorld, SoldierWorld {
 
     // 3) 병사 이동/공격 (+ 거리 LOD: 먼 병사는 포즈를 덜 자주 계산)
     const cam = camera.position;
+    const l1 = 60 * CONFIG.render.lodScale;
+    const l2 = 110 * CONFIG.render.lodScale;
     for (const s of this.soldiers) {
       if (!s.visible) continue;
       const dx = s.position.x - cam.x;
       const dz = s.position.z - cam.z;
       const d2 = dx * dx + dz * dz;
-      s.lodStride = d2 < 60 * 60 ? 1 : d2 < 110 * 110 ? 2 : 4;
+      s.lodStride = d2 < l1 * l1 ? 1 : d2 < l2 * l2 ? 2 : 4;
       s.update(dt, resolveMeleeHit, this);
     }
 
-    // 4) 겹침 분리
+    // 4) 겹침 분리, 떨어진 머리 물리, 시체 정리
     this.separate();
-
-    // 5) 렌더 데이터
-    this.renderer.update(this.soldiers, camera);
+    for (const h of this.heads) h.update(dt);
+    this.manageCorpses();
   }
 
   private separate() {

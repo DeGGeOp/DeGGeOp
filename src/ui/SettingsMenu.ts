@@ -1,0 +1,217 @@
+import { defaultSettings, GameSettings, Quality, QUALITY_ORDER, QUALITY_PRESETS } from '../core/Settings';
+
+declare global {
+  interface Window {
+    /** Electron(PC 버전) preload 가 노출하는 API. 웹에서는 undefined */
+    desktop?: { isDesktop: true; quit(): void; toggleFullscreen(): void };
+  }
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['W A S D / 방향키', '카메라 이동 (Shift: 빠르게)'],
+  ['Q / E', '카메라 회전'],
+  ['휠', '줌'],
+  ['좌클릭 / 드래그', '부대 선택 / 박스 선택'],
+  ['Shift + 클릭', '선택 추가'],
+  ['Ctrl + A', '아군 전체 선택'],
+  ['우클릭', '이동 / 적 부대 공격'],
+  ['우클릭 드래그', '진형(앞줄) 지정'],
+  ['Z / X / C', '대기 / 이동 / 공격 명령'],
+  ['R', '달리기 전환'],
+  ['P / Pause', '일시정지'],
+  ['[ / ]', '게임 속도 낮춤 / 높임'],
+  ['Esc', '명령 취소 → 선택 해제 → 메뉴'],
+  ['F10', '설정 메뉴'],
+  ['F11', '전체화면'],
+];
+
+/**
+ * 설정 메뉴 (PC/모바일 공용 모달).
+ * 값이 바뀔 때마다 onChange 로 전체 설정을 넘긴다 → Game 이 적용 + 저장.
+ */
+export class SettingsMenu {
+  private root: HTMLDivElement;
+  private s: GameSettings;
+  open = false;
+
+  constructor(
+    initial: GameSettings,
+    private onChange: (s: GameSettings) => void,
+    private onOpenChange: (open: boolean) => void,
+  ) {
+    this.s = { ...initial };
+    this.root = document.createElement('div');
+    this.root.id = 'settings';
+    this.root.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      if (e.target === this.root) this.hide();
+    });
+    this.root.addEventListener('wheel', (e) => e.stopPropagation());
+    // 슬라이더 등에 포커스가 있어도 Esc/F10 으로 닫히게
+    window.addEventListener('keydown', (e) => {
+      if (this.open && e.target instanceof HTMLInputElement && (e.key === 'Escape' || e.key === 'F10')) {
+        e.preventDefault();
+        this.hide();
+      }
+    });
+    document.body.appendChild(this.root);
+    this.render();
+  }
+
+  get settings() {
+    return this.s;
+  }
+
+  /** 외부(자동 품질 등)에서 바뀐 값 반영 */
+  sync(s: GameSettings) {
+    this.s = { ...s };
+    if (this.open) this.render();
+  }
+
+  toggle() {
+    if (this.open) this.hide();
+    else this.show();
+  }
+
+  show() {
+    this.open = true;
+    this.render();
+    this.root.classList.add('open');
+    this.onOpenChange(true);
+  }
+
+  hide() {
+    this.open = false;
+    this.root.classList.remove('open');
+    this.onOpenChange(false);
+  }
+
+  private set<K extends keyof GameSettings>(k: K, v: GameSettings[K]) {
+    this.s = { ...this.s, [k]: v };
+    this.onChange(this.s);
+    this.render();
+  }
+
+  private render() {
+    const s = this.s;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const desktop = !!window.desktop;
+    const chk = (k: keyof GameSettings, label: string, desc = '') => `
+      <label class="st-row st-check"><span>${label}${desc ? `<small>${desc}</small>` : ''}</span>
+        <input type="checkbox" data-k="${k}" ${s[k] ? 'checked' : ''}><i></i></label>`;
+    this.root.innerHTML = `
+      <div class="st-panel" role="dialog" aria-label="설정">
+        <div class="st-head"><b>설정</b><button class="st-close" title="닫기 (Esc)">✕</button></div>
+        <div class="st-body">
+          <section>
+            <h3>그래픽</h3>
+            <div class="st-row"><span>품질<small>해상도 · 그림자 · 애니메이션 거리</small></span>
+              <div class="st-seg">${QUALITY_ORDER.map(
+                (q) => `<button data-q="${q}" class="${s.quality === q ? 'on' : ''}">${QUALITY_PRESETS[q].label}</button>`,
+              ).join('')}</div></div>
+            ${chk('autoQuality', '자동 품질 조절', 'FPS가 낮으면 품질을 자동으로 낮춤')}
+            ${chk('showFps', 'FPS 표시')}
+          </section>
+          <section>
+            <h3>전투 연출</h3>
+            ${chk('ragdoll', '래그돌 사망', '관절이 흐느적거리며 쓰러짐')}
+            ${chk('decapitation', '머리 분리 사망', '마네킹 머리가 떨어져 굴러감 (피 없음)')}
+            <label class="st-row"><span>최대 시체 수<small>넘으면 오래된 시체부터 땅으로 가라앉음</small></span>
+              <span class="st-range"><input type="range" min="50" max="600" step="10" data-r="maxCorpses" value="${s.maxCorpses}"><em>${s.maxCorpses}</em></span></label>
+          </section>
+          <section>
+            <h3>조작</h3>
+            <label class="st-row"><span>카메라 속도</span>
+              <span class="st-range"><input type="range" min="0.4" max="2.5" step="0.1" data-r="cameraSpeed" value="${s.cameraSpeed}"><em>${s.cameraSpeed.toFixed(1)}x</em></span></label>
+            ${touch ? '' : chk('edgeScroll', '화면 가장자리 스크롤')}
+            ${touch ? '' : chk('showKeyHints', '버튼에 단축키 표시')}
+          </section>
+          ${
+            touch
+              ? ''
+              : `<section class="st-keys"><h3>단축키</h3><table>${SHORTCUTS.map(
+                  ([k, d]) => `<tr><td><kbd>${k}</kbd></td><td>${d}</td></tr>`,
+                ).join('')}</table></section>`
+          }
+        </div>
+        <div class="st-foot">
+          <button class="st-reset">기본값</button>
+          ${desktop ? '<button class="st-full">전체화면 (F11)</button><button class="st-quit danger">게임 종료</button>' : ''}
+          <button class="st-ok primary">계속하기</button>
+        </div>
+      </div>`;
+
+    const q = <T extends Element>(sel: string) => this.root.querySelectorAll<T & HTMLElement>(sel);
+    q('.st-close, .st-ok').forEach((b) => b.addEventListener('click', () => this.hide()));
+    q<HTMLButtonElement>('[data-q]').forEach((b) =>
+      b.addEventListener('click', () => this.set('quality', b.dataset.q as Quality)),
+    );
+    q<HTMLInputElement>('input[data-k]').forEach((inp) =>
+      inp.addEventListener('change', () => this.set(inp.dataset.k as keyof GameSettings, (inp as HTMLInputElement).checked as never)),
+    );
+    q<HTMLInputElement>('input[data-r]').forEach((inp) => {
+      const el = inp as HTMLInputElement;
+      const em = el.nextElementSibling as HTMLElement;
+      el.addEventListener('input', () => {
+        const v = Number(el.value);
+        em.textContent = el.dataset.r === 'cameraSpeed' ? `${v.toFixed(1)}x` : String(v);
+        this.s = { ...this.s, [el.dataset.r!]: v };
+        this.onChange(this.s);
+      });
+    });
+    q('.st-reset').forEach((b) => b.addEventListener('click', () => {
+      this.s = defaultSettings();
+      this.onChange(this.s);
+      this.render();
+    }));
+    q('.st-full').forEach((b) => b.addEventListener('click', () => window.desktop?.toggleFullscreen()));
+    q('.st-quit').forEach((b) => b.addEventListener('click', () => window.desktop?.quit()));
+  }
+}
+
+/** 우상단 툴바: 일시정지 · 게임 속도 · 설정 */
+export class Toolbar {
+  private root: HTMLDivElement;
+  private pauseBtn: HTMLButtonElement;
+  private speedBtn: HTMLButtonElement;
+  private pausedBanner: HTMLDivElement;
+
+  constructor(h: { onPause: () => void; onSpeed: () => void; onSettings: () => void }) {
+    this.root = document.createElement('div');
+    this.root.id = 'toolbar';
+    this.root.innerHTML = `
+      <button class="tb-pause" title="일시정지 (P)">⏸<kbd>P</kbd></button>
+      <button class="tb-speed" title="게임 속도 ([ / ])">1x</button>
+      <button class="tb-settings" title="설정 (F10)">⚙<kbd>F10</kbd></button>`;
+    this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(this.root);
+    this.pauseBtn = this.root.querySelector('.tb-pause')!;
+    this.speedBtn = this.root.querySelector('.tb-speed')!;
+    this.pauseBtn.addEventListener('click', h.onPause);
+    this.speedBtn.addEventListener('click', h.onSpeed);
+    this.root.querySelector('.tb-settings')!.addEventListener('click', h.onSettings);
+
+    this.pausedBanner = document.createElement('div');
+    this.pausedBanner.id = 'paused-banner';
+    this.pausedBanner.textContent = '일시정지';
+    document.body.appendChild(this.pausedBanner);
+  }
+
+  update(paused: boolean, speed: number, menuOpen: boolean) {
+    this.pauseBtn.firstChild!.textContent = paused ? '▶' : '⏸';
+    this.pauseBtn.classList.toggle('on', paused);
+    this.speedBtn.textContent = `${speed}x`;
+    this.speedBtn.classList.toggle('on', speed !== 1);
+    this.pausedBanner.classList.toggle('show', paused && !menuOpen);
+  }
+}
+
+/** 화면 상단 잠깐 뜨는 알림 */
+export function toast(msg: string) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('hide'), 2200);
+  setTimeout(() => el.remove(), 2800);
+}

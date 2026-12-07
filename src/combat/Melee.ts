@@ -29,5 +29,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
   const dmg = att.type.damage * bonus * (clip.meta.damageMul ?? 1) * atkEff * (0.85 + Math.random() * 0.3);
-  def.takeHit(dmg, att, clip.meta.knockback ?? 0);
+  // 가로베기로 마무리하면 머리가 날아갈 수 있음
+  const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';
+  def.takeHit(dmg, att, clip.meta.knockback ?? 0, cause);
 }

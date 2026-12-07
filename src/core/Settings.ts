@@ -1,0 +1,70 @@
+import { CONFIG } from './config';
+
+/** 그래픽 품질 프리셋 */
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
+
+export interface GameSettings {
+  quality: Quality;
+  /** FPS가 낮으면 자동으로 품질/연출을 낮춤 */
+  autoQuality: boolean;
+  ragdoll: boolean;
+  decapitation: boolean;
+  maxCorpses: number;
+  edgeScroll: boolean;
+  /** 카메라 이동 속도 배율 */
+  cameraSpeed: number;
+  showFps: boolean;
+  showKeyHints: boolean;
+}
+
+export const QUALITY_PRESETS: Record<Quality, { label: string; pixelRatio: number; shadow: number; lodScale: number }> = {
+  low: { label: '낮음', pixelRatio: 0.75, shadow: 0, lodScale: 0.6 },
+  medium: { label: '보통', pixelRatio: 1, shadow: 1024, lodScale: 0.85 },
+  high: { label: '높음', pixelRatio: 1.5, shadow: 2048, lodScale: 1 },
+  ultra: { label: '최고', pixelRatio: 2, shadow: 4096, lodScale: 1.4 },
+};
+export const QUALITY_ORDER: Quality[] = ['low', 'medium', 'high', 'ultra'];
+
+const KEY = 'jollaman.settings.v1';
+const mobile = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
+export function defaultSettings(): GameSettings {
+  return {
+    quality: mobile ? 'medium' : 'high',
+    autoQuality: mobile,
+    ragdoll: true,
+    decapitation: true,
+    maxCorpses: mobile ? 120 : 300,
+    edgeScroll: !mobile,
+    cameraSpeed: 1,
+    showFps: true,
+    showKeyHints: !mobile,
+  };
+}
+
+export function loadSettings(): GameSettings {
+  const d = defaultSettings();
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...d, ...JSON.parse(raw) };
+  } catch {
+    /* 저장소 사용 불가 → 기본값 */
+  }
+  return d;
+}
+
+export function saveSettings(s: GameSettings) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** 게임 로직 쪽(CONFIG)에 반영되는 설정 */
+export function applyGameplaySettings(s: GameSettings) {
+  CONFIG.effects.ragdoll = s.ragdoll;
+  CONFIG.effects.decapitation = s.decapitation;
+  CONFIG.effects.maxCorpses = s.maxCorpses;
+  CONFIG.render.lodScale = QUALITY_PRESETS[s.quality].lodScale;
+}

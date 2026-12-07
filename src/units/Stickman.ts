@@ -28,7 +28,7 @@ const FOOT_H = 0.085;
 export const PELVIS_HEIGHT = THIGH + SHIN + FOOT_H + 0.02; // ≈ 0.585
 
 const TORSO_TOP = 0.5; // 골반 기준 몸통 꼭대기 높이
-const HEAD_R = 0.23;
+export const HEAD_R = 0.23;
 const HEAD_Y = TORSO_TOP + HEAD_R * 0.78; // 목 없이 몸통에 바로 붙음
 const UPPER_ARM = 0.235;
 const FOREARM = 0.215;
@@ -245,6 +245,7 @@ export class Stickman {
     this.torso.rotation.set(p.torsoPitch, p.torsoYaw, p.torsoRoll, 'YXZ');
     this.head.rotation.set(p.headPitch - p.torsoPitch * 0.5, p.headYaw, 0, 'YXZ');
     this.head.position.y = HEAD_Y * (1 + sq * 0.8);
+    this.head.scale.setScalar(p.headScale);
 
     // 어깨: X = 앞뒤(앞이 음수), Z = 벌리기(왼쪽 +), Y = 비틀기(안쪽 +)
     this.shoulderL.rotation.set(-p.shoulderL, -p.shoulderTwistL, p.shoulderAbdL, 'ZYX');
@@ -303,3 +304,6 @@ const IK = {
   q1: new THREE.Quaternion(),
   q2: new THREE.Quaternion(),
 };
+
+/** 서 있을 때 지면 기준 머리 중심 높이 (머리 분리 연출용) */
+export const HEAD_CENTER_HEIGHT = PELVIS_HEIGHT + HEAD_Y;
