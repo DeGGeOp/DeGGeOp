@@ -3,13 +3,27 @@
 Three.js + TypeScript로 만드는 브라우저 3D 중세 RTS 전투 게임.
 모든 캐릭터·무기·지형은 외부 모델 없이 기본 도형으로 절차적으로 생성한다.
 
-## 실행
+## 🎮 플레이
+
+**▶ https://<유저명>.github.io/<저장소명>/**
+(이 저장소 기준: https://deggeop.github.io/DeGGeOp/)
+
+`main` 브랜치에 push하면 GitHub Actions가 자동으로 빌드해 GitHub Pages에 배포한다.
+
+## 로컬 실행
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # 타입체크 + 프로덕션 빌드
 ```
+
+## 배포 (GitHub Pages)
+
+- `vite.config.ts`의 `base: './'` → 빌드 결과가 모두 상대 경로라 저장소 이름이 바뀌어도 동작
+- `.github/workflows/deploy.yml` → `main` push 시 `npm ci` → `npm run build` → `dist/`를 Pages에 배포 (Node 20)
+- **최초 1회 설정**: 저장소 *Settings → Pages → Build and deployment → Source* 를 **GitHub Actions** 로 지정
+- Actions 탭에서 *Deploy to GitHub Pages* → *Run workflow* 로 수동 배포도 가능
 
 ## 폴더 구조 (최종 목표)
 
@@ -53,7 +67,7 @@ src/
 - [ ] 7단계: InstancedMesh 최적화, 대규모 성능 테스트
 - [ ] 8단계: 연출(먼지, 피격, 깃발, 사운드)
 
-## 조작 (1단계)
+## 조작법 (현재: 1단계)
 
 | 키 | 동작 |
 |---|---|

@@ -26,7 +26,6 @@ export class Input {
       this.mouseY = e.clientY;
       this.mouseInside = true;
     });
-    el.addEventListener('mouseenter', () => (this.mouseInside = true));
     document.addEventListener('mouseleave', () => (this.mouseInside = false));
     el.addEventListener(
       'wheel',
