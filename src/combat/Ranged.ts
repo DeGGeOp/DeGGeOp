@@ -19,7 +19,7 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
     const front = -(a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / hv;
     const p = front > 0.3 ? c.shieldFront : front > -0.3 ? c.shieldSide : 0;
     if (Math.random() < p) {
-      def.onDefended(att);
+      def.onDefended(att, true);
       return;
     }
   }

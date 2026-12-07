@@ -153,6 +153,21 @@ export interface TerrainTypeConfig {
   recover?: number;
 }
 
+/** 파일이 없을 때 쓰는 합성 소리 종류 */
+export type SynthKind = 'clash' | 'thud' | 'cry' | 'whoosh' | 'step' | 'tick' | 'none';
+export interface SoundGroup {
+  files: string[];
+  vol: number;
+  max: number;
+  gap: number;
+  pitch: number;
+  synth: SynthKind;
+}
+/** 잘라 낸 발소리 조각 이름: base_1 … base_n */
+function steps(base: string, n: number) {
+  return Array.from({ length: n }, (_, i) => `${base}_${i + 1}`);
+}
+
 export const CONFIG = {
   formation: {
     spacingX: 1.15, // 옆 간격
@@ -553,6 +568,83 @@ export const CONFIG = {
   },
   /** 디버그 표시 (설정 메뉴) */
   debug: { stamina: false, targets: false, cavPath: false, colliders: false },
+  /**
+   * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
+   * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.
+   */
+  sounds: {
+    /** 전체 볼륨 (설정 메뉴에서 바뀜) */
+    master: 0.8,
+    /** 동시에 재생할 수 있는 효과음 최대 수 */
+    maxVoices: 28,
+    /** 3D 거리 감쇠: 이 거리(m)까지는 원래 크기, 이후 inverse 감쇠 */
+    refDistance: 22,
+    rolloff: 1.1,
+    /** 카메라에서 이보다 먼 소리는 재생 안 함 */
+    maxDistance: 260,
+    /** 그룹: 파일 이름 목록, 볼륨, 같은 순간 최대 재생 수, 최소 간격(초), 피치 랜덤 폭 */
+    groups: {
+      sword_clash: { files: ['sword_clash_1', 'sword_clash_2', 'sword_clash_3'], vol: 0.55, max: 5, gap: 0.05, pitch: 0.12, synth: 'clash' },
+      shield_block: { files: ['shield_block_1', 'shield_block_2'], vol: 0.6, max: 4, gap: 0.05, pitch: 0.1, synth: 'thud' },
+      death_cry: { files: ['death_cry_1', 'death_cry_2', 'death_cry_3', 'death_cry_4', 'death_cry_5'], vol: 0.6, max: 3, gap: 0.15, pitch: 0.1, synth: 'cry' },
+      charge_shout: { files: ['charge_shout'], vol: 0.7, max: 2, gap: 2, pitch: 0.06, synth: 'none' },
+      arrow_single: { files: ['arrow_single'], vol: 0.45, max: 4, gap: 0.04, pitch: 0.18, synth: 'whoosh' },
+      arrow_volley: { files: ['arrow_volley'], vol: 0.75, max: 3, gap: 0.3, pitch: 0.06, synth: 'whoosh' },
+      horse_gallop: { files: ['horse_gallop'], vol: 0.6, max: 8, gap: 0, pitch: 0, synth: 'none' },
+      horse_neigh: { files: ['horse_neigh'], vol: 0.5, max: 2, gap: 1, pitch: 0.1, synth: 'none' },
+      horse_neigh_charge: { files: ['horse_neigh_charge'], vol: 0.6, max: 3, gap: 0.25, pitch: 0.08, synth: 'none' },
+      horse_snort: { files: ['horse_snort_1', 'horse_snort_2'], vol: 0.4, max: 3, gap: 0.4, pitch: 0.1, synth: 'none' },
+      step_grass: { files: steps('step_grass', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
+      step_dirt: { files: steps('step_dirt', 5), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
+      step_mud: { files: steps('step_mud', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
+      step_water: { files: steps('step_water', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
+      step_swamp: { files: steps('step_swamp', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
+      // 파일 없음 → 합성 소리
+      hit: { files: [], vol: 0.35, max: 5, gap: 0.03, pitch: 0.15, synth: 'thud' },
+      arrow_hit: { files: [], vol: 0.25, max: 4, gap: 0.04, pitch: 0.2, synth: 'tick' },
+    } as Record<string, SoundGroup>,
+    /** 지형별 발소리 그룹 (여러 개면 걸음마다 랜덤) */
+    stepByTerrain: {
+      grass: ['step_grass'],
+      road: ['step_dirt'],
+      forest: ['step_grass', 'step_dirt'],
+      mud: ['step_mud', 'step_swamp'],
+      ford: ['step_water'],
+      rock: ['step_dirt'],
+      sand: ['step_dirt'],
+    } as Record<string, string[]>,
+    arrows: {
+      /** 이 시간(초) 동안 한 부대에서 쏜 화살 수를 모아 판단 */
+      window: 0.5,
+      /** 이 수 이상이면 낱개 대신 일제 사격 소리 한 번 */
+      volleyMin: 10,
+    },
+    horse: {
+      /** 대기 중인 말: 콧김 간격(초) */
+      snortMin: 8,
+      snortMax: 20,
+      /** 돌격 시작 시 부대당 울음 1회 + 이 확률로 1회 더 */
+      chargeSecondChance: 0.6,
+      /** 회전·피격·놀람 때 울음 확률 */
+      neighChance: 0.06,
+      /** 말발굽 루프: 걷기~질주 재생 속도, 이 속도(m/s) 이하면 무음 */
+      gallopRateMin: 0.55,
+      gallopRateMax: 1.25,
+      gallopMinSpeed: 0.6,
+    },
+    steps: {
+      /** 한 사람 걸음 간격(초): 걷기 / 달리기 */
+      walkInterval: 0.55,
+      runInterval: 0.34,
+      /** 부대 인원이 많을수록 한 박자에 겹쳐 재생하는 조각 수 (최대) */
+      maxLayers: 3,
+      /** 이 속도(m/s) 미만이면 발소리 없음 */
+      minSpeed: 0.35,
+    },
+    /** 돌격 함성: 보병 부대가 공격 명령으로 적에게 달려들 때 (부대당 쿨다운) */
+    shoutCooldown: 25,
+    shoutMinSoldiers: 8,
+  },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {
     /** 애니메이션 LOD 거리 배율 (작을수록 가까운 병사만 매 프레임 포즈 계산) */

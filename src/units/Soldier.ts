@@ -9,6 +9,7 @@ import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/d
 import { ExecutionDef, executionStats, ExecutionState } from '../animations/executions';
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
 import { guardPose, idlePose, runPose, seatPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
+import { sfx } from '../audio/Sound';
 import { createHorsePose, horseFallen, horseGait, horseStride, horseTurnOverlay, HorseTurnMotion, HORSE_TURN_DURATION, HORSE_TURN_MOTIONS, SADDLE_LIFT } from './Horse';
 import { applyHitReaction, defenseClip, KNOCKDOWN_HELPLESS, knockdownClip } from '../animations/reactions';
 import { Team } from './Materials';
@@ -182,6 +183,8 @@ export class Soldier {
   private knockVZ = 0;
   private guardW = 0;
   private fidgetTimer = 2 + Math.random() * 8;
+  /** 대기 중인 말: 다음 콧김(+고개 흔들기)까지 남은 시간 */
+  private snortTimer = CONFIG.sounds.horse.snortMin + Math.random() * (CONFIG.sounds.horse.snortMax - CONFIG.sounds.horse.snortMin);
   private strafeT = 0;
   private strafeDir = 1;
   private phase = Math.random() * Math.PI * 2;
@@ -360,6 +363,7 @@ export class Soldier {
         this.hp = Math.max(1, this.hp - oc.crashDamage * (0.7 + Math.random() * 0.6));
         this.turnMotion = 'rear';
         this.turnMotionT = 0;
+        sfx.neigh(this, 4);
       } else this.speed *= 0.97;
     }
   }
@@ -386,6 +390,7 @@ export class Soldier {
     if (!this.turnMotion && Math.random() < CONFIG.cavalryNav.turnMotionChance) {
       this.turnMotion = HORSE_TURN_MOTIONS[Math.floor(Math.random() * HORSE_TURN_MOTIONS.length)];
       this.turnMotionT = 0;
+      sfx.neigh(this);
     }
   }
 
@@ -429,14 +434,24 @@ export class Soldier {
     this.knockVX += (dx / d) * push;
     this.knockVZ += (dz / d) * push;
     if (knockback > 1) this.cooldown = Math.max(this.cooldown, 0.6); // 밀치기: 잠깐 경직
+    if (cause === 'arrow') sfx.arrowHit(this.position.x, this.position.y + 1, this.position.z);
+    else sfx.meleeHit(this);
+    if (this.mounted) sfx.neigh(this);
     // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
     if (this.actionKind !== 'attack' && this.actionKind !== 'exec' && this.actionKind !== 'down' && this.actionKind !== 'swap') this.action.stop();
     if (this.hp <= 0) this.die(from, cause, knockback);
   }
 
   /** 공격을 막거나 피했을 때 */
-  onDefended(from: Soldier) {
-    if (!this.alive || this.attacking || this.exec || this.actionKind === 'down') return;
+  onDefended(from: Soldier, arrow = false) {
+    if (!this.alive) return;
+    {
+      // 소리: 정면이면 방패(검병) 또는 무기로 막음, 그 밖은 피함(소리 없음)
+      const [, fz] = this.localDir(from);
+      const front = fz < -0.2 || arrow;
+      sfx.defended(this, front && this.stance === 'sword', front && !arrow && this.stance !== 'none', arrow);
+    }
+    if (this.attacking || this.exec || this.actionKind === 'down') return;
     const [, lz] = this.localDir(from);
     // 앞쪽에서 온 공격이면 무기별 방어 모션, 아니면 피하기
     const clip = lz < -0.2 ? defenseClip(this.stance) : defenseClip('none');
@@ -452,6 +467,7 @@ export class Soldier {
   die(from: Soldier | null, cause: DeathCause = 'melee', knockback = 0, opts: DieOptions = {}) {
     if (!this.alive) return;
     if (this.exec) this.abortExecution();
+    sfx.death(this);
     this.alive = false;
     this.hp = 0;
     this.deathT = 0;
@@ -777,6 +793,18 @@ export class Soldier {
       else if (this.actionKind === 'defend') desiredSpeed = Math.min(desiredSpeed, 0.3);
     }
 
+    // --- 대기 중인 말: 가끔 고개를 흔들며 콧김 ---
+    if (this.mounted && this.speed < 0.3 && !inCombat && !this.turnMotion && !breaking && !this.downed) {
+      this.snortTimer -= dt;
+      if (this.snortTimer <= 0) {
+        const h = CONFIG.sounds.horse;
+        this.snortTimer = h.snortMin + Math.random() * (h.snortMax - h.snortMin);
+        this.turnMotion = Math.random() < 0.6 ? 'shake' : 'toss';
+        this.turnMotionT = 0;
+        sfx.snort(this);
+      }
+    }
+
     // --- 잔동작 ---
     if (!this.action.playing && this.speed < 0.2 && !shooting && !breaking) {
       this.fidgetTimer -= dt;
@@ -825,6 +853,7 @@ export class Soldier {
         this.hp = Math.max(1, this.hp - 4 - Math.random() * 6);
         this.turnMotion = 'rear';
         this.turnMotionT = 0;
+        sfx.neigh(this, 4);
       }
     }
 

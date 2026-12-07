@@ -1,3 +1,4 @@
+import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
 import { SpatialHash } from './SpatialHash';
@@ -158,6 +159,7 @@ export class Battle implements UnitWorld, SoldierWorld {
 
   fireArrow(s: Soldier, target: Soldier, accuracy: number) {
     this.arrows.fire(s, target, accuracy);
+    sfx.arrowFired(s);
   }
 
   /** 화살이 지나는 위치에 몸이 있는 병사를 찾아 명중 처리 */

@@ -1,3 +1,4 @@
+import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
 import { Battle } from './Battle';
@@ -103,6 +104,9 @@ export class Game {
     this.renderer = new Renderer(container);
     this.input = new Input(this.renderer.domElement);
     this.cam = new RtsCamera(window.innerWidth / window.innerHeight);
+    // 브라우저 자동재생 정책: 첫 클릭·터치·키 입력 때 오디오 시작
+    const unlock = () => sfx.unlock();
+    for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(ev, unlock, { capture: true });
 
     const scene = this.renderer.scene;
     // 모바일(터치)은 지형 해상도·소품 밀도를 낮춤
@@ -820,6 +824,7 @@ export class Game {
     const pre = QUALITY_PRESETS[st.quality];
     this.renderer.setQuality(Math.min(pre.pixelRatio, Math.max(1, window.devicePixelRatio)), pre.shadow);
     applyGameplaySettings(st);
+    sfx.setMaster(st.soundVolume / 100);
     this.cam.edgeScroll = st.edgeScroll;
     this.cam.moveSpeed = 1.1 * st.cameraSpeed;
     this.cam.rotateSpeed = 1.8 * Math.sqrt(st.cameraSpeed);
@@ -921,6 +926,8 @@ export class Game {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);
       this.screens.updateBattleBar(cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
     }
+    sfx.setSuspended(this.paused || this.settingsMenu.open || document.hidden);
+    sfx.update(dt, this.cam.camera, this.battle.units);
     this.battle.draw(this.cam.camera);
     this.selected = this.selected.filter((u) => u.alive);
     this.markers.updateSelection(this.battle.units);

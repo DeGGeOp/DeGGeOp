@@ -130,6 +130,11 @@ export class SettingsMenu {
               <span class="st-range"><input type="range" min="50" max="600" step="10" data-r="maxCorpses" value="${s.maxCorpses}"><em>${s.maxCorpses}</em></span></label>
           </section>
           <section>
+            <h3>소리</h3>
+            <label class="st-row"><span>효과음 볼륨<small>0이면 소리 끔</small></span>
+              <span class="st-range"><input type="range" min="0" max="100" step="5" data-r="soundVolume" value="${s.soundVolume}"><em>${s.soundVolume}</em></span></label>
+          </section>
+          <section>
             <h3>조작</h3>
             <label class="st-row"><span>카메라 속도</span>
               <span class="st-range"><input type="range" min="0.4" max="2.5" step="0.1" data-r="cameraSpeed" value="${s.cameraSpeed}"><em>${s.cameraSpeed.toFixed(1)}x</em></span></label>

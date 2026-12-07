@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { Game } from './core/Game';
+import { sfx } from './audio/Sound';
 
 // iOS Safari 핀치 확대 / 더블탭 확대 방지
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
@@ -21,3 +22,4 @@ game.start();
 
 // 디버그용
 (window as unknown as { game: Game }).game = game;
+(window as unknown as { sfx: typeof sfx }).sfx = sfx;

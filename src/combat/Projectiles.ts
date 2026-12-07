@@ -1,3 +1,4 @@
+import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config';
@@ -173,6 +174,7 @@ export class ArrowSystem {
             a.stuck = true;
             a.t = 0;
             this.blocked++;
+            sfx.arrowHit(a.x, a.y, a.z);
             break;
           }
           if (a.vy < 0 && a.y - g < 2.8 && hitTest(a)) {
@@ -188,6 +190,7 @@ export class ArrowSystem {
             a.y = g + 0.05 + (a.vy / sp) * 0.22;
             a.z += (a.vz / sp) * 0.22;
             a.stuck = true;
+            sfx.arrowHit(a.x, a.y, a.z);
             a.t = 0;
             break;
           }
