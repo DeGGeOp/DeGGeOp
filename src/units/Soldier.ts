@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG, cavSpeedForRadius, cavTurnRadius, UnitTypeConfig } from '../core/config';
-import { getHeight } from '../core/Terrain';
+import { cellIndex, cellSlope, cellType, getHeight, slopeAlong } from '../core/Terrain';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
@@ -118,6 +118,10 @@ export class Soldier {
   lanceLock = 1;
   /** 마지막으로 돌격에 받힌 시각 (중복 충돌 방지, Battle 시간) */
   chargedT = -10;
+  /** 현재 서 있는 지형 칸 (칸이 바뀔 때만 타입·경사 갱신) */
+  terrainCell = -1;
+  terrain = 0;
+  slope = 0;
   /** 기병 개별 회전 상태: 0 따라가기 / 1 감속(타이밍 개인차) / 2 개별 회전 */
   cavState: 0 | 1 | 2 = 0;
   private cavT = 0;
@@ -294,6 +298,15 @@ export class Soldier {
   push(vx: number, vz: number) {
     this.knockVX += vx;
     this.knockVZ += vz;
+  }
+
+  /** 지형 칸 갱신: 칸이 바뀔 때만 타입·경사 조회 */
+  updateTerrainCell() {
+    const ci = cellIndex(this.position.x, this.position.z);
+    if (ci === this.terrainCell) return;
+    this.terrainCell = ci;
+    this.terrain = cellType(ci);
+    this.slope = cellSlope(ci);
   }
 
   /** 개별 회전 시작 (가끔 짧은 말 동작) */
@@ -758,6 +771,7 @@ export class Soldier {
     }
     this.applyKnock(dt);
     this.position.y = getHeight(this.position.x, this.position.z);
+    this.updateTerrainCell();
     // 모멘텀: 최근 최고 속도 비율을 기억하고 서서히 잊음
     this.momentum = Math.max(this.speed / this.maxSpeed, this.momentum - CONFIG.momentum.decay * dt);
 
@@ -777,7 +791,11 @@ export class Soldier {
     this.phase += (step / stride) * Math.PI * 2;
     if (this.mounted) {
       this.gaitPhase += (step / horseStride(this.speed)) * Math.PI * 2;
-      if (poseNow) horseGait(this.horsePose, this.gaitPhase, this.speed, this.time, this.seed);
+      if (poseNow) {
+        horseGait(this.horsePose, this.gaitPhase, this.speed, this.time, this.seed);
+        // 경사를 따라 말 몸을 기울임 (오르막 = 앞이 들림)
+        if (this.slope > 0.03) this.horsePose.pitch += Math.atan(slopeAlong(this.position.x, this.position.z, Math.sin(this.heading), Math.cos(this.heading))) * 0.9;
+      }
       // 회전 동작 (앞발 들기·고개 흔들기 등)
       if (this.turnMotion) {
         if (poseNow) horseTurnOverlay(this.horsePose, this.turnMotion, this.turnMotionT, this.seed);

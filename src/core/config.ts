@@ -136,6 +136,23 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   },
 };
 
+export interface TerrainTypeConfig {
+  name: string;
+  icon: string;
+  color: number;
+  speed: number;
+  cavSpeed?: number;
+  stamina: number;
+  charge: number;
+  defense?: number;
+  accuracy?: number;
+  conceal?: boolean;
+  spacing?: number;
+  moraleDrain?: number;
+  tripChance?: number;
+  recover?: number;
+}
+
 export const CONFIG = {
   formation: {
     spacingX: 1.15, // 옆 간격
@@ -428,6 +445,49 @@ export const CONFIG = {
     damageMul: { flank: 1.15, rear: 1.3 },
     /** 화살: 뒤에서 맞으면 피해 배율 */
     arrowRearMul: 1.25,
+  },
+  /**
+   * 지형. 효과 배율은 1 = 평지 기준.
+   *  speed: 이동속도 / cavSpeed: 기병 이동속도(없으면 speed) / stamina: 스태미나 소모 / charge: 돌진력(모멘텀·돌파)
+   *  defense: 방어 배율 / accuracy: 이 지형 안 궁병 명중률 / spacing: 대형 간격 배율
+   *  conceal: 은폐(멀리서 잘 안 보임) / moraleDrain: 안에 있는 동안 사기 하락(/초)
+   *  tripChance: 기병이 달릴 때 초당 넘어질 확률 / recover: 대기 중 스태미나 회복 배율
+   */
+  terrain: {
+    /** 지형 타입 칸 크기 (m) */
+    cell: 2,
+    types: {
+      grass: { name: '평지(초원)', icon: '🌾', color: 0x7da34c, speed: 1, stamina: 1, charge: 1 },
+      road: { name: '도로', icon: '🛤', color: 0xb39a6e, speed: 1.1, stamina: 0.8, charge: 1 },
+      forest: { name: '숲', icon: '🌲', color: 0x4e6e35, speed: 0.7, cavSpeed: 0.5, stamina: 1.3, charge: 0.4, accuracy: 0.6, conceal: true, spacing: 1.2, recover: 1.2 },
+      mud: { name: '진흙/습지', icon: '🟤', color: 0x6b5a3c, speed: 0.6, stamina: 1.6, charge: 0.3, defense: 0.9, recover: 0.5 },
+      ford: { name: '얕은 여울', icon: '🌊', color: 0x6f8f9c, speed: 0.55, stamina: 1.7, charge: 0.2, defense: 0.8, moraleDrain: 0.4, recover: 0.5 },
+      rock: { name: '바위지대', icon: '🪨', color: 0x8f8a80, speed: 0.75, stamina: 1.3, charge: 0.5, tripChance: 0.015, spacing: 1.15 },
+      sand: { name: '모래/자갈', icon: '🏖', color: 0xc9b98a, speed: 0.85, stamina: 1.2, charge: 0.8 },
+    } as Record<string, TerrainTypeConfig>,
+    /** 경사·고지 (적용은 지형 효과 단계에서) */
+    slope: {
+      /** 오르막: 경사(높이/거리) 1 당 이동속도 감소, 스태미나 증가(최대 +50%) */
+      upSpeedLoss: 1.2,
+      upStaminaGain: 2.5,
+      upStaminaMax: 0.5,
+      /** 내리막: 이동속도 소폭 증가, 돌진력 증가(최대 +30%) */
+      downSpeedGain: 0.4,
+      downChargeGain: 1.5,
+      downChargeMax: 0.3,
+      /** 이 경사(높이/거리, ≈31°) 이상은 이동 불가 */
+      impassable: 0.6,
+      /** 고지 우위: 상대보다 이 높이(m) 이상 높으면 근접 공격·방어 +10% */
+      highGroundDiff: 1.2,
+      highGroundBonus: 0.1,
+      /** 궁병: 높은 곳에서 쏘면 사거리 +20%, 낮은 곳에서 위로 쏘면 -15% */
+      archerHighRange: 0.2,
+      archerLowRange: -0.15,
+    },
+    /** 지형 메시: 청크 크기(m), 정점 간격(m) — 모바일/저품질은 lowResStep */
+    chunk: 50,
+    step: 1,
+    lowResStep: 2,
   },
   /** 디버그 표시 (설정 메뉴) */
   debug: { stamina: false, targets: false, cavPath: false },

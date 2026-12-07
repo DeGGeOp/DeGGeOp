@@ -6,7 +6,7 @@ import { pickGround, screenRay } from './Picking';
 import { DragMode, PointerInfo, PointerInput } from './PointerInput';
 import { RtsCamera } from './RtsCamera';
 import { Renderer } from '../render/Renderer';
-import { buildTerrain, buildTrees } from '../render/MapBuilder';
+import { buildMapProps, buildTerrain, buildWater } from '../render/MapBuilder';
 import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
 import { Formation, formationCenter, formationFromCenter, computeSlots } from '../units/Formation';
@@ -101,8 +101,11 @@ export class Game {
     this.cam = new RtsCamera(window.innerWidth / window.innerHeight);
 
     const scene = this.renderer.scene;
-    scene.add(buildTerrain());
-    scene.add(buildTrees());
+    // 모바일(터치)은 지형 해상도·소품 밀도를 낮춤
+    const lowRes = matchMedia('(pointer: coarse)').matches;
+    scene.add(buildTerrain(lowRes));
+    scene.add(buildWater());
+    scene.add(buildMapProps(lowRes));
 
     this.battle = new Battle(scene);
     this.markers = new Markers(scene);
