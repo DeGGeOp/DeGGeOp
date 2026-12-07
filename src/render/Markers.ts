@@ -20,6 +20,7 @@ export class Markers {
   private linePos: Float32Array;
   private lineCol: Float32Array;
   private static readonly MAX_LINES = 1024;
+  private pathBuf: number[] = [];
 
   constructor(scene: THREE.Scene) {
     const ringGeo = new THREE.RingGeometry(0.33, 0.42, 20).rotateX(-Math.PI / 2);
@@ -83,7 +84,7 @@ export class Markers {
    * 디버그: 선택 부대 병사 → 현재 목표 선.
    * 초록 = 공격 명령 지정 부대, 노랑 = 길을 막은 적, 빨강 = 그 외(새는 병사), 파랑 = 공격 명령 없음
    */
-  updateTargetLines(units: Unit[]) {
+  updateTargetLines(units: Unit[], pathUnits: Unit[] = []) {
     let n = 0;
     const P = this.linePos;
     const C = this.lineCol;
@@ -107,6 +108,28 @@ export class Markers {
         C[i] = C[i + 3] = r;
         C[i + 1] = C[i + 4] = g;
         C[i + 2] = C[i + 5] = b;
+        n++;
+      }
+    }
+    // 디버그: 기병 앵커의 예정 기동 경로 (주황→노랑으로 갈수록 먼 미래)
+    const path = this.pathBuf;
+    for (const u of pathUnits) {
+      if (!u.alive || !u.isCavalry) continue;
+      u.predictNavPath(path);
+      const cnt = path.length / 2;
+      for (let k = 0; k + 1 < cnt && n < Markers.MAX_LINES; k++) {
+        const i = n * 6;
+        const x0 = path[k * 2], z0 = path[k * 2 + 1], x1 = path[k * 2 + 2], z1 = path[k * 2 + 3];
+        P[i] = x0;
+        P[i + 1] = getHeight(x0, z0) + 0.3;
+        P[i + 2] = z0;
+        P[i + 3] = x1;
+        P[i + 4] = getHeight(x1, z1) + 0.3;
+        P[i + 5] = z1;
+        const f = k / cnt;
+        C[i] = C[i + 3] = 1;
+        C[i + 1] = C[i + 4] = 0.35 + 0.6 * f;
+        C[i + 2] = C[i + 5] = 0.05 + 0.25 * f;
         n++;
       }
     }

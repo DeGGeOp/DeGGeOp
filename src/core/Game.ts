@@ -837,7 +837,7 @@ export class Game {
     this.battle.draw(this.cam.camera);
     this.selected = this.selected.filter((u) => u.alive);
     this.markers.updateSelection(this.battle.units);
-    this.markers.updateTargetLines(CONFIG.debug.targets ? this.selected : []);
+    this.markers.updateTargetLines(CONFIG.debug.targets ? this.selected : [], CONFIG.debug.cavPath ? this.selected : []);
     this.flags.update(this.cam.camera);
     this.panel.update(this.selected, this.mode);
 

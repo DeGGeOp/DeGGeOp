@@ -267,8 +267,6 @@ export const CONFIG = {
     speedLossPerHit: 0.93,
     /** 이 속도 비율 아래로 떨어진 기병이 절반을 넘으면 돌파 실패 → 근접전 */
     stallRatio: 0.45,
-    /** 통과 후 적 진형 뒤로 이만큼 더 가서 재집결 (m) */
-    exitDistance: 16,
     maxTime: 9,
     /** 맞은 병사 넘어짐 시간 배율 (1 = 클립 기본, 무방비 ~1.6초) */
     knockdownRate: [0.85, 1.15] as [number, number],
@@ -280,19 +278,29 @@ export const CONFIG = {
     cooldown: 8,
     /** 재정비 중 속도 (걷기 속도 배율, 구보) */
     reformSpeed: 1.4,
+    /** 통과 후 적 진형 뒤로 이만큼 더 달린 뒤 감속하며 회전 (m) */
+    exitRun: 10,
+    /** 재정비 반원 반지름 (m, 지름 ≈ 17m) — 적 진형에 가까운 쪽으로 돎 */
+    reformRadius: 8.5,
+    /** 재정비 후 쿨다운이 남았으면 적과 이 거리 밖에서 멈춰 대기 (m) */
+    reformHoldDistance: 24,
     /** 적 진형 안에서 멈춘 것으로 보는 시간 (→ 스탠딩 파이트) */
     stallTime: 1.2,
   },
-  /** 기병 기동: 회전 반경이 있는 곡선 경로 */
+  /** 기병 기동: 회전 반경이 속도에 비례하는 곡선 경로 */
   cavalryNav: {
-    /** 회전 반경 (m): 정지에 가까울 때 → 최고 속도일 때 (속도에 비례해 커짐) */
-    turnRadiusMin: 1.5,
-    turnRadiusMax: 15,
-    /** 이 속도(m/s) 이하에서는 제자리 방향 전환 허용 (진형 정렬 등) */
-    pivotSpeed: 1.2,
+    /** 이 속도(m/s) 이하 = 거의 정지 → 제자리 회전 허용 */
+    pivotSpeed: 0.8,
+    /** 회전 반경 (m): 걷는 속도일 때 / 전속력일 때 (사이는 속도에 비례) */
+    turnRadiusWalk: 2,
+    turnRadiusFull: 8,
+    /** 목표가 측면·뒤(진행 방향 기준 90도 이상)면 이 속도(걷기 배율)까지 줄여 좁게 돈 뒤 다시 가속 */
+    sharpTurnSpeed: 0.85,
+    /** 이 각도(라디안) 안으로 방향을 틀면 다시 전속 가속 */
+    alignAngle: 0.45,
     /** 조향: 각도 오차 → 회전 속도 이득, 회전 속도 스무딩(/초) */
-    steerGain: 1.4,
-    steerSmooth: 3,
+    steerGain: 1.6,
+    steerSmooth: 4,
     /** 목표 이동 예측 최대 시간 (초) */
     leadMax: 2.5,
     /** 가속/감속 (m/s²) */
@@ -300,6 +308,8 @@ export const CONFIG = {
     decel: 3.5,
     /** 슬롯 위치 오차 보정 이득 */
     slotGain: 0.9,
+    /** 맵 경계 여유 (m): 앞쪽 예상 지점이 이 안쪽을 벗어나면 맵 안쪽으로 조향 */
+    edgeMargin: 14,
   },
   /**
    * 스태미나 (0~100). 초당 변화량.
@@ -394,7 +404,7 @@ export const CONFIG = {
     arrowRearMul: 1.25,
   },
   /** 디버그 표시 (설정 메뉴) */
-  debug: { stamina: false, targets: false },
+  debug: { stamina: false, targets: false, cavPath: false },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {
     /** 애니메이션 LOD 거리 배율 (작을수록 가까운 병사만 매 프레임 포즈 계산) */
@@ -437,4 +447,23 @@ export function moraleState(morale: number, routing = false, shattered = false):
   if (morale >= 40) return { name: '안정', color: '#8fc1f0' };
   if (morale >= CONFIG.morale.waverAt) return { name: '흔들림', color: '#f2c94c' };
   return { name: '동요', color: '#f2994a' };
+}
+
+/**
+ * 기병 회전 반경 (m): 속도에 비례. 거의 정지(pivotSpeed 이하)면 0 = 제자리 회전.
+ * pivot → 걷기: 0 → turnRadiusWalk, 걷기 → 전속력: turnRadiusWalk → turnRadiusFull
+ */
+export function cavTurnRadius(v: number, walk: number, vmax: number): number {
+  const c = CONFIG.cavalryNav;
+  if (v <= c.pivotSpeed) return 0;
+  if (v <= walk) return (c.turnRadiusWalk * (v - c.pivotSpeed)) / Math.max(0.01, walk - c.pivotSpeed);
+  return c.turnRadiusWalk + (c.turnRadiusFull - c.turnRadiusWalk) * Math.min(1, (v - walk) / Math.max(0.01, vmax - walk));
+}
+
+/** 회전 반경 r 로 돌 수 있는 최대 속도 (cavTurnRadius 의 역함수) */
+export function cavSpeedForRadius(r: number, walk: number, vmax: number): number {
+  const c = CONFIG.cavalryNav;
+  if (r >= c.turnRadiusFull) return vmax;
+  if (r >= c.turnRadiusWalk) return walk + ((r - c.turnRadiusWalk) / (c.turnRadiusFull - c.turnRadiusWalk)) * (vmax - walk);
+  return c.pivotSpeed + (Math.max(0, r) / c.turnRadiusWalk) * (walk - c.pivotSpeed);
 }

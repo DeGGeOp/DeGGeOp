@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
+import { CONFIG, cavSpeedForRadius, cavTurnRadius, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
 import { getHeight, MAP_HALF } from '../core/Terrain';
 import {
   assignSlots,
@@ -36,6 +36,35 @@ export interface UnitWorld {
 }
 
 export type UnitEvent = 'rout' | 'rally' | 'shatter' | 'destroyed';
+
+export type NavMode = 'approach' | 'break' | 'reform';
+
+/** 기병 앵커 기동 상태 */
+interface NavState {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  omega: number;
+  mode: NavMode;
+  /** reform 단계: exit(통과 후 직진) → turn(반원) → hold(정렬·대기) */
+  phase: 'exit' | 'turn' | 'hold';
+  /** 반원 회전 방향 (+1 왼쪽 / -1 오른쪽) */
+  side: number;
+  /** 큰 방향 전환 시 정한 회전 방향 (0 = 미정) */
+  turnSide: number;
+  /** 돌파 쿨다운 (초) */
+  cd: number;
+  breakT: number;
+  /** 돌파 시작 시 적 진형 중심·통과 방향·적 진형 깊이 */
+  ex: number;
+  ez: number;
+  dx: number;
+  dz: number;
+  edepth: number;
+  /** 우리 대형 깊이 */
+  depth: number;
+}
 
 let nextId = 1;
 
@@ -127,21 +156,14 @@ export class Unit {
   // --- 기병 돌파 ---
   /** 적 진형을 뚫고 지나가는 중 */
   breaking = false;
-  private breakEnemy: Unit | null = null;
-  private breakDir = { x: 0, z: 1 };
-  private breakDepth = 0;
-  private breakT = 0;
   /** 돌파 후 내부 쿨다운 (남은 초) — 이 동안 돌파가 다시 발동하지 않음 */
   breakCooldown = 0;
   /** 돌파 횟수 (통계/테스트) */
   breakthroughs = 0;
 
   // --- 기병 기동 (공격 명령): 대형 전체가 하나의 '앵커'를 따라 곡선으로 달림 ---
-  /** 앵커 = 대형 앞줄 중앙. heading 은 회전 반경 제한, omega 는 스무딩된 회전 속도 */
-  private nav: { x: number; z: number; heading: number; speed: number; omega: number } | null = null;
-  /** approach: 목표로 접근·돌격 / break: 돌파 중(직진) / reform: 돌파 후 크게 돌아 재정비 */
-  navMode: 'approach' | 'break' | 'reform' = 'approach';
-  private turnSide = 0;
+  /** 앵커(대형 앞줄 중앙)의 기동 상태. 실제 갱신과 디버그 경로 예측이 같은 navStep 을 씀 */
+  private nav: NavState | null = null;
   private stallT = 0;
   /** 스탠딩 파이트(제자리 근접전) 전환됨: 돌파 중 적 진형 안에서 멈췄거나 숨이참 이하 */
   standFight = false;
@@ -402,7 +424,6 @@ export class Unit {
   private clearLock() {
     this.nav = null;
     this.standFight = false;
-    this.navMode = 'approach';
     for (const s of this.soldiers) {
       s.blocker = null;
       s.avoidX = s.avoidZ = 0;
@@ -639,7 +660,7 @@ export class Unit {
       this.prevCZ = this.center.z;
     }
     for (const s of this.soldiers) s.goalVel = null;
-    this.breakCooldown = Math.max(0, this.breakCooldown - dt);
+    if (!this.nav) this.breakCooldown = Math.max(0, this.breakCooldown - dt);
 
     // 사상자 발생 시 빈자리 메우기 (교전 중이 아닐 때, 너무 자주 하지 않게)
     // 앞줄이 죽으면 뒷줄이 앞으로 나와 빈자리를 채우도록 슬롯 재배정
@@ -872,137 +893,211 @@ export class Unit {
   // 기병 돌파
   // -------------------------------------------------------------------------
 
+  /** approach: 접근·돌격 / break: 돌파 중(직진) / reform: 돌파 후 반원을 그리며 재정비 */
+  get navMode(): NavMode {
+    return this.nav?.mode ?? 'approach';
+  }
+
   /** 빠르게 부딪힌 기병: 멈추지 않고 enemy 진형을 뚫고 반대편으로 (진행 방향 그대로 직진) */
   beginBreakthrough(enemy: Unit) {
-    if (this.breaking || !this.isCavalry || !enemy.alive || this.breakCooldown > 0 || !this.nav) return;
     const n = this.nav;
-    const dx = Math.sin(n.heading);
-    const dz = Math.cos(n.heading);
+    if (this.breaking || !this.isCavalry || !enemy.alive || this.breakCooldown > 0 || !n) return;
     const ef = enemy.formation;
-    const depth = Math.max(formationDepth(enemy.aliveCount, Math.min(ef.cols, enemy.aliveCount), ef.sz), (ef.cols - 1) * (ef.sx ?? 1.2) * 0.3);
-    this.breaking = true;
-    this.breakEnemy = enemy;
-    this.breakDir = { x: dx, z: dz };
-    this.breakDepth = depth;
-    this.breakT = 0;
-    this.breakthroughs++;
-    this.navMode = 'break';
-    this.stallT = 0;
+    n.mode = 'break';
+    n.breakT = 0;
+    n.ex = enemy.center.x;
+    n.ez = enemy.center.z;
+    n.dx = Math.sin(n.heading);
+    n.dz = Math.cos(n.heading);
+    n.edepth = Math.max(formationDepth(enemy.aliveCount, Math.min(ef.cols, enemy.aliveCount), ef.sz), (ef.cols - 1) * (ef.sx ?? 1.2) * 0.3);
     n.omega = 0;
+    this.breaking = true;
+    this.breakthroughs++;
+    this.stallT = 0;
     for (const s of this.soldiers) s.target = null;
   }
 
   /** 창벽 등에 막힘 (Charge 에서 호출): 돌파 실패 → 적 진형 앞에서 멈춤 = 스탠딩 파이트 */
   stopBreakthrough() {
-    if (this.breaking) this.finishBreakthrough(false);
-  }
-
-  private finishBreakthrough(passed: boolean) {
-    this.breaking = false;
-    this.breakEnemy = null;
-    if (passed) {
-      // 통과: 쿨다운 동안 속도를 줄이며 크게 돌아 대형 재정비 → 다시 돌격
-      this.navMode = 'reform';
-      this.breakCooldown = CONFIG.breakthrough.cooldown;
-      this.turnSide = 0;
-    } else this.enterStandFight();
+    if (this.breaking) this.enterStandFight();
   }
 
   /** 스탠딩 파이트: 돌격 반복을 멈추고 제자리 근접전 (목표 고정 공격) */
   private enterStandFight() {
     this.breaking = false;
-    this.breakEnemy = null;
     this.nav = null;
     this.standFight = true;
-    this.navMode = 'approach';
     this.chargeTimer = 0;
     this.engaged = false;
     this.attackRetarget = 0;
     this.updateTravelSpeeds();
   }
 
-  /** 속도에 따른 회전 반경 (말은 빠를수록 크게 돌아야 함) */
-  private turnRadius(v: number) {
-    const c = CONFIG.cavalryNav;
-    const vmax = this.type.walkSpeed * this.runMultiplier;
-    return c.turnRadiusMin + (c.turnRadiusMax - c.turnRadiusMin) * Math.min(1, v / vmax);
+  /** 이 속도에서의 최대 회전 속도 (rad/s): 반경 0 이면 제자리 회전 */
+  private maxOmega(v: number) {
+    const r = cavTurnRadius(v, this.type.walkSpeed, this.type.walkSpeed * this.runMultiplier);
+    return r <= 0 ? CONFIG.cavalry.turnRate : Math.min(CONFIG.cavalry.turnRate, v / r);
   }
 
   /**
-   * 기병 돌격 기동. 대형 앞줄 중앙(앵커)이 회전 반경 제한을 받으며 (움직이는) 목표의 예측 위치로 조향하고,
-   * 병사들은 앵커 기준 슬롯을 '강체 대형'처럼 따라감 → 커브 바깥쪽은 빠르게, 안쪽은 느리게.
+   * 앵커 기동 1스텝 (실제 갱신·경로 예측 공용, unit 상태는 바꾸지 않음).
+   *  approach: 예측 목표로 조향. 측면/뒤에 있으면 감속해 좁게 돈 뒤 다시 가속.
+   *  break:    직진. 적 진형 뒤로 빠지면 reform(exit).
+   *  reform:   exit(통과 후 exitRun 만큼 직진) → turn(적 진형 쪽으로 반지름 reformRadius 반원)
+   *            → hold(적을 향해 정렬, 쿨다운이 남았으면 거리 두고 대기) → 쿨다운 끝나면 approach.
    */
-  private updateCavalryCharge(dt: number, world: UnitWorld, tgt: Unit) {
+  private navStep(n: NavState, tgt: Unit, dt: number, speedMul = 1) {
     const nc = CONFIG.cavalryNav;
     const b = CONFIG.breakthrough;
-    // 스탠딩 파이트 조건 ②: 스태미나 '숨이참' 이하
-    if (Math.min(this.stamina, this.horseStamina) < 40) {
-      this.enterStandFight();
-      return;
-    }
-    const vmax = this.type.walkSpeed * this.runMultiplier;
-    if (!this.nav) {
-      let sp = 0;
-      for (const s of this.soldiers) if (s.alive) sp += s.speed;
-      const f = this.formationCenter;
-      this.nav = { x: f.x, z: f.z, heading: this.facing, speed: sp / Math.max(1, this.aliveCount), omega: 0 };
-      // 앵커를 현재 부대 위치 기준으로 (앞줄 중앙 ≈ 중심 + 진행 방향 × 깊이/2)
-      const depth = formationDepth(this.aliveCount, Math.min(this.formation.cols, this.aliveCount), this.type.spacingZ);
-      this.nav.x = this.center.x + Math.sin(this.facing) * depth * 0.5;
-      this.nav.z = this.center.z + Math.cos(this.facing) * depth * 0.5;
-      this.navMode = 'approach';
-      this.turnSide = 0;
-    }
-    const n = this.nav;
-    this.engaged = false;
+    const walk = this.type.walkSpeed;
+    const vmax = walk * this.runMultiplier;
+    const eff = this.horseEfficiency;
+    n.cd = Math.max(0, n.cd - dt);
 
-    // 목표 예측 위치 (부대 이동 속도 × 도달 예상 시간)
+    // 목표 예측 위치
     const rx = tgt.center.x - n.x;
     const rz = tgt.center.z - n.z;
     const dist = Math.hypot(rx, rz);
     const lead = Math.min(nc.leadMax, dist / Math.max(2, n.speed));
     const px = tgt.center.x + tgt.vel.x * lead;
     const pz = tgt.center.z + tgt.vel.z * lead;
+    let diff = Math.atan2(px - n.x, pz - n.z) - n.heading;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
 
-    let targetSpeed: number;
-    let steer = true;
-    if (this.navMode === 'break') {
-      this.breakT += dt;
-      steer = false; // 돌파 중엔 직진
-      targetSpeed = vmax * this.horseEfficiency;
-      const e = this.breakEnemy;
-      const dir = this.breakDir;
-      const rel = e && e.alive ? (this.center.x - e.center.x) * dir.x + (this.center.z - e.center.z) * dir.z : Infinity;
-      if (this.breakT > 0.5 && rel > this.breakDepth / 2 + 3) this.finishBreakthrough(true);
-      else if (this.breakT > b.maxTime) this.finishBreakthrough(true);
-    } else if (this.navMode === 'reform') {
-      targetSpeed = this.type.walkSpeed * b.reformSpeed * this.horseEfficiency;
-      if (this.breakCooldown <= 0) {
-        this.navMode = 'approach';
-        this.turnSide = 0;
+    let targetSpeed = 0;
+    let cmd = 0;
+    const maxW = this.maxOmega(Math.max(n.speed, 0.01));
+    const steerTo = (d: number) => THREE.MathUtils.clamp(d * nc.steerGain, -maxW, maxW);
+    // 통과 방향 기준 적 진형 중심에서 얼마나 지나왔나
+    const relPast = (n.x - n.ex) * n.dx + (n.z - n.ez) * n.dz;
+
+    if (n.mode === 'break') {
+      n.breakT += dt;
+      targetSpeed = vmax * eff;
+      if ((n.breakT > 0.5 && relPast > n.edepth / 2 + n.depth * 0.5 + 3) || n.breakT > b.maxTime) {
+        n.mode = 'reform';
+        n.phase = 'exit';
+        n.cd = b.cooldown;
+      }
+    } else if (n.mode === 'reform') {
+      targetSpeed = walk * b.reformSpeed * eff;
+      if (n.phase === 'exit') {
+        // 진형을 통과한 뒤 exitRun 만큼만 직진
+        if (relPast > n.edepth / 2 + b.exitRun) {
+          n.phase = 'turn';
+          // 적 진형이 있는 쪽(더 짧게 도는 쪽)으로 회전
+          const lat = Math.cos(n.heading) * (tgt.center.x - n.x) - Math.sin(n.heading) * (tgt.center.z - n.z);
+          n.side = lat >= 0 ? 1 : -1;
+        }
+      } else if (n.phase === 'turn') {
+        // 정해진 반지름의 반원: 반원 반지름에 맞는 속도로 감속
+        targetSpeed = Math.min(targetSpeed, cavSpeedForRadius(b.reformRadius, walk, vmax) * 1.0);
+        cmd = n.side * Math.min(maxW, Math.max(n.speed, 0.5) / b.reformRadius);
+        if (Math.abs(diff) < 0.35) n.phase = 'hold';
+      } else {
+        cmd = steerTo(diff);
+        // 쿨다운이 남았으면 적과 거리를 두고 대기
+        if (n.cd > 0 && dist < b.reformHoldDistance) targetSpeed = Math.abs(diff) > 0.3 ? nc.pivotSpeed : 0;
+        if (n.cd <= 0) {
+          n.mode = 'approach';
+          n.turnSide = 0;
+        }
       }
     } else {
       // 접근: 돌격 거리 안이면 전속력, 밖이면 걷기(달리기 켜면 달리기)
       const run = dist < CONFIG.cavalry.chargeDistance || this.running;
-      targetSpeed = (run ? vmax : this.type.walkSpeed) * this.horseEfficiency;
-    }
-    this.chargeTimer = targetSpeed > this.type.walkSpeed * 1.5 ? CONFIG.cavalry.chargeSustain : 0;
-
-    // 조향: 회전 반경 제한 + 큰 방향 전환은 한쪽으로 끝까지 (좌우 떨림 방지) + 회전 속도 스무딩
-    let cmd = 0;
-    if (steer) {
-      let diff = Math.atan2(px - n.x, pz - n.z) - n.heading;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      targetSpeed = (run ? vmax : walk) * eff;
+      // 큰 방향 전환은 정한 쪽으로 끝까지 (좌우 떨림 방지)
       if (Math.abs(diff) > 2.4) {
-        if (this.turnSide === 0) this.turnSide = diff >= 0 ? 1 : -1;
-        if (Math.sign(diff) !== this.turnSide) diff += this.turnSide * Math.PI * 2;
-      } else if (Math.abs(diff) < 1.2) this.turnSide = 0;
-      const maxW = Math.max(n.speed, 1) / this.turnRadius(n.speed);
-      cmd = THREE.MathUtils.clamp(diff * nc.steerGain, -maxW, maxW);
-      // 크게 돌아야 하면 살짝 감속 (재정비 중 반원)
-      if (this.navMode === 'approach') targetSpeed *= 1 - 0.25 * Math.min(1, Math.abs(diff) / 1.5);
+        if (n.turnSide === 0) n.turnSide = diff >= 0 ? 1 : -1;
+        if (Math.sign(diff) !== n.turnSide) diff += n.turnSide * Math.PI * 2;
+      } else if (Math.abs(diff) < 1.2) n.turnSide = 0;
+      cmd = steerTo(diff);
+      // 목표가 측면·뒤면 감속해 좁게 돌고, 방향을 다 튼 뒤 다시 가속
+      const ad = Math.abs(diff);
+      const slow = walk * nc.sharpTurnSpeed;
+      if (ad > Math.PI / 2) targetSpeed = Math.min(targetSpeed, slow);
+      else if (ad > nc.alignAngle) {
+        const k = (ad - nc.alignAngle) / (Math.PI / 2 - nc.alignAngle);
+        targetSpeed = Math.min(targetSpeed, targetSpeed + (slow - targetSpeed) * k);
+      }
     }
+
+    // 맵 경계: 앞쪽 예상 지점이 경계 여유를 넘으면 맵 안쪽으로 조향 + 감속
+    const lim = MAP_HALF - nc.edgeMargin;
+    const look = cavTurnRadius(n.speed, walk, vmax) * 2 + 4;
+    const lx = n.x + Math.sin(n.heading) * look;
+    const lz = n.z + Math.cos(n.heading) * look;
+    if (Math.abs(lx) > lim || Math.abs(lz) > lim) {
+      let cd = Math.atan2(-n.x, -n.z) - n.heading;
+      cd = Math.atan2(Math.sin(cd), Math.cos(cd));
+      cmd = (cd >= 0 ? 1 : -1) * maxW;
+      targetSpeed = Math.min(targetSpeed, walk);
+    }
+
+    targetSpeed *= speedMul;
     n.omega += (cmd - n.omega) * Math.min(1, dt * nc.steerSmooth);
+    const acc = targetSpeed > n.speed ? nc.accel : nc.decel;
+    n.speed += THREE.MathUtils.clamp(targetSpeed - n.speed, -acc * dt, acc * dt);
+    n.heading += n.omega * dt;
+    const edge = MAP_HALF - 3;
+    n.x = THREE.MathUtils.clamp(n.x + Math.sin(n.heading) * n.speed * dt, -edge, edge);
+    n.z = THREE.MathUtils.clamp(n.z + Math.cos(n.heading) * n.speed * dt, -edge, edge);
+  }
+
+  /** 디버그: 앞으로 seconds 초 동안 앵커의 예정 경로 (x,z 쌍) */
+  predictNavPath(out: number[], seconds = 6, dt = 0.1): number[] {
+    out.length = 0;
+    const tgt = this.attackTarget;
+    if (!this.nav || !tgt || !tgt.alive) return out;
+    const sim: NavState = { ...this.nav };
+    out.push(sim.x, sim.z);
+    for (let t = 0; t < seconds; t += dt) {
+      this.navStep(sim, tgt, dt);
+      out.push(sim.x, sim.z);
+    }
+    return out;
+  }
+
+  /**
+   * 기병 돌격 기동. 앵커(대형 앞줄 중앙)가 회전 반경 제한을 받으며 움직이고,
+   * 병사들은 앵커 기준 슬롯을 '강체 대형'처럼 따라감 → 커브 바깥쪽은 빠르게, 안쪽은 느리게.
+   */
+  private updateCavalryCharge(dt: number, world: UnitWorld, tgt: Unit) {
+    const b = CONFIG.breakthrough;
+    // 스탠딩 파이트 조건 ②: 스태미나 '숨이참' 이하
+    if (Math.min(this.stamina, this.horseStamina) < 40) {
+      this.enterStandFight();
+      return;
+    }
+    const depth = formationDepth(this.aliveCount, Math.min(this.formation.cols, this.aliveCount), this.type.spacingZ);
+    if (!this.nav) {
+      let sp = 0;
+      for (const s of this.soldiers) if (s.alive) sp += s.speed;
+      this.nav = {
+        x: this.center.x + Math.sin(this.facing) * depth * 0.5,
+        z: this.center.z + Math.cos(this.facing) * depth * 0.5,
+        heading: this.facing,
+        speed: sp / Math.max(1, this.aliveCount),
+        omega: 0,
+        mode: 'approach',
+        phase: 'exit',
+        side: 1,
+        turnSide: 0,
+        cd: this.breakCooldown,
+        breakT: 0,
+        ex: 0,
+        ez: 0,
+        dx: 0,
+        dz: 1,
+        edepth: 0,
+        depth,
+      };
+    }
+    const n = this.nav;
+    n.depth = depth;
+    n.cd = this.breakCooldown;
+    this.engaged = false;
 
     // 뒤처진 기병이 많으면 앵커가 속도를 늦춰 대형 유지
     const fx = Math.sin(n.heading);
@@ -1017,13 +1112,13 @@ export class Unit {
       cnt++;
     }
     lag /= Math.max(1, cnt);
-    if (lag > 2) targetSpeed *= THREE.MathUtils.clamp(1 - (lag - 2) / 6, 0.45, 1);
+    const lagMul = lag > 2 ? THREE.MathUtils.clamp(1 - (lag - 2) / 6, 0.45, 1) : 1;
 
-    const acc = targetSpeed > n.speed ? nc.accel : nc.decel;
-    n.speed += THREE.MathUtils.clamp(targetSpeed - n.speed, -acc * dt, acc * dt);
-    n.heading += n.omega * dt;
-    n.x += Math.sin(n.heading) * n.speed * dt;
-    n.z += Math.cos(n.heading) * n.speed * dt;
+    const wasBreaking = n.mode === 'break';
+    this.navStep(n, tgt, dt, lagMul);
+    this.breakCooldown = n.cd;
+    if (wasBreaking && n.mode !== 'break') this.breaking = false;
+    this.chargeTimer = n.speed > this.type.walkSpeed * 1.5 ? CONFIG.cavalry.chargeSustain : 0;
 
     // 슬롯 = 앵커 기준 강체 대형 (재배정 없이 위치만 갱신)
     const f: Formation = { frontX: n.x, frontZ: n.z, facing: n.heading, cols: this.formation.cols, sx: this.type.spacingX, sz: this.type.spacingZ };
@@ -1054,7 +1149,7 @@ export class Unit {
 
     // 스탠딩 파이트 조건 ①: 돌파 중(또는 돌격 충돌 후) 속도가 떨어져 적 진형 안에서 멈춤
     const inside = world.countNear(this.center.x, this.center.z, 7, this.team).enemy >= 4;
-    if (inside && stalled > this.aliveCount * 0.5 && this.navMode !== 'reform') {
+    if (inside && stalled > this.aliveCount * 0.5 && n.mode !== 'reform') {
       this.stallT += dt;
       if (this.stallT > b.stallTime) this.enterStandFight();
     } else this.stallT = 0;

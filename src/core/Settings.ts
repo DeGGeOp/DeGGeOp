@@ -20,6 +20,8 @@ export interface GameSettings {
   debugStamina: boolean;
   /** 디버그: 선택 부대 병사 → 현재 목표 선 */
   debugTargets: boolean;
+  /** 디버그: 선택한 기병의 예정 회전 경로 */
+  debugCavPath: boolean;
 }
 
 export const QUALITY_PRESETS: Record<Quality, { label: string; pixelRatio: number; shadow: number; lodScale: number }> = {
@@ -47,6 +49,7 @@ export function defaultSettings(): GameSettings {
     showKeyHints: !mobile,
     debugStamina: false,
     debugTargets: false,
+    debugCavPath: false,
   };
 }
 
@@ -78,4 +81,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.render.lodScale = QUALITY_PRESETS[s.quality].lodScale;
   CONFIG.debug.stamina = s.debugStamina;
   CONFIG.debug.targets = s.debugTargets;
+  CONFIG.debug.cavPath = !!s.debugCavPath;
 }

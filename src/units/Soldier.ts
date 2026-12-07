@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, UnitTypeConfig } from '../core/config';
+import { CONFIG, cavSpeedForRadius, cavTurnRadius, UnitTypeConfig } from '../core/config';
 import { getHeight } from '../core/Terrain';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
@@ -287,8 +287,7 @@ export class Soldier {
 
   /** 말 회전 반경 (속도에 비례) */
   turnRadius(v: number) {
-    const c = CONFIG.cavalryNav;
-    return c.turnRadiusMin + (c.turnRadiusMax - c.turnRadiusMin) * Math.min(1, v / this.maxSpeed);
+    return cavTurnRadius(v, this.type.walkSpeed, this.maxSpeed);
   }
 
   /** 병과 최대 속도 (달리기) */
@@ -648,11 +647,13 @@ export class Soldier {
       // 목표가 회전원 안쪽이면 감속해서 더 작게 돈다 (목표 주위를 맴도는 것 방지)
       if (aimDist < Infinity && ang > 0.2) {
         const need = aimDist / (2 * Math.max(0.05, Math.sin(Math.min(ang, Math.PI / 2))));
-        const vAllowed = ((need - nav.turnRadiusMin) / (nav.turnRadiusMax - nav.turnRadiusMin)) * this.maxSpeed;
+        const vAllowed = cavSpeedForRadius(need, this.type.walkSpeed, this.maxSpeed);
         desiredSpeed = Math.min(desiredSpeed, Math.max(nav.pivotSpeed, vAllowed));
       }
-      if (ang > Math.PI / 2) desiredSpeed = Math.max(nav.pivotSpeed, desiredSpeed * 0.6);
-      turn = Math.min(turn, Math.max(this.speed, 1) / this.turnRadius(this.speed));
+      // 목표가 측면·뒤: 걷는 속도 이하로 줄여 좁게 돈다
+      if (ang > Math.PI / 2) desiredSpeed = Math.max(nav.pivotSpeed, Math.min(desiredSpeed, this.type.walkSpeed * nav.sharpTurnSpeed));
+      const r = this.turnRadius(this.speed);
+      if (r > 0) turn = Math.min(turn, this.speed / r);
     }
     if (face !== null && !down) this.heading = turnTowards(this.heading, face, turn * dt);
     if (gallopTurn) {
