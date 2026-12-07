@@ -30,8 +30,8 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   if (braced) {
     cav.speed *= c.braceStop;
     cav.unit.stopBreakthrough();
-    cav.takeHit(c.braceDamage * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge');
-    foot.takeHit(c.chargeDamage * 0.4 * k, cav, 0.6, 'melee');
+    cav.takeHit(c.braceDamage * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge', true);
+    foot.takeHit(c.chargeDamage * 0.4 * k, cav, 0.6, 'melee', true);
     cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact * 1.5);
     return 'braced';
   }
@@ -39,13 +39,13 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   const bonus = cav.type.bonusVs[foot.type.id] ?? 1;
   // 이미 쓰러진 병사: 말발굽에 밟힘 (피해는 작게, 다시 넘어뜨리진 않음)
   if (foot.lieAmount > 0.3) {
-    foot.takeHit(c.chargeDamage * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge');
+    foot.takeHit(c.chargeDamage * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge', true);
     cav.speed *= 0.97;
     return 'hit';
   }
   const dmg =
     c.chargeDamage * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * (0.85 + Math.random() * 0.3);
-  foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge');
+  foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge', true);
   if (foot.alive) {
     // 기병 진행 방향 기준 옆으로 튕겨내고 넘어뜨림
     const hx = Math.sin(cav.heading);

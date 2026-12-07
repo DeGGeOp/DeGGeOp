@@ -421,7 +421,8 @@ export class Soldier {
     return [dx * c - dz * s, dx * s + dz * c];
   }
 
-  takeHit(damage: number, from: Soldier, knockback = 0, cause: DeathCause = 'melee') {
+  /** quiet: 소리 없음 (기병 충돌) */
+  takeHit(damage: number, from: Soldier, knockback = 0, cause: DeathCause = 'melee', quiet = false) {
     if (!this.alive || this.execRole === 'victim') return; // 처형당하는 중엔 다른 공격 무시
     this.hp -= damage;
     // 피격 반응: 맞은 방향으로 휘청 + 뒤로 밀림
@@ -434,9 +435,11 @@ export class Soldier {
     this.knockVX += (dx / d) * push;
     this.knockVZ += (dz / d) * push;
     if (knockback > 1) this.cooldown = Math.max(this.cooldown, 0.6); // 밀치기: 잠깐 경직
-    if (cause === 'arrow') sfx.arrowHit(this.position.x, this.position.y + 1, this.position.z);
-    else sfx.meleeHit(this);
-    if (this.mounted) sfx.neigh(this);
+    if (!quiet) {
+      if (cause === 'arrow') sfx.arrowHit(this.position.x, this.position.y + 1, this.position.z);
+      else sfx.meleeHit(this);
+      if (this.mounted) sfx.neigh(this);
+    }
     // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
     if (this.actionKind !== 'attack' && this.actionKind !== 'exec' && this.actionKind !== 'down' && this.actionKind !== 'swap') this.action.stop();
     if (this.hp <= 0) this.die(from, cause, knockback);
