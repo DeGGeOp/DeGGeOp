@@ -15,18 +15,27 @@ export class Input {
   constructor(private el: HTMLElement) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      if (e.target instanceof HTMLInputElement) return;
       this.keys.add(e.code);
       this.pressedThisFrame.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
 
-    el.addEventListener('mousemove', (e) => {
+    // 터치 기기의 호환용 마우스 이벤트로 가장자리 스크롤이 켜지지 않도록 pointerType 확인
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') {
+        this.mouseInside = false;
+        return;
+      }
       this.mouseX = e.clientX;
       this.mouseY = e.clientY;
       this.mouseInside = true;
     });
-    document.addEventListener('mouseleave', () => (this.mouseInside = false));
+    document.documentElement.addEventListener('mouseleave', () => (this.mouseInside = false));
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse') this.mouseInside = false;
+    });
     el.addEventListener(
       'wheel',
       (e) => {

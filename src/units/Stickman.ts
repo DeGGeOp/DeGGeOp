@@ -186,6 +186,7 @@ export class Stickman {
   /** 포즈(관절 각도)를 리그에 적용 */
   applyPose(p: Pose) {
     this.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
+    this.body.position.y = p.bodyLift;
     this.pelvis.position.y = PELVIS_HEIGHT + p.pelvisY;
 
     this.torso.rotation.set(p.torsoPitch, p.torsoYaw, p.torsoRoll, 'YXZ');

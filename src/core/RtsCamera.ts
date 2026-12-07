@@ -80,14 +80,43 @@ export class RtsCamera {
       this.target.z += (fz * mz + rz * mx) * speed * dt;
     }
 
-    const lim = MAP_HALF - 10;
-    this.target.x = THREE.MathUtils.clamp(this.target.x, -lim, lim);
-    this.target.z = THREE.MathUtils.clamp(this.target.z, -lim, lim);
+    this.clampTarget();
     // 주시점은 지면 높이를 부드럽게 따라감
     const gy = getHeight(this.target.x, this.target.z);
     this.target.y += (gy - this.target.y) * Math.min(1, dt * 6);
 
     this.apply();
+  }
+
+  /** 화면 픽셀 드래그만큼 지면을 끌어당김 (터치 패닝) */
+  pan(dxPx: number, dyPx: number) {
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
+    const k = (2 * Math.tan(fov / 2) * this.distance) / window.innerHeight;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const rx = -fz;
+    const rz = fx;
+    // 위에서 내려다볼수록 화면 세로 이동이 지면에서 덜 늘어남
+    const vy = 1 / Math.max(0.35, Math.sin(this.pitchFor(this.distance)));
+    this.target.x += (-rx * dxPx + fx * dyPx * vy) * k;
+    this.target.z += (-rz * dxPx + fz * dyPx * vy) * k;
+    this.clampTarget();
+  }
+
+  /** scale > 1 이면 멀어짐 (핀치) */
+  zoomBy(scale: number) {
+    this.targetDistance = THREE.MathUtils.clamp(this.targetDistance * scale, this.minDistance, this.maxDistance);
+    this.distance = this.targetDistance;
+  }
+
+  rotateBy(rad: number) {
+    this.yaw += rad;
+  }
+
+  private clampTarget() {
+    const lim = MAP_HALF - 10;
+    this.target.x = THREE.MathUtils.clamp(this.target.x, -lim, lim);
+    this.target.z = THREE.MathUtils.clamp(this.target.z, -lim, lim);
   }
 
   /** 줌 거리 즉시 설정 */

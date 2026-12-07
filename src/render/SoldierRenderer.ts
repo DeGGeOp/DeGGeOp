@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+import { Soldier } from '../units/Soldier';
+import { Stickman } from '../units/Stickman';
+import { Team } from '../units/Materials';
+import { WeaponType } from '../units/Weapons';
+
+/**
+ * 병사 렌더러 (InstancedMesh).
+ *
+ * 핵심 아이디어: 팀×무기 조합마다 "템플릿 졸라맨"(Group 리그)을 하나만 만들어 두고,
+ * 매 프레임 병사마다 템플릿에 포즈를 적용 → 각 신체 부위 메시의 matrixWorld를
+ * 해당 부위의 InstancedMesh 슬롯에 복사한다.
+ * → 병사 수와 무관하게 드로우콜은 (부위 종류 수) 개로 고정.
+ */
+
+interface Batch {
+  mesh: THREE.InstancedMesh;
+  capacity: number;
+  count: number;
+}
+
+interface Template {
+  rig: Stickman;
+  parts: { mesh: THREE.Mesh; batch: Batch }[];
+}
+
+export class SoldierRenderer {
+  private batches = new Map<string, Batch>();
+  private templates = new Map<string, Template>();
+  private group = new THREE.Group();
+  private frustum = new THREE.Frustum();
+  private projView = new THREE.Matrix4();
+  private sphere = new THREE.Sphere(new THREE.Vector3(), 2.2);
+  /** 이번 프레임에 그린 병사 수 (디버그) */
+  drawn = 0;
+
+  constructor(scene: THREE.Scene) {
+    this.group.name = 'soldiers';
+    scene.add(this.group);
+  }
+
+  private getBatch(geo: THREE.BufferGeometry, mat: THREE.Material): Batch {
+    const key = geo.uuid + '|' + (mat as THREE.Material).uuid;
+    let b = this.batches.get(key);
+    if (!b) {
+      b = { mesh: this.makeMesh(geo, mat, 64), capacity: 64, count: 0 };
+      this.batches.set(key, b);
+    }
+    return b;
+  }
+
+  private makeMesh(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
+    const m = new THREE.InstancedMesh(geo, mat, capacity);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.frustumCulled = false; // 인스턴스가 맵 전체에 흩어져 있으므로 직접 컬링
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.count = 0;
+    this.group.add(m);
+    return m;
+  }
+
+  private ensure(b: Batch, needed: number) {
+    if (needed <= b.capacity) return;
+    let cap = b.capacity;
+    while (cap < needed) cap *= 2;
+    const old = b.mesh;
+    const m = this.makeMesh(old.geometry, old.material as THREE.Material, cap);
+    // 기존 행렬 복사
+    (m.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array as Float32Array);
+    old.removeFromParent();
+    old.dispose();
+    b.mesh = m;
+    b.capacity = cap;
+  }
+
+  private getTemplate(team: Team, weapon: WeaponType): Template {
+    const key = team + '|' + weapon;
+    let t = this.templates.get(key);
+    if (!t) {
+      const rig = new Stickman(team);
+      rig.setWeapon(weapon);
+      const parts: Template['parts'] = [];
+      rig.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+      });
+      t = { rig, parts };
+      this.templates.set(key, t);
+    }
+    return t;
+  }
+
+  update(soldiers: Soldier[], camera: THREE.Camera) {
+    for (const b of this.batches.values()) b.count = 0;
+    this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projView);
+    this.drawn = 0;
+
+    for (const s of soldiers) {
+      if (!s.visible) continue;
+      this.sphere.center.set(s.position.x, s.position.y + 1, s.position.z);
+      if (!this.frustum.intersectsSphere(this.sphere)) continue;
+      this.drawn++;
+
+      const t = this.getTemplate(s.team, s.type.weapon);
+      const root = t.rig.root;
+      root.position.copy(s.position);
+      root.rotation.set(0, s.heading, 0);
+      t.rig.applyPose(s.pose);
+      root.updateMatrixWorld(true);
+      for (const part of t.parts) {
+        const b = part.batch;
+        this.ensure(b, b.count + 1);
+        b.mesh.setMatrixAt(b.count++, part.mesh.matrixWorld);
+      }
+    }
+
+    for (const b of this.batches.values()) {
+      b.mesh.count = b.count;
+      if (b.count > 0) b.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+}

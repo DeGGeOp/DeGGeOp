@@ -1,0 +1,96 @@
+import { CONFIG } from '../core/config';
+import { getHeight } from '../core/Terrain';
+
+/**
+ * 직사각형 대형.
+ * frontX/frontZ: 앞줄 중앙, facing: 바라보는 방향(라디안, 0 = +Z), cols: 가로 열 수.
+ * 슬롯 i: row = floor(i / cols) (0 = 앞줄), 뒷줄은 facing 반대쪽으로 쌓인다.
+ */
+export interface Formation {
+  frontX: number;
+  frontZ: number;
+  facing: number;
+  cols: number;
+}
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+export function formationRows(count: number, cols: number) {
+  return Math.max(1, Math.ceil(count / Math.max(1, cols)));
+}
+
+/** 대형의 깊이 (앞줄→뒷줄 거리) */
+export function formationDepth(count: number, cols: number) {
+  return (formationRows(count, cols) - 1) * CONFIG.formation.spacingZ;
+}
+
+export function formationWidth(cols: number) {
+  return (cols - 1) * CONFIG.formation.spacingX;
+}
+
+/** count개의 슬롯 월드 좌표 (y는 지형 높이) */
+export function computeSlots(f: Formation, count: number, out: { x: number; y: number; z: number }[]) {
+  const { spacingX, spacingZ } = CONFIG.formation;
+  const cols = Math.max(1, Math.min(f.cols, count));
+  const fx = Math.sin(f.facing);
+  const fz = Math.cos(f.facing);
+  // 오른쪽 = forward × up = (-fz, fx)... 좌우 대칭이라 부호는 상관없지만 일관성 유지
+  const rx = -fz;
+  const rz = fx;
+  const rows = formationRows(count, cols);
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / cols);
+    const inRow = row === rows - 1 ? count - row * cols : cols;
+    const col = i % cols;
+    const lx = (col - (inRow - 1) / 2) * spacingX;
+    const lz = -row * spacingZ;
+    const x = f.frontX + rx * lx + fx * lz;
+    const z = f.frontZ + rz * lx + fz * lz;
+    const p = out[i] ?? (out[i] = { x: 0, y: 0, z: 0 });
+    p.x = x;
+    p.z = z;
+    p.y = getHeight(x, z);
+  }
+  out.length = count;
+  return out;
+}
+
+/** 대형 중심 좌표 */
+export function formationCenter(f: Formation, count: number): Vec2 {
+  const d = formationDepth(count, Math.min(f.cols, count)) / 2;
+  return { x: f.frontX - Math.sin(f.facing) * d, z: f.frontZ - Math.cos(f.facing) * d };
+}
+
+/** 중심점 기준으로 대형 생성 */
+export function formationFromCenter(cx: number, cz: number, facing: number, cols: number, count: number): Formation {
+  const d = formationDepth(count, Math.min(cols, count)) / 2;
+  return { frontX: cx + Math.sin(facing) * d, frontZ: cz + Math.cos(facing) * d, facing, cols };
+}
+
+/**
+ * 병사 → 슬롯 배정. 새 대형의 로컬 좌표로 병사들을 정렬해서
+ * (앞에 있는 병사가 앞줄, 왼쪽 병사가 왼쪽 열) 서로 엇갈리는 이동을 줄인다.
+ * 반환: 병사 인덱스 순서 (order[k] = k번째 슬롯을 맡는 병사의 인덱스)
+ */
+export function assignSlots(f: Formation, positions: Vec2[]): number[] {
+  const n = positions.length;
+  const cols = Math.max(1, Math.min(f.cols, n));
+  const fx = Math.sin(f.facing);
+  const fz = Math.cos(f.facing);
+  const rx = -fz;
+  const rz = fx;
+  const idx = positions.map((_, i) => i);
+  const fwd = positions.map((p) => p.x * fx + p.z * fz);
+  const right = positions.map((p) => p.x * rx + p.z * rz);
+  idx.sort((a, b) => fwd[b] - fwd[a]);
+  const out: number[] = [];
+  for (let r = 0; r < n; r += cols) {
+    const row = idx.slice(r, r + cols);
+    row.sort((a, b) => right[a] - right[b]);
+    out.push(...row);
+  }
+  return out;
+}

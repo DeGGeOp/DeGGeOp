@@ -1,0 +1,97 @@
+import * as THREE from 'three';
+import { staminaStage } from '../core/config';
+import { Unit } from '../units/Unit';
+import { unitIcon } from './Icons';
+
+/**
+ * 부대 깃발 (HTML 오버레이 빌보드).
+ * 부대 중심 머리 위 3D 지점을 화면에 투영해 배치하므로 항상 카메라를 향한다.
+ * 깃발 탭/클릭 → onTap(unit).
+ */
+interface FlagEl {
+  unit: Unit;
+  root: HTMLDivElement;
+  count: HTMLSpanElement;
+  stam: HTMLSpanElement;
+  key: string;
+}
+
+export class Flags {
+  private container: HTMLDivElement;
+  private flags: FlagEl[] = [];
+  private v = new THREE.Vector3();
+
+  constructor(private onTap: (u: Unit) => void) {
+    this.container = document.createElement('div');
+    this.container.id = 'flags';
+    document.body.appendChild(this.container);
+  }
+
+  add(unit: Unit) {
+    const root = document.createElement('div');
+    root.className = `flag team-${unit.team}`;
+    root.innerHTML = `
+      <div class="flag-banner">
+        <span class="flag-icon">${unitIcon(unit.type.id, 22)}</span>
+        <span class="flag-count"></span>
+        <span class="flag-stam"></span>
+      </div>
+      <div class="flag-pole"></div>`;
+    // 짧게 누르고 떼면 탭으로 처리 (드래그로 카메라를 움직이는 경우와 구분)
+    let sx = 0;
+    let sy = 0;
+    root.addEventListener('pointerdown', (e) => {
+      sx = e.clientX;
+      sy = e.clientY;
+      e.stopPropagation();
+    });
+    root.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) < 12) this.onTap(unit);
+      e.stopPropagation();
+    });
+    root.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.container.appendChild(root);
+    this.flags.push({
+      unit,
+      root,
+      count: root.querySelector('.flag-count')!,
+      stam: root.querySelector('.flag-stam')!,
+      key: '',
+    });
+  }
+
+  update(camera: THREE.Camera) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (const f of this.flags) {
+      const u = f.unit;
+      if (!u.alive) {
+        f.root.style.display = 'none';
+        continue;
+      }
+      this.v.set(u.center.x, u.center.y + 4.2, u.center.z).project(camera);
+      if (this.v.z > 1 || this.v.z < -1) {
+        f.root.style.display = 'none';
+        continue;
+      }
+      f.root.style.display = '';
+      const x = (this.v.x * 0.5 + 0.5) * w;
+      const y = (-this.v.y * 0.5 + 0.5) * h;
+      f.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      // 가까운 깃발이 위에 오도록
+      f.root.style.zIndex = String(1000 - Math.round(this.v.z * 1000));
+
+      const st = staminaStage(u.stamina);
+      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}`;
+      if (key !== f.key) {
+        f.key = key;
+        f.count.textContent = String(u.aliveCount);
+        f.stam.style.background = st.color;
+        f.stam.title = st.name;
+        f.root.classList.toggle('selected', u.selected);
+        f.root.classList.toggle('running', u.running);
+        f.root.classList.toggle('tired', st.efficiency <= 0.55);
+      }
+    }
+  }
+}

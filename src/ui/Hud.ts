@@ -1,36 +1,42 @@
-/** 좌상단 도움말 + FPS 표시 (1단계용 디버그 HUD) */
+/** 좌상단 FPS + 조작 도움말 (접기 가능) */
 export class Hud {
   private el: HTMLElement;
+  private fpsEl: HTMLElement;
   private frames = 0;
   private acc = 0;
-  private fps = 0;
-  private info = '';
 
   constructor() {
     this.el = document.getElementById('hud')!;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.el.innerHTML = `
+      <div class="hud-top"><b>졸라맨 토탈워</b> <span class="fps">-- FPS</span>
+        <button class="hud-toggle">?</button></div>
+      <div class="hud-help">${
+        touch
+          ? `한 손가락 드래그: 카메라 이동 · 두 손가락: 줌/회전<br>
+             깃발·병사 탭: 부대 선택 → 아래 명령 버튼<br>
+             대기: 땅을 드래그해 진형 앞줄 지정`
+          : `카메라: WASD · Q/E 회전 · 휠 줌 · 가장자리 스크롤<br>
+             좌클릭: 선택 (Shift 추가, 드래그 박스) · Ctrl+A 전체<br>
+             우클릭: 이동/공격 · 우클릭 드래그: 진형<br>
+             단축키: Z 대기 · X 이동 · C 공격 · R 달리기 · Esc 취소`
+      }</div>`;
+    this.fpsEl = this.el.querySelector('.fps')!;
+    const help = this.el.querySelector<HTMLElement>('.hud-help')!;
+    if (touch) help.style.display = 'none';
+    this.el.querySelector('.hud-toggle')!.addEventListener('click', () => {
+      help.style.display = help.style.display === 'none' ? '' : 'none';
+    });
+    this.el.addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
-  setInfo(info: string) {
-    this.info = info;
-    this.render();
-  }
-
-  update(dt: number) {
+  update(dt: number, drawn: number) {
     this.frames++;
     this.acc += dt;
     if (this.acc >= 0.5) {
-      this.fps = Math.round(this.frames / this.acc);
+      this.fpsEl.textContent = `${Math.round(this.frames / this.acc)} FPS · ${drawn}명`;
       this.frames = 0;
       this.acc = 0;
-      this.render();
     }
-  }
-
-  private render() {
-    this.el.innerHTML = `
-      <div><b>졸라맨 토탈워</b> — 1단계 프로토타입 · <span class="fps">${this.fps} FPS</span></div>
-      <div>카메라: WASD/방향키 이동 · Q/E 회전 · 휠 줌 · 화면 가장자리 스크롤 · Shift 빠르게</div>
-      <div>졸라맨: <b>1</b> 대기 · <b>2</b> 걷기 · <b>3</b> 달리기 · <b>T</b> 무기 변경 · <b>F</b> 카메라 추적</div>
-      <div>${this.info}</div>`;
   }
 }

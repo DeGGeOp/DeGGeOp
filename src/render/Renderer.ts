@@ -13,8 +13,11 @@ export class Renderer {
   private sunOffset = new THREE.Vector3(60, 90, 40);
   private shadowRange = 70;
 
+  /** 터치 기기(모바일) 여부 → 그림자 해상도 등 품질을 낮춤 */
+  readonly mobile = matchMedia('(pointer: coarse)').matches;
+
   constructor(container: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: !this.mobile, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
@@ -41,7 +44,8 @@ export class Renderer {
     // 태양 (그림자)
     this.sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    const sm = this.mobile ? 1024 : 2048;
+    this.sun.shadow.mapSize.set(sm, sm);
     const sc = this.sun.shadow.camera;
     sc.left = -this.shadowRange;
     sc.right = this.shadowRange;
