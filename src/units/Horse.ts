@@ -100,6 +100,69 @@ export function horseGait(out: HorsePose, phase: number, speed: number, time: nu
   return out;
 }
 
+/** 방향 전환 때의 짧은 말 동작 */
+export type HorseTurnMotion = 'rear' | 'toss' | 'stamp' | 'shake';
+export const HORSE_TURN_MOTIONS: HorseTurnMotion[] = ['rear', 'toss', 'stamp', 'shake'];
+/** 동작 길이 (초) */
+export const HORSE_TURN_DURATION: Record<HorseTurnMotion, number> = { rear: 1.0, toss: 0.75, stamp: 0.7, shake: 0.8 };
+
+/**
+ * horseGait 결과 위에 회전 동작을 덧입힘. t = 경과 시간(초).
+ *  rear: 앞발을 살짝 들며 상체를 세움 / toss: 고개를 위아래로 크게 흔듦
+ *  stamp: 앞발 한쪽으로 땅을 구름 / shake: 몸을 좌우로 흔들며 고개 털기
+ */
+export function horseTurnOverlay(out: HorsePose, kind: HorseTurnMotion, t: number, seed: number) {
+  const T = HORSE_TURN_DURATION[kind];
+  if (t < 0 || t >= T) return;
+  const k = t / T;
+  const env = Math.sin(Math.PI * k); // 0 → 1 → 0
+  const side = seed < 0.5 ? 1 : -1;
+  switch (kind) {
+    case 'rear': {
+      const p = 0.42 * env * env;
+      out.pitch += p;
+      out.lift += 0.5 * Math.sin(p) + 0.05 * env;
+      out.hipFL += 0.75 * env;
+      out.kneeFL += 1.5 * env;
+      out.hipFR += 0.6 * env;
+      out.kneeFR += 1.3 * Math.sin(Math.PI * Math.min(1, k * 1.15));
+      // 뒷다리는 몸이 기운 만큼 앞으로 → 땅을 디딘 채 유지
+      out.hipBL += p;
+      out.hipBR += p;
+      out.neck -= 0.35 * env;
+      out.head -= 0.25 * env;
+      out.tail += 0.3 * env;
+      break;
+    }
+    case 'toss': {
+      out.neck += -0.45 * env * Math.sin(k * Math.PI * 3);
+      out.head += 0.35 * env * Math.sin(k * Math.PI * 3 + 0.8);
+      out.tail += 0.25 * env;
+      break;
+    }
+    case 'stamp': {
+      const hit = Math.max(0, Math.sin(k * Math.PI * 2));
+      if (side > 0) {
+        out.hipFL += 0.55 * hit;
+        out.kneeFL += 1.2 * hit;
+      } else {
+        out.hipFR += 0.55 * hit;
+        out.kneeFR += 1.2 * hit;
+      }
+      out.neck += 0.2 * env;
+      out.head += 0.2 * env;
+      break;
+    }
+    case 'shake': {
+      out.roll += 0.08 * env * Math.sin(k * Math.PI * 4) * side;
+      out.neck += 0.3 * env * Math.sin(k * Math.PI * 5);
+      out.head -= 0.2 * env;
+      out.tail += 0.35 * env * Math.sin(k * Math.PI * 6);
+      break;
+    }
+  }
+}
+
 /** 쓰러진 말 (옆으로 누움): k = 0→1 진행도 */
 export function horseFallen(out: HorsePose, k: number, side: number, seed: number) {
   const e = k * k; // 처음엔 천천히, 점점 빠르게

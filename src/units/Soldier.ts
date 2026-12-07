@@ -8,7 +8,7 @@ import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/d
 import { ExecutionDef, executionStats, ExecutionState } from '../animations/executions';
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
 import { guardPose, idlePose, runPose, seatPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
-import { createHorsePose, horseFallen, horseGait, horseStride, SADDLE_LIFT } from './Horse';
+import { createHorsePose, horseFallen, horseGait, horseStride, horseTurnOverlay, HorseTurnMotion, HORSE_TURN_DURATION, HORSE_TURN_MOTIONS, SADDLE_LIFT } from './Horse';
 import { applyHitReaction, defenseClip, KNOCKDOWN_HELPLESS, knockdownClip } from '../animations/reactions';
 import { Team } from './Materials';
 import { createPose, lerpPose, Pose } from './Pose';
@@ -118,6 +118,17 @@ export class Soldier {
   lanceLock = 1;
   /** 마지막으로 돌격에 받힌 시각 (중복 충돌 방지, Battle 시간) */
   chargedT = -10;
+  /** 기병 개별 회전 상태: 0 따라가기 / 1 감속(타이밍 개인차) / 2 개별 회전 */
+  cavState: 0 | 1 | 2 = 0;
+  private cavT = 0;
+  private brakeDecel = 5;
+  /** 개인차 (-1~1): 회전 반경 / 회전 속도 */
+  private readonly turnVar = Math.random() * 2 - 1;
+  private readonly speedVar = Math.random() * 2 - 1;
+  /** 스무딩된 회전 속도 (rad/s) — 말이 각지게 꺾이지 않게 */
+  private yawRate = 0;
+  private turnMotion: HorseTurnMotion | null = null;
+  private turnMotionT = 0;
 
   // --- 원거리 (궁병) ---
   /** 사격 대상 부대 (Unit이 지정) */
@@ -283,6 +294,15 @@ export class Soldier {
   push(vx: number, vz: number) {
     this.knockVX += vx;
     this.knockVZ += vz;
+  }
+
+  /** 개별 회전 시작 (가끔 짧은 말 동작) */
+  private beginCavTurn() {
+    this.cavState = 2;
+    if (!this.turnMotion && Math.random() < CONFIG.cavalryNav.turnMotionChance) {
+      this.turnMotion = HORSE_TURN_MOTIONS[Math.floor(Math.random() * HORSE_TURN_MOTIONS.length)];
+      this.turnMotionT = 0;
+    }
   }
 
   /** 말 회전 반경 (속도에 비례) */
@@ -464,6 +484,7 @@ export class Soldier {
 
     const down = this.actionKind === 'down' && this.action.playing;
     const breaking = this.unit.breaking && this.mounted;
+    if (!this.goalVel || down) this.cavState = 0; // 개별 회전은 대형 기동 중에만
 
     // --- 궁병: 화살이 떨어졌거나 적이 바로 붙으면 활을 등에 메고 단검, 한가해지면 다시 활 ---
     if (this.type.ranged && !down && this.actionKind !== 'swap' && !this.attacking) {
@@ -543,17 +564,65 @@ export class Soldier {
         }
       }
     } else if (this.goal && !down && this.goalVel) {
-      // 움직이는 슬롯 따라가기 (기병 대형 기동): 슬롯 속도 + 위치 오차 보정
-      const k = CONFIG.cavalryNav.slotGain;
-      const vx = this.goalVel.x + (this.goal.x - this.position.x) * k;
-      const vz = this.goalVel.z + (this.goal.z - this.position.z) * k;
+      // 기병 대형 기동: 슬롯은 목표점일 뿐, 각자 느슨하게 따라감 (앞서거나 뒤처지며 흔들림)
+      const nc = CONFIG.cavalryNav;
+      const gv = this.goalVel;
+      const gvs = Math.hypot(gv.x, gv.z);
+      const k = nc.looseGainSlow + (nc.looseGainFast - nc.looseGainSlow) * Math.min(1, gvs / this.maxSpeed);
+      const gf = this.goalFacing ?? this.heading;
+      const fx = Math.sin(gf);
+      const fz = Math.cos(gf);
+      const wf = nc.looseAmp * Math.sin(this.time * 0.35 + this.seed * 40);
+      const wl = nc.looseLat * Math.sin(this.time * 0.27 + this.seed * 17);
+      const ex = this.goal.x + fx * wf + fz * wl - this.position.x;
+      const ez = this.goal.z + fz * wf - fx * wl - this.position.z;
+      let cx = ex * k;
+      let cz = ez * k;
+      const cl = Math.hypot(cx, cz);
+      if (cl > nc.catchUpMax) {
+        cx *= nc.catchUpMax / cl;
+        cz *= nc.catchUpMax / cl;
+      }
+      const vx = gv.x + cx;
+      const vz = gv.z + cz;
       const v = Math.hypot(vx, vz);
-      if (v > 0.15) {
+      const dir = v > 0.05 ? Math.atan2(vx, vz) : gf;
+      let da = dir - this.heading;
+      da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
+      const turnSpd = this.type.walkSpeed * nc.turnSpeed * (1 + this.speedVar * nc.personalVar);
+      // 큰 방향 전환 감지 → 감속(시작 타이밍 개인차) → 개별 회전
+      if (this.cavState === 0 && da > nc.bigTurnAngle && v > 0.5) {
+        if (this.speed > turnSpd + 0.3) {
+          this.cavState = 1;
+          this.cavT = Math.random() * nc.brakeDelayMax;
+        } else this.beginCavTurn();
+      }
+      if (this.cavState === 1) {
+        face = this.heading;
+        moveX = Math.sin(this.heading);
+        moveZ = Math.cos(this.heading);
+        this.cavT -= dt;
+        if (this.cavT > 0) desiredSpeed = this.speed;
+        else {
+          desiredSpeed = turnSpd;
+          this.brakeDecel = THREE.MathUtils.clamp((this.speed * this.speed - turnSpd * turnSpd) / (2 * nc.brakeDistance), 1.5, 6);
+          if (this.speed <= turnSpd + 0.15) this.beginCavTurn();
+        }
+        if (da < nc.alignAngle) this.cavState = 0; // 감속하는 사이 방향이 맞춰짐
+      } else if (this.cavState === 2) {
+        // 자기 자리 근처에서 목표 쪽(가까운 방향)으로 돈다
+        desiredSpeed = this.turnMotion === 'rear' ? 0.3 : turnSpd;
+        face = dir;
+        moveX = Math.sin(this.heading);
+        moveZ = Math.cos(this.heading);
+        aimDist = Math.hypot(ex, ez);
+        if (da < nc.alignAngle) this.cavState = 0;
+      } else if (v > 0.15) {
         desiredSpeed = Math.min(v, this.goalSpeed);
         moveX = vx / v;
         moveZ = vz / v;
-        face = Math.atan2(vx, vz);
-      } else face = this.goalFacing;
+        face = dir;
+      } else face = gf;
     } else if (this.goal && !down) {
       const dx = this.goal.x - this.position.x;
       const dz = this.goal.z - this.position.z;
@@ -635,7 +704,15 @@ export class Soldier {
 
     // --- 이동/회전 적용 ---
     // 말은 가속이 느리고(돌격하려면 거리가 필요) 회전도 느림
-    const accel = this.mounted ? (desiredSpeed > this.speed ? 2.6 : 5) : desiredSpeed > this.speed ? 5 : 9;
+    const accel = this.mounted
+      ? desiredSpeed > this.speed
+        ? 2.6
+        : this.cavState === 1
+          ? this.brakeDecel
+          : 5
+      : desiredSpeed > this.speed
+        ? 5
+        : 9;
     this.speed += THREE.MathUtils.clamp(desiredSpeed - this.speed, -accel * dt, accel * dt);
     let turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
     // 말: 일정 속도 이상에서는 제자리 회전 불가 — 진행 방향(머리 방향)으로만 달리며 회전 반경만큼 돌아감
@@ -652,10 +729,21 @@ export class Soldier {
       }
       // 목표가 측면·뒤: 걷는 속도 이하로 줄여 좁게 돈다
       if (ang > Math.PI / 2) desiredSpeed = Math.max(nav.pivotSpeed, Math.min(desiredSpeed, this.type.walkSpeed * nav.sharpTurnSpeed));
-      const r = this.turnRadius(this.speed);
+      // 회전 반경 개인차 ±personalVar
+      const r = this.turnRadius(this.speed) * (1 + this.turnVar * nav.personalVar);
       if (r > 0) turn = Math.min(turn, this.speed / r);
     }
-    if (face !== null && !down) this.heading = turnTowards(this.heading, face, turn * dt);
+    if (this.mounted && !down) {
+      // 말: 회전 속도를 스무딩 → 순간적으로 각지게 꺾이지 않음
+      let want = 0;
+      if (face !== null) {
+        let d = face - this.heading;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        want = THREE.MathUtils.clamp(d * 4, -turn, turn);
+      }
+      this.yawRate += (want - this.yawRate) * Math.min(1, dt * nav.yawSmooth);
+      this.heading += this.yawRate * dt;
+    } else if (face !== null && !down) this.heading = turnTowards(this.heading, face, turn * dt);
     if (gallopTurn) {
       moveX = Math.sin(this.heading);
       moveZ = Math.cos(this.heading);
@@ -690,8 +778,14 @@ export class Soldier {
     if (this.mounted) {
       this.gaitPhase += (step / horseStride(this.speed)) * Math.PI * 2;
       if (poseNow) horseGait(this.horsePose, this.gaitPhase, this.speed, this.time, this.seed);
-      // 기수는 말의 상하 움직임만 살짝 따라감
-      this.riderLift = SADDLE_LIFT + this.horsePose.bob * 0.6;
+      // 회전 동작 (앞발 들기·고개 흔들기 등)
+      if (this.turnMotion) {
+        if (poseNow) horseTurnOverlay(this.horsePose, this.turnMotion, this.turnMotionT, this.seed);
+        this.turnMotionT += dt;
+        if (this.turnMotionT >= HORSE_TURN_DURATION[this.turnMotion] || down) this.turnMotion = null;
+      }
+      // 기수는 말의 상하 움직임만 살짝 따라감 (앞발을 들면 같이 들림)
+      this.riderLift = SADDLE_LIFT + this.horsePose.bob * 0.6 + (this.turnMotion ? this.horsePose.lift * 0.7 : 0);
       const free = (this.actionKind === 'attack' && this.action.playing) || this.actionKind === 'down';
       this.lanceLock += ((free ? 0 : 1) - this.lanceLock) * Math.min(1, dt * 10);
     }
