@@ -113,6 +113,8 @@ export class Unit {
   formed = true;
   /** 이동/공격 명령: 적과 접촉해 교전 중 */
   engaged = false;
+  /** 공격 명령: 병사 중 누군가 목표 부대와 실제로 맞붙음 */
+  private meleeContact = false;
   private noEnemyTimer = 0;
   private attackRetarget = 0;
   private reformTimer = 0;
@@ -602,6 +604,7 @@ export class Unit {
     this.clearLock();
     this.order = 'attack';
     this.attackTarget = target;
+    this.meleeContact = false;
     this.engaged = false;
     this.attackRetarget = 0;
     this.firePositioned = false;
@@ -1018,11 +1021,16 @@ export class Unit {
     const { engageSearchRadius } = CONFIG.combat;
     // engaged = '목표 부대'와 붙었을 때만. 차단자와 싸우는 병사가 있어도 나머지는 계속 전진
     let fighting = 0;
+    // 앞줄이 실제로 맞붙기 전엔 가까운 적만 노림 → 진형을 유지한 채 전진
+    // (멀리서부터 각자 목표를 골라 대각선으로 흩어지면 접촉 10m 전부터 대열이 무너지며 엉거주춤)
+    const searchR = this.meleeContact ? engageSearchRadius : CONFIG.combat.lockApproachRadius;
+    let contact = false;
     for (const s of this.soldiers) {
       if (!s.alive) continue;
       s.canAttack = true;
       const t = s.target;
       const atTarget = !!t && t.alive && t.unit === tgt && distXZ(t.position, s.position) < s.reachTo(t) + 0.8;
+      if (atTarget) contact = true;
       s.blockScanT -= dt;
       if (s.blockScanT <= 0) {
         s.blockScanT = 0.25;
@@ -1042,20 +1050,25 @@ export class Unit {
       s.retargetTimer -= dt;
       if (s.retargetTimer <= 0) {
         s.retargetTimer = (s.target ? 0.6 : 0.3) + Math.random() * 0.25;
-        const e = world.findTarget(s, s.position.x, s.position.z, engageSearchRadius, tgt);
+        const e = world.findTarget(s, s.position.x, s.position.z, searchR, tgt);
         if (e && e !== s.target && (!s.target || world.targetScore(s, e) < world.targetScore(s, s.target) - 0.8)) s.target = e;
       }
       if (s.target) {
         fighting++;
         s.goal = null;
         s.goalSpeed = this.moveSpeed;
-      } else if (this.engaged) this.supportGoal(s);
+      } else if (this.engaged) {
+        // 이미 싸우는 동료 바로 뒤(가까이)에 있을 때만 받쳐 서고, 아직 멀면 하던 대로 자기 자리로 전진
+        // (첫 접촉 순간 전원이 한 명의 뒤로 몰려들며 옆·뒤로 도는 '엉거주춤' 방지)
+        this.supportGoal(s, CONFIG.combat.supportRange);
+      }
       else {
         s.goal = this.slots[s.slotIndex];
         s.goalFacing = this.formation.facing;
       }
     }
     this.engaged = fighting > 0;
+    this.meleeContact = contact;
   }
 
   // -------------------------------------------------------------------------
@@ -1643,9 +1656,9 @@ export class Unit {
    * 노릴 적이 없는 병사: 가장 가까운 "싸우는 아군" 바로 뒤로 가서 밀어주는 자세.
    * 싸우는 아군이 없거나 멀면 자기 슬롯으로.
    */
-  private supportGoal(s: Soldier) {
+  private supportGoal(s: Soldier, range = 15) {
     let best: Soldier | null = null;
-    let bestD = 15 * 15;
+    let bestD = range * range;
     for (const f of this.fighters) {
       const dx = f.position.x - s.position.x;
       const dz = f.position.z - s.position.z;
