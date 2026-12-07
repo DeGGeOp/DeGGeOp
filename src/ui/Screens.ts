@@ -2,6 +2,9 @@ import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
 import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { ChapterDef } from '../tutorial/data';
+import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
+import type { TacticsProgress } from '../tutorial/tactics/progress';
+import { tacticsDiagram } from '../tutorial/tactics/diagram';
 
 /**
  * 캠페인 화면들 (HTML 오버레이): 메인 메뉴 → 장 소개 → 모병 → (배치 막대) → (전투 막대) → 결과.
@@ -86,7 +89,8 @@ export class Screens {
       campaign: () => void;
       resume: () => void;
       tutorial: () => void;
-    free: () => void;
+      tactics: () => void;
+      free: () => void;
       settings: () => void;
       reset: () => void;
       scenario: (kind: ScenarioKind) => void;
@@ -101,6 +105,7 @@ export class Screens {
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
           <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
+          <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파</small></button>
           <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
           <div class="sc-row">
             <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
@@ -138,11 +143,112 @@ export class Screens {
     this.on('[data-a=resume]', h.resume);
     this.on('[data-a=free]', h.free);
     this.on('[data-a=tutorial]', h.tutorial);
+    this.on('[data-a=tactics]', h.tactics);
     this.on('[data-a=settings]', h.settings);
     this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as ScenarioKind));
     this.on('[data-a=reset]', () => {
       if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
     });
+  }
+
+  // --- 전술 교본 ---
+
+  /** 장 목록: 앞 장을 클리어하면 다음 장이 열림, 준비 중인 장은 잠금 */
+  tacticsMenu(list: TacticsEntry[], prog: TacticsProgress, h: { open: (ch: TacticsChapter) => void; back: () => void }) {
+    const unlocked = (i: number) => {
+      const e = list[i];
+      if (!e.chapter) return false;
+      if (i === 0) return true;
+      const prev = list[i - 1].chapter;
+      return !!prev && !!prog[prev.id]?.cleared;
+    };
+    const firstTodo = list.findIndex((e, i) => unlocked(i) && !(e.chapter && prog[e.chapter.id]?.cleared));
+    this.show(`
+      <div class="sc-panel sc-tut sc-tac">
+        <h2>전술 교본</h2>
+        <p class="sc-sub">실제 전투로 익히는 전술 · 앞 장을 이기면 다음 장이 열려요</p>
+        <div class="sc-col">${list
+          .map((e, i) => {
+            const ch = e.chapter;
+            const rec = ch ? prog[ch.id] : undefined;
+            const open = unlocked(i);
+            const sub = !ch ? '' : !open ? `🔒 제${e.num - 1}장을 이기면 열림` : rec?.cleared ? `${ch.lesson}` : ch.lesson;
+            return `<button class="sc-btn ${i === firstTodo ? 'primary' : ''} ${open ? '' : 'locked'}" ${open ? `data-tac="${i}"` : 'disabled'}>
+              <span class="tut-ck">${rec?.cleared ? '✔' : open ? e.num : '🔒'}</span> 제${e.num}장 · ${esc(e.title)}${!ch ? ' <em class="tac-soon">준비 중</em>' : ''}
+              ${rec?.cleared ? `<span class="tac-stars">${stars(rec.stars)}</span>` : ''}${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+          })
+          .join('')}</div>
+        <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
+      </div>`);
+    this.on('[data-tac]', (el) => {
+      const ch = list[Number(el.dataset.tac)].chapter;
+      if (ch) h.open(ch);
+    });
+    this.on('[data-a=back]', h.back);
+  }
+
+  /** 장 시작 화면: 제목 · 전술 설명 · 배치도 · [시작] */
+  tacticsIntro(ch: TacticsChapter, best: number, h: { start: () => void; back: () => void }) {
+    const count = (l: TacticsChapter['player']) => `${l.length}부대 · ${l.reduce((a, p) => a + p.size, 0)}명`;
+    this.show(`
+      <div class="sc-panel sc-tac-intro">
+        <p class="tac-kicker">전술 교본 · 제${ch.num}장${best ? ` · 최고 ${stars(best)}` : ''}</p>
+        <h2>${esc(ch.title)}</h2>
+        <div class="tac-body">
+          <div class="tac-text">
+            <div class="sc-story">${ch.desc
+              .split('\n')
+              .map((l) => `<p>${esc(l)}</p>`)
+              .join('')}</div>
+            <ul class="sc-rules">
+              <li><b class="blue">아군</b> ${count(ch.player)} · <b class="red">적</b> ${count(ch.enemy)}</li>
+              <li>목표: ${esc(ch.goal)}</li>
+              <li>별: 승리 ★ · 손실 60% 미만 ★★ · 30% 미만 ★★★</li>
+            </ul>
+            <p class="tac-lesson">핵심: ${esc(ch.lesson)}</p>
+          </div>
+          <div class="tac-diagram">${tacticsDiagram(ch)}<div class="tac-legend"><i class="b"></i>아군 <i class="r"></i>적 <span>(흰 줄 = 앞쪽)</span></div></div>
+        </div>
+        <div class="sc-actions">
+          <button class="sc-btn" data-a="back">목록</button>
+          <button class="sc-btn primary" data-a="start">시작 ⚔</button>
+        </div>
+      </div>`);
+    this.on('[data-a=back]', h.back);
+    this.on('[data-a=start]', h.start);
+  }
+
+  /** 장 결과: 승패 · 별 · 손실률, 패배 시 핵심 힌트 + [다시하기] */
+  tacticsResult(
+    ch: TacticsChapter,
+    r: { victory: boolean; stars: number; loss: number; time: number; enemyDown: number; enemyTotal: number },
+    next: TacticsEntry | null,
+    h: { retry: () => void; next?: () => void; list: () => void; menu: () => void },
+  ) {
+    const mm = Math.floor(r.time / 60);
+    const ss = String(Math.floor(r.time % 60)).padStart(2, '0');
+    this.show(`
+      <div class="sc-panel sc-result ${r.victory ? 'win' : 'lose'}">
+        <p class="tac-kicker">전술 교본 · 제${ch.num}장 ${esc(ch.title)}</p>
+        <h1>${r.victory ? '승리!' : '패배'}</h1>
+        ${r.victory ? `<div class="sc-stars">${stars(r.stars)}</div>` : `<p class="tac-hint-line">💡 ${esc(ch.loseHint)}</p>`}
+        <div class="sc-budget">
+          <span>아군 손실 <b>${Math.round(r.loss * 100)}%</b></span>
+          <span>무찌른 적 <b>${r.enemyDown}</b>/${r.enemyTotal}부대</span>
+          <span>전투 시간 <b>${mm}:${ss}</b></span>
+        </div>
+        ${r.victory ? `<p class="sc-sub">핵심: ${esc(ch.lesson)}${r.stars < 3 ? ' · 손실 30% 미만이면 ★★★' : ''}</p>` : ''}
+        <div class="sc-actions">
+          <button class="sc-btn" data-a="menu">메인 메뉴</button>
+          <button class="sc-btn" data-a="list">전술 교본 목록</button>
+          <button class="sc-btn ${r.victory && h.next ? '' : 'primary'}" data-a="retry">다시하기</button>
+          ${r.victory && h.next && next ? `<button class="sc-btn primary" data-a="next">다음: 제${next.num}장 ${esc(next.title)} →</button>` : ''}
+        </div>
+      </div>`);
+    this.on('[data-a=menu]', h.menu);
+    this.on('[data-a=list]', h.list);
+    this.on('[data-a=retry]', h.retry);
+    if (h.next) this.on('[data-a=next]', h.next);
   }
 
   /** 튜토리얼 챕터 목록 (완료 표시) */

@@ -177,6 +177,7 @@ function baseHeight(def: MapDef, x: number, z: number): number {
   h += valueNoise(x * 0.035, z * 0.035, 2) * 0.6;
   h += valueNoise(x * 0.09, z * 0.09, 3) * 0.12;
   const dc = Math.sqrt(x * x + z * z);
+  h *= def.relief ?? 1;
   h *= 0.35 + 0.65 * Math.min(1, Math.max(0, (dc - def.flatRadius * 0.4) / def.flatRadius));
   for (const [hx, hz, r, hh] of def.hills) {
     const dx = x - hx;

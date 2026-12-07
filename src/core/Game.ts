@@ -4,6 +4,13 @@ import { ignoreStats } from '../combat/Melee';
 import { Tutorial, TutorialHost } from '../tutorial/Tutorial';
 import { CHAPTERS, ChapterDef } from '../tutorial/data';
 import { loadTutorialDone, markTutorialDone } from '../tutorial/progress';
+import { TACTICS } from '../tutorial/tactics';
+import { TacticsRunner } from '../tutorial/tactics/Runner';
+import { loadTactics, recordTactics } from '../tutorial/tactics/progress';
+import { down, TacticsChapter } from '../tutorial/tactics/types';
+import { TacticsHud } from '../ui/TacticsHud';
+import { MAP_BORDER_FIELD, MapDef } from './MapDef';
+import { currentMap, generateTerrain, getHeight } from './Terrain';
 import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
@@ -109,6 +116,10 @@ export class Game {
   private sideNames = { blue: '', red: '' };
   /** 진행 중인 튜토리얼 */
   private tutorial: Tutorial | null = null;
+  /** 진행 중인 전술 교본 한 판 */
+  private tac: { ch: TacticsChapter; runner: TacticsRunner; hud: TacticsHud } | null = null;
+  /** 현재 맵의 씬 오브젝트 (지형·물·소품·오버레이·충돌체 표시) */
+  private mapObjs: THREE.Object3D[] = [];
   /** 테스트 시나리오 진행 중 (결과 화면 없음) */
   private scenario: ScenarioKind | null = null;
 
@@ -121,15 +132,7 @@ export class Game {
     for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(ev, unlock, { capture: true });
 
     const scene = this.renderer.scene;
-    // 모바일(터치)은 지형 해상도·소품 밀도를 낮춤
-    const lowRes = matchMedia('(pointer: coarse)').matches;
-    scene.add(buildTerrain(lowRes));
-    scene.add(buildWater());
-    scene.add(buildMapProps(lowRes));
-    this.overlay = buildTerrainOverlay();
-    scene.add(this.overlay);
-    this.colliderDebug = buildColliderDebug();
-    scene.add(this.colliderDebug);
+    this.buildMap();
     scene.add(this.spearWallDebug.group);
     scene.add(this.ignoreDebug.mesh);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
@@ -206,7 +209,7 @@ export class Game {
     this.phase = p;
     document.body.classList.toggle('phase-menu', p === 'menu' || p === 'result');
     this.settingsMenu.setLeave(
-      p === 'deploy' || p === 'battle' ? { label: this.tutorial ? '튜토리얼 나가기' : p === 'battle' ? '전투 포기' : '메인 메뉴로', fn: () => this.leaveBattle() } : null,
+      p === 'deploy' || p === 'battle' ? { label: this.tutorial ? '튜토리얼 나가기' : this.tac ? '전술 교본 나가기' : p === 'battle' ? '전투 포기' : '메인 메뉴로', fn: () => this.leaveBattle() } : null,
     );
   }
 
@@ -229,6 +232,7 @@ export class Game {
     if (!ch) return;
     this.screens.hide();
     this.clearBattle();
+    this.ensureMap(MAP_BORDER_FIELD);
     this.scenario = null;
     this.stage = null;
     this.screens.hideBar();
@@ -275,8 +279,133 @@ export class Game {
     });
   }
 
+  // -------------------------------------------------------------------------
+  // 맵 (전술 교본은 장마다 다른 맵)
+  // -------------------------------------------------------------------------
+
+  /** 현재 지형(currentMap)으로 지형·물·소품 메시를 다시 만듦 */
+  private buildMap() {
+    const scene = this.renderer.scene;
+    for (const o of this.mapObjs) {
+      scene.remove(o);
+      o.traverse((x) => (x as THREE.Mesh).geometry?.dispose());
+    }
+    // 모바일(터치)은 지형 해상도·소품 밀도를 낮춤
+    const lowRes = matchMedia('(pointer: coarse)').matches;
+    const overlayOn = this.overlay?.visible ?? false;
+    this.overlay = buildTerrainOverlay();
+    this.overlay.visible = overlayOn;
+    this.colliderDebug = buildColliderDebug();
+    this.mapObjs = [buildTerrain(lowRes), buildWater(), buildMapProps(lowRes), this.overlay, this.colliderDebug];
+    for (const o of this.mapObjs) scene.add(o);
+  }
+
+  /** 맵이 다르면 지형을 새로 굽고 메시를 다시 만듦 */
+  private ensureMap(def: MapDef) {
+    if (currentMap() === def) return;
+    generateTerrain(def);
+    this.buildMap();
+  }
+
+  // -------------------------------------------------------------------------
+  // 전술 교본
+  // -------------------------------------------------------------------------
+
+  private showTacticsMenu() {
+    this.clearBattle();
+    this.setPhase('menu');
+    this.screens.hideBar();
+    this.screens.tacticsMenu(TACTICS, loadTactics(), {
+      open: (ch) => this.showTacticsIntro(ch),
+      back: () => this.showMainMenu(),
+    });
+  }
+
+  private showTacticsIntro(ch: TacticsChapter) {
+    this.screens.tacticsIntro(ch, loadTactics()[ch.id]?.stars ?? 0, {
+      start: () => this.startTactics(ch),
+      back: () => this.showTacticsMenu(),
+    });
+  }
+
+  private startTactics(ch: TacticsChapter) {
+    this.screens.hide();
+    this.clearBattle();
+    this.ensureMap(ch.map);
+    this.scenario = null;
+    this.stage = null;
+    this.paused = false;
+    this.speed = 1;
+    this.toolbar.update(this.paused, this.speed, false);
+    this.cam.target.set(ch.camera.x, 0, ch.camera.z);
+    this.cam.setDistance(ch.camera.distance);
+    this.cam.yaw = ch.camera.yaw;
+    const runner = new TacticsRunner(ch, (team, type, x, z, facing, size) => this.addUnit(team, type, x, z, facing, size));
+    this.tac = { ch, runner, hud: new TacticsHud(ch) };
+    this.battle.peaceful = false;
+    this.battle.time = 0;
+    this.start0 = {
+      blue: this.battle.unitsOf(PLAYER).reduce((a, u) => a + u.aliveCount, 0),
+      red: this.battle.unitsOf('red').reduce((a, u) => a + u.aliveCount, 0),
+    };
+    this.setPhase('battle');
+    this.screens.battleBar();
+    this.setSelection(this.battle.unitsOf(PLAYER).slice(0, 1));
+  }
+
+  /** 승패가 갈리면 잠시 뒤 결과 화면 */
+  private updateTactics(dt: number, simDt: number) {
+    const t = this.tac;
+    if (!t) return;
+    const r = t.runner;
+    for (const h of r.newHints) t.hud.showHint(h);
+    r.newHints.length = 0;
+    const h = t.hud.currentHint;
+    t.hud.update(simDt, h?.arrow ? h.arrow(r.ctx) : null, this.cam.camera, getHeight);
+    if (r.result && this.endT < 0) {
+      this.endT = 2.5;
+      t.hud.setResult(r.result === 'win');
+      toast(r.result === 'win' ? '승리!' : '패배…');
+    }
+    if (r.result && this.endT >= 0) {
+      this.endT -= dt;
+      if (this.endT <= 0) this.showTacticsResult();
+    }
+  }
+
+  private showTacticsResult() {
+    const t = this.tac;
+    if (!t) return;
+    this.endT = -1;
+    const r = t.runner;
+    const victory = r.result === 'win';
+    const stars = r.stars();
+    recordTactics(t.ch.id, victory, stars);
+    const idx = TACTICS.findIndex((e) => e.chapter === t.ch);
+    const next = TACTICS[idx + 1] ?? null;
+    const res = {
+      victory,
+      stars,
+      loss: r.lossRatio(),
+      time: this.battle.time,
+      enemyDown: r.ctx.enemy.filter(down).length,
+      enemyTotal: r.ctx.enemy.length,
+    };
+    const ch = t.ch;
+    this.clearBattle();
+    this.setPhase('result');
+    this.screens.hideBar();
+    this.screens.tacticsResult(ch, res, next, {
+      retry: () => this.startTactics(ch),
+      next: next?.chapter ? () => this.showTacticsIntro(next.chapter!) : undefined,
+      list: () => this.showTacticsMenu(),
+      menu: () => this.showMainMenu(),
+    });
+  }
+
   private showMainMenu() {
     this.clearBattle();
+    this.ensureMap(MAP_BORDER_FIELD);
     this.scenario = null;
     this.setPhase('menu');
     this.screens.hideBar();
@@ -295,6 +424,7 @@ export class Game {
       },
       free: () => this.startDeploy(null, FREE_ARMY),
       tutorial: () => this.showTutorialMenu(),
+      tactics: () => this.showTacticsMenu(),
       settings: () => this.settingsMenu.show(),
       scenario: (k) => this.startScenario(k),
       reset: () => {
@@ -329,6 +459,10 @@ export class Game {
       this.tutorial.dispose();
       this.tutorial = null;
     }
+    if (this.tac) {
+      this.tac.hud.dispose();
+      this.tac = null;
+    }
     this.setSelection([]);
     this.battle.clear();
     this.flags.clear();
@@ -352,6 +486,7 @@ export class Game {
     ignoreStats.moving = ignoreStats.back = ignoreStats.total = 0;
     this.screens.hide();
     this.clearBattle();
+    this.ensureMap(MAP_BORDER_FIELD);
     this.stage = null;
     this.scenario = kind;
     this.sideNames = { blue: '', red: '' };
@@ -548,6 +683,7 @@ export class Game {
   private startDeploy(stage: StageDef | null, army: ArmyEntry[]) {
     this.screens.hide();
     this.clearBattle();
+    this.ensureMap(MAP_BORDER_FIELD);
     this.scenario = null;
     this.stage = stage;
     this.army = army.map((a) => ({ ...a }));
@@ -658,12 +794,16 @@ export class Game {
   }
 
   private leaveBattle() {
+    if (this.tac) {
+      this.showTacticsMenu();
+      return;
+    }
     this.showMainMenu();
   }
 
   /** 전투 종료 판정 → 2.5초 뒤 결과 */
   private checkEnd(dt: number) {
-    if (this.phase !== 'battle' || this.scenario || this.tutorial) return;
+    if (this.phase !== 'battle' || this.scenario || this.tutorial || this.tac) return;
     // 싸울 수 있는 부대 = 살아있고 패주 중이 아닌 부대
     const active = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && !u.routing).length;
     const anyAlive = (t: Team) => this.battle.unitsOf(t).some((u) => u.alive);
@@ -1114,12 +1254,14 @@ export class Game {
         const step = Math.min(left, 0.05);
         this.ai?.update(step);
         this.battle.step(step, this.cam.camera);
+        this.tac?.runner.update(step, this.battle.time);
         this.checkEnd(step);
         this.flushUnitEvents();
         left -= step;
       }
     }
     this.tutorial?.update(dt, this.battle.time - t0);
+    this.updateTactics(this.paused || this.settingsMenu.open ? 0 : dt, this.battle.time - t0);
     if (this.phase === 'menu') this.cam.yaw += dt * 0.05; // 메뉴 배경: 천천히 회전
     if (this.phase === 'battle') {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);

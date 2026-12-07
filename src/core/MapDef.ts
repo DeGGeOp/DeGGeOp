@@ -40,6 +40,8 @@ export interface MapDef {
   hills: [number, number, number, number][];
   /** 이 반경 안은 기본 기복을 줄여 평평하게 (전장) */
   flatRadius: number;
+  /** 기본 잔기복 배율 (기본 1, 전술 교본 평지는 작게) */
+  relief?: number;
   forests: Blob[];
   marshes: Blob[];
   rocks: Blob[];

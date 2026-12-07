@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "sim:tactics": "vite build --ssr sim/tactics.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tactics.js",
     "electron": "electron .",
     "dist:win": "npm run build && electron-builder --win --publish never"
   },
