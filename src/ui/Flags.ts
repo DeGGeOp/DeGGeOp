@@ -14,6 +14,7 @@ interface FlagEl {
   count: HTMLSpanElement;
   stam: HTMLSpanElement;
   mor: HTMLSpanElement;
+  cd: HTMLSpanElement;
   icon: HTMLSpanElement;
   info: HTMLSpanElement;
   key: string;
@@ -40,6 +41,7 @@ export class Flags {
         <span class="flag-stam"></span>
         <span class="flag-mor"><i></i></span>
       </div>
+      <span class="flag-cd"></span>
       <span class="flag-info"></span>
       <div class="flag-pole"></div>`;
     // 짧게 누르고 떼면 탭으로 처리 (드래그로 카메라를 움직이는 경우와 구분)
@@ -62,6 +64,7 @@ export class Flags {
       count: root.querySelector('.flag-count')!,
       stam: root.querySelector('.flag-stam')!,
       mor: root.querySelector('.flag-mor')!,
+      cd: root.querySelector('.flag-cd')!,
       icon: root.querySelector('.flag-icon')!,
       info: root.querySelector('.flag-info')!,
       key: '',
@@ -107,7 +110,9 @@ export class Flags {
       const info = parts.join(' · ');
       const ms = moraleState(u.morale, u.routing, u.shattered);
       const mv = Math.round(u.morale / 5);
-      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}|${info}|${mv}|${ms.name}`;
+      // 기병 돌격 쿨다운 (원형 게이지, 0.25초 단위로 갱신)
+      const cdK = u.isCavalry && u.breakCooldown > 0 ? Math.ceil((u.breakCooldown / CONFIG.breakthrough.cooldown) * 32) : 0;
+      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}|${info}|${mv}|${ms.name}|${cdK}`;
       if (key !== f.key) {
         f.info.textContent = info;
         f.info.style.display = info ? '' : 'none';
@@ -120,6 +125,12 @@ export class Flags {
         bar.style.background = ms.color;
         f.mor.title = `사기: ${ms.name}`;
         f.root.classList.toggle('routing', u.routing);
+        f.cd.style.display = cdK ? '' : 'none';
+        if (cdK) {
+          const p = (1 - cdK / 32) * 100;
+          f.cd.style.background = `conic-gradient(#ffd56a ${p}%, rgba(0,0,0,0.55) ${p}%)`;
+          f.cd.title = `돌격 준비 중 ${u.breakCooldown.toFixed(0)}초`;
+        }
         f.root.classList.toggle('wavering', !u.routing && u.morale < CONFIG.morale.waverAt);
         // 생생할 땐 흰색, 지칠수록 단계 색으로 아이콘이 물듦
         f.icon.style.color = st.efficiency >= 1 ? '' : st.color;

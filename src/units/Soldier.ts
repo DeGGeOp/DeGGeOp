@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, UnitTypeConfig } from '../core/config';
 import { getHeight } from '../core/Terrain';
-import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack } from '../animations/attacks';
+import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
@@ -77,6 +77,9 @@ export class Soldier {
   goalFacing: number | null = null;
   /** 지원 위치 (Unit이 재사용하는 버퍼) */
   readonly supportPoint = { x: 0, z: 0 };
+  /** 이동 목표의 속도 (기병 대형 기동: 슬롯이 움직이는 속도, 없으면 null) */
+  goalVel: { x: number; z: number } | null = null;
+  readonly navVel = { x: 0, z: 0 };
   /** 패주 시 도망 목표 */
   readonly fleePoint = { x: 0, z: 0 };
   /** 패주해 전장을 벗어남 (사망 아님) */
@@ -111,6 +114,8 @@ export class Soldier {
   private horseSide = 1;
   /** 기수 root 높이 (말 들썩임 포함) */
   riderLift = 0;
+  /** 기병창을 진행 방향으로 고정하는 정도 0~1 (찌를 때 풀렸다가 다시 고정) */
+  lanceLock = 1;
   /** 마지막으로 돌격에 받힌 시각 (중복 충돌 방지, Battle 시간) */
   chargedT = -10;
 
@@ -235,6 +240,28 @@ export class Soldier {
     this.shootTarget = null;
   }
 
+  /**
+   * 넘어져 누운 정도 0~1 (넘어지는 중 0→1, 누워 있음 1, 일어나는 중 1→0).
+   * 누우면 몸통이 발(위치) 뒤쪽으로 길게 눕기 때문에 공격 지점을 몸통으로 옮기는 데 사용.
+   */
+  get lieAmount() {
+    if (this.actionKind !== 'down' || !this.action.playing) return 0;
+    const t = this.action.time;
+    if (t < 0.32) return t / 0.32;
+    if (t < 1.55) return 1;
+    if (t < 1.9) return 1 - (t - 1.55) / 0.35;
+    return 0;
+  }
+
+  /** 공격이 노리는 지점 (누워 있으면 몸통 = 위치에서 등 뒤로 ~0.75m) */
+  get hitX() {
+    return this.position.x - Math.sin(this.heading) * 0.75 * this.lieAmount;
+  }
+
+  get hitZ() {
+    return this.position.z - Math.cos(this.heading) * 0.75 * this.lieAmount;
+  }
+
   /** 넘어져 무방비 상태 */
   get downed() {
     return this.actionKind === 'down' && this.action.playing && this.action.time < KNOCKDOWN_HELPLESS;
@@ -256,6 +283,12 @@ export class Soldier {
   push(vx: number, vz: number) {
     this.knockVX += vx;
     this.knockVZ += vz;
+  }
+
+  /** 말 회전 반경 (속도에 비례) */
+  turnRadius(v: number) {
+    const c = CONFIG.cavalryNav;
+    return c.turnRadiusMin + (c.turnRadiusMax - c.turnRadiusMin) * Math.min(1, v / this.maxSpeed);
   }
 
   /** 병과 최대 속도 (달리기) */
@@ -451,15 +484,19 @@ export class Soldier {
     let face: number | null = null;
     const t = this.target;
     let inCombat = this.unit.engaged;
+    /** 목표 지점까지 거리 (기병 회전 반경 감속 판단용) */
+    let aimDist = Infinity;
 
     if (down) {
       // 넘어진 동안: 아무것도 못 함
     } else if (t && t.alive) {
       inCombat = true;
-      const dx = t.position.x - this.position.x;
-      const dz = t.position.z - this.position.z;
+      // 누운 적은 몸통 쪽을 노림
+      const dx = t.hitX - this.position.x;
+      const dz = t.hitZ - this.position.z;
       const d = Math.hypot(dx, dz);
       face = Math.atan2(dx, dz);
+      aimDist = d;
       // 창병 2열: 앞에 아군이 막고 있으면 그 어깨 너머로 찌른다
       this.pokeBonus = 0;
       const reach = this.reachTo(t);
@@ -485,7 +522,8 @@ export class Soldier {
         !(this.type.ranged && this.weapon === 'bow')
       ) {
         // 공격 시작: 무기별 가중치 랜덤. 달려온 속도(모멘텀)를 이번 공격에 싣는다
-        this.action.play(pickAttack(this.stance), rate);
+        // 누운 적에겐 내려찍기 전용 모션
+        this.action.play((t.lieAmount > 0.4 && pickDownAttack(this.stance)) || pickAttack(this.stance), rate);
         this.actionKind = 'attack';
         this.attackTarget = t;
         this.attackMomentum = this.momentum;
@@ -493,7 +531,7 @@ export class Soldier {
         this.cooldown = this.type.attackInterval * (0.75 + Math.random() * 0.5) * (this.stance === 'dagger' ? 0.65 : 1);
       } else if (!this.action.playing) {
         // 쿨다운 대기 중: 가끔 옆걸음
-        if (this.strafeT <= 0 && Math.random() < dt * 0.35) {
+        if (this.strafeT <= 0 && !this.mounted && Math.random() < dt * 0.35) {
           this.strafeT = 0.35 + Math.random() * 0.35;
           this.strafeDir = Math.random() < 0.5 ? -1 : 1;
         }
@@ -505,10 +543,23 @@ export class Soldier {
           moveZ = (-dx / d) * this.strafeDir;
         }
       }
+    } else if (this.goal && !down && this.goalVel) {
+      // 움직이는 슬롯 따라가기 (기병 대형 기동): 슬롯 속도 + 위치 오차 보정
+      const k = CONFIG.cavalryNav.slotGain;
+      const vx = this.goalVel.x + (this.goal.x - this.position.x) * k;
+      const vz = this.goalVel.z + (this.goal.z - this.position.z) * k;
+      const v = Math.hypot(vx, vz);
+      if (v > 0.15) {
+        desiredSpeed = Math.min(v, this.goalSpeed);
+        moveX = vx / v;
+        moveZ = vz / v;
+        face = Math.atan2(vx, vz);
+      } else face = this.goalFacing;
     } else if (this.goal && !down) {
       const dx = this.goal.x - this.position.x;
       const dz = this.goal.z - this.position.z;
       const d = Math.hypot(dx, dz);
+      aimDist = d;
       if (d > 0.12) {
         desiredSpeed = Math.min(this.goalSpeed, d * 2.2);
         moveX = dx / d;
@@ -587,8 +638,27 @@ export class Soldier {
     // 말은 가속이 느리고(돌격하려면 거리가 필요) 회전도 느림
     const accel = this.mounted ? (desiredSpeed > this.speed ? 2.6 : 5) : desiredSpeed > this.speed ? 5 : 9;
     this.speed += THREE.MathUtils.clamp(desiredSpeed - this.speed, -accel * dt, accel * dt);
-    const turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
+    let turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
+    // 말: 일정 속도 이상에서는 제자리 회전 불가 — 진행 방향(머리 방향)으로만 달리며 회전 반경만큼 돌아감
+    const nav = CONFIG.cavalryNav;
+    const gallopTurn = this.mounted && !down && face !== null && desiredSpeed > nav.pivotSpeed;
+    if (gallopTurn) {
+      let ang = face! - this.heading;
+      ang = Math.abs(Math.atan2(Math.sin(ang), Math.cos(ang)));
+      // 목표가 회전원 안쪽이면 감속해서 더 작게 돈다 (목표 주위를 맴도는 것 방지)
+      if (aimDist < Infinity && ang > 0.2) {
+        const need = aimDist / (2 * Math.max(0.05, Math.sin(Math.min(ang, Math.PI / 2))));
+        const vAllowed = ((need - nav.turnRadiusMin) / (nav.turnRadiusMax - nav.turnRadiusMin)) * this.maxSpeed;
+        desiredSpeed = Math.min(desiredSpeed, Math.max(nav.pivotSpeed, vAllowed));
+      }
+      if (ang > Math.PI / 2) desiredSpeed = Math.max(nav.pivotSpeed, desiredSpeed * 0.6);
+      turn = Math.min(turn, Math.max(this.speed, 1) / this.turnRadius(this.speed));
+    }
     if (face !== null && !down) this.heading = turnTowards(this.heading, face, turn * dt);
+    if (gallopTurn) {
+      moveX = Math.sin(this.heading);
+      moveZ = Math.cos(this.heading);
+    }
     const step = this.speed * dt;
     if (desiredSpeed > 0) {
       this.position.x += moveX * step;
@@ -619,7 +689,10 @@ export class Soldier {
     if (this.mounted) {
       this.gaitPhase += (step / horseStride(this.speed)) * Math.PI * 2;
       if (poseNow) horseGait(this.horsePose, this.gaitPhase, this.speed, this.time, this.seed);
-      this.riderLift = SADDLE_LIFT + this.horsePose.bob;
+      // 기수는 말의 상하 움직임만 살짝 따라감
+      this.riderLift = SADDLE_LIFT + this.horsePose.bob * 0.6;
+      const free = (this.actionKind === 'attack' && this.action.playing) || this.actionKind === 'down';
+      this.lanceLock += ((free ? 0 : 1) - this.lanceLock) * Math.min(1, dt * 10);
     }
     if (poseNow) this.composePose(wRun);
   }
@@ -792,9 +865,10 @@ export class Soldier {
     const tm = this.time * this.animSpeed;
     idlePose(this.poseIdle, tm, stance);
     walkPose(this.poseWalk, this.phase, stance);
-    const wMove = THREE.MathUtils.smoothstep(this.speed, 0.05, WALK_SPEED * 0.6);
+    // 기수는 걷기/달리기 팔다리 흔들기를 쓰지 않음 (상체는 안장 위에서 거의 고정)
+    const wMove = this.mounted ? 0 : THREE.MathUtils.smoothstep(this.speed, 0.05, WALK_SPEED * 0.6);
     let pose: Pose = lerpPose(this.poseIdle, this.poseWalk, wMove, this.pose);
-    if (wRun > 0) {
+    if (wRun > 0 && !this.mounted) {
       runPose(this.poseRun, this.phase, stance);
       pose = lerpPose(pose, this.poseRun, wRun, this.pose);
     }

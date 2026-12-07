@@ -5,6 +5,8 @@ import { Team } from '../units/Materials';
 import { WeaponType } from '../units/Weapons';
 import { LooseHead } from '../units/LooseHead';
 import { HorseRig } from '../units/Horse';
+import { createPose } from '../units/Pose';
+import { idlePose, seatPose } from '../animations/locomotion';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -21,11 +23,15 @@ interface Batch {
   count: number;
 }
 
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
 interface Template {
   rig: Stickman;
   parts: { mesh: THREE.Mesh; batch: Batch }[];
   /** 머리 그룹 안의 부위들 (떨어진 머리 렌더링용, 머리 그룹 기준 로컬 행렬) */
   headParts: { local: THREE.Matrix4; batch: Batch }[];
+  /** 기병창: 기본 로컬 회전 + 안장 위 카우치 자세에서의 몸(root) 기준 회전 */
+  lance?: { obj: THREE.Object3D; local: THREE.Quaternion; rest: THREE.Quaternion };
 }
 
 export class SoldierRenderer {
@@ -99,6 +105,19 @@ export class SoldierRenderer {
         headParts.push({ local: mesh.matrix.clone(), batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
       });
       t = { rig, parts, headParts };
+      const lo = rig.lanceObj;
+      if (lo) {
+        // 기준 자세(안장 위 카우치드 랜스)에서 창이 몸 기준으로 향하는 방향을 기록
+        const p = createPose();
+        idlePose(p, 0, 'lance');
+        seatPose(p, 0, 0, 0);
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        rig.root.scale.set(1, 1, 1);
+        rig.applyPose(p);
+        rig.root.updateMatrixWorld(true);
+        t.lance = { obj: lo, local: lo.quaternion.clone(), rest: lo.getWorldQuaternion(new THREE.Quaternion()) };
+      }
       this.templates.set(key, t);
     }
     return t;
@@ -127,6 +146,8 @@ export class SoldierRenderer {
     }
   }
 
+  private qa = new THREE.Quaternion();
+  private qb = new THREE.Quaternion();
   private hm = new THREE.Matrix4();
   private hm2 = new THREE.Matrix4();
   private hs = new THREE.Vector3();
@@ -162,7 +183,18 @@ export class SoldierRenderer {
       root.scale.set(s.scaleW, s.scaleH, s.scaleW);
       t.rig.applyPose(s.pose, s.alive);
       root.updateMatrixWorld(true);
+      const ln = t.lance;
+      const lock = ln && s.mounted && s.alive ? s.lanceLock : 0;
+      if (ln && lock > 0.01) {
+        // 창대 각도를 말의 진행 방향에 고정: 손이 흔들려도 창은 (방향 + 카우치 기준 각도) 유지
+        this.qa.setFromAxisAngle(Y_AXIS, s.heading).multiply(ln.rest);
+        ln.obj.parent!.getWorldQuaternion(this.qb);
+        this.qb.invert().multiply(this.qa);
+        ln.obj.quaternion.copy(ln.local).slerp(this.qb, lock);
+        ln.obj.updateMatrixWorld(true);
+      }
       this.pushParts(t.parts);
+      if (ln && lock > 0.01) ln.obj.quaternion.copy(ln.local);
     }
     this.sphere.radius = 2.2;
 

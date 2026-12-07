@@ -85,8 +85,18 @@ export class CommandPanel {
     const routing = live.filter((u) => u.routing);
     const ms = moraleState(morale, routing.length === live.length, routing.length === live.length && live.every((u) => u.shattered));
     const flank = live.reduce((a, u) => a + u.flankAttackers + u.rearAttackers, 0);
+    const cavTxt =
+      first.isCavalry && first.order === 'attack'
+        ? first.standFight
+          ? '근접전'
+          : first.breaking
+            ? '돌파 중'
+            : first.navMode === 'reform'
+              ? `재정비 ${Math.ceil(first.breakCooldown)}초`
+              : '돌격'
+        : '';
     const formedTxt =
-      first.order === 'hold' ? (live.every((u) => u.formed) ? '진형 완성' : '진형 갖추는 중') : first.engaged ? '교전 중' : '';
+      first.order === 'hold' ? (live.every((u) => u.formed) ? '진형 완성' : '진형 갖추는 중') : cavTxt || (first.engaged ? '교전 중' : '');
     const key = [live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
     if (key === this.key) return;
     this.key = key;

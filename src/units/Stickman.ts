@@ -188,6 +188,11 @@ export class Stickman {
   private footR: THREE.Group;
 
   /** 무기 장착 (기존 무기 제거) */
+  /** 기병창 오브젝트 (렌더러가 진행 방향으로 고정할 때 사용) */
+  get lanceObj(): THREE.Object3D | null {
+    return this.weapon === 'lance' ? (this.weaponObjs[0] ?? null) : null;
+  }
+
   setWeapon(type: WeaponType | null) {
     for (const o of this.weaponObjs) o.removeFromParent();
     this.weaponObjs = [];

@@ -39,8 +39,9 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const mom = att.attackMomentum;
   att.attackMomentum = 0;
   if (!att.alive || !def.alive || att.exec || def.exec) return;
-  const dx = def.position.x - att.position.x;
-  const dz = def.position.z - att.position.z;
+  // 누운 적은 몸통(등 뒤쪽)까지 거리로 판정
+  const dx = def.hitX - att.position.x;
+  const dz = def.hitZ - att.position.z;
   const reach = att.reachTo(def) * (clip.meta.reachMul ?? 1) + att.pokeBonus + 0.5;
   // 휘두르는 사이 상대가 멀어졌으면 허공을 가름
   if (dx * dx + dz * dz > reach * reach) return;
@@ -77,13 +78,15 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
     c.maxHitChance,
     Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3 + sideHit,
   );
-  if (Math.random() > chance) {
+  // 누워 있는 적은 막지 못함 (일어나는 중에도 맞음)
+  const lying = def.lieAmount > 0.3;
+  if (!lying && Math.random() > chance) {
     def.onDefended(att);
     return;
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
-  const dmg = att.type.damage * bonus * sideDmg * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
+  const dmg = att.type.damage * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
   if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);
   if (dmg >= def.hp && momK < 0.3 && tryExecution(att, def)) return;
   // 가로베기로 마무리하면 머리가 날아갈 수 있음

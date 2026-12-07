@@ -642,3 +642,17 @@ body.phase-menu #paused-banner { display: none !important; }
 }
 #toasts .toast { position: static; transform: none; white-space: nowrap; }
 @media (max-width: 1100px) { #toasts { top: calc(110px + env(safe-area-inset-top)); } }
+/* 기병 돌격 쿨다운 원형 게이지 (깃발 오른쪽 위) */
+.flag-cd {
+  position: absolute;
+  top: -7px;
+  left: 44px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 1px 3px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+@media (max-height: 500px) {
+  .flag-cd { width: 11px; height: 11px; left: 34px; top: -5px; }
+}

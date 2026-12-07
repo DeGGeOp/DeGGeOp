@@ -242,6 +242,58 @@ export const bowShoot = defineClip({
 });
 
 /** 무기별 공격 [클립, 가중치]. 창/기병창은 찌르기 위주 */
+// ----------------------- 넘어진 적 내려찍기 (무기별) -----------------------
+/** 검: 칼끝을 아래로 들어 올렸다가 몸을 숙이며 바닥의 적을 내려찌름 */
+const swordDownStab = defineClip({
+  name: 'sword-downstab',
+  hitTime: 0.46,
+  keys: [
+    { t: 0, pose: { shoulderR: 0.7, elbowR: 1.15, shoulderAbdR: 0.25, torsoPitch: 0.15, hipL: 0.32, kneeL: 0.38 } },
+    { t: 0.32, ease: 'inOut', pose: { shoulderR: 2.3, elbowR: 2.1, shoulderAbdR: 0.15, torsoPitch: -0.1, headPitch: 0.3, hipL: 0.4, kneeL: 0.4 } },
+    { t: 0.46, ease: 'snap', pose: { shoulderR: 0.35, elbowR: 0.45, shoulderAbdR: 0.05, torsoPitch: 0.8, headPitch: 0.45, hipL: 0.9, kneeL: 1.0, kneeR: 0.8, pelvisY: -0.2 } },
+    { t: 0.66, ease: 'out', pose: { torsoPitch: 0.78, pelvisY: -0.2 } },
+    { t: 0.98, ease: 'back', pose: { shoulderR: 0.7, elbowR: 1.15, shoulderAbdR: 0.25, torsoPitch: 0.15, headPitch: -0.1, hipL: 0.32, kneeL: 0.38, kneeR: 0.32, pelvisY: -0.04 } },
+  ],
+});
+
+/** 창: 높이 들어 바닥으로 꽂음 */
+const spearDownStab = defineClip({
+  name: 'spear-downstab',
+  hitTime: 0.48,
+  keys: [
+    { t: 0, pose: { shoulderR: 0.3, elbowR: 1.45, shoulderAbdR: 0.3, torsoPitch: 0.16 } },
+    { t: 0.34, ease: 'inOut', pose: { shoulderR: 2.0, elbowR: 0.9, shoulderAbdR: 0.25, torsoPitch: -0.1, headPitch: 0.3 } },
+    { t: 0.48, ease: 'snap', pose: { shoulderR: 0.55, elbowR: 0.3, shoulderAbdR: 0.15, torsoPitch: 0.75, headPitch: 0.45, hipL: 0.8, kneeL: 0.9, kneeR: 0.7, pelvisY: -0.17 } },
+    { t: 0.68, ease: 'out', pose: { torsoPitch: 0.72, pelvisY: -0.17 } },
+    { t: 1.0, ease: 'back', pose: { shoulderR: 0.3, elbowR: 1.45, shoulderAbdR: 0.3, torsoPitch: 0.16, headPitch: -0.1, hipL: 0.32, kneeL: 0.38, kneeR: 0.32, pelvisY: -0.04 } },
+  ],
+});
+
+/** 단검: 무릎을 꿇으며 내리꽂음 */
+const daggerDownStab = defineClip({
+  name: 'dagger-downstab',
+  hitTime: 0.3,
+  keys: [
+    { t: 0, pose: { ...DAGGER_GUARD } },
+    { t: 0.18, ease: 'inOut', pose: { shoulderR: 2.2, elbowR: 1.9, torsoPitch: 0.2, headPitch: 0.3 } },
+    { t: 0.3, ease: 'snap', pose: { shoulderR: 0.3, elbowR: 0.4, torsoPitch: 0.85, headPitch: 0.45, hipL: 1.2, kneeL: 1.6, hipR: 0.3, kneeR: 1.3, pelvisY: -0.3 } },
+    { t: 0.46, ease: 'out', pose: { torsoPitch: 0.82, pelvisY: -0.3 } },
+    { t: 0.72, ease: 'back', pose: { ...DAGGER_GUARD, hipL: 0.32, kneeL: 0.38, hipR: -0.12, kneeR: 0.32, pelvisY: -0.04 } },
+  ],
+});
+
+/** 넘어진 적을 칠 때 쓰는 무기별 내려찍기 */
+const DOWN_ATTACKS: Partial<Record<WeaponStance, Clip>> = {
+  sword: swordDownStab,
+  spear: spearDownStab,
+  dagger: daggerDownStab,
+  lance: lanceDownThrust,
+};
+
+export function pickDownAttack(stance: WeaponStance): Clip | null {
+  return DOWN_ATTACKS[stance] ?? null;
+}
+
 export const ATTACKS: Record<WeaponStance, [Clip, number][]> = {
   sword: [[swordChop, 1], [swordSlash, 1], [swordThrust, 1]],
   // 찌르기 3종 ≈ 80%, 밀치기 14%, 내려치기 6%

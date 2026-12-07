@@ -12,8 +12,8 @@ import type { Soldier } from '../units/Soldier';
 export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 'hit' | 'braced' | null {
   const c = CONFIG.cavalry;
   const b = CONFIG.breakthrough;
-  // 같은 병사를 연달아 치지 않음, 이미 넘어진 병사는 밟고 지나감 (추가 충돌 없음)
-  if (time - foot.chargedT < (cav.unit.breaking ? 2.5 : 1) || foot.downed) return null;
+  // 같은 병사를 연달아 치지 않음
+  if (time - foot.chargedT < (cav.unit.breaking ? 2.5 : 1)) return null;
   const k = Math.min(1.6, cav.speed / cav.maxSpeed);
   foot.chargedT = time;
 
@@ -36,6 +36,12 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   }
 
   const bonus = cav.type.bonusVs[foot.type.id] ?? 1;
+  // 이미 쓰러진 병사: 말발굽에 밟힘 (피해는 작게, 다시 넘어뜨리진 않음)
+  if (foot.lieAmount > 0.3) {
+    foot.takeHit(c.chargeDamage * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge');
+    cav.speed *= 0.97;
+    return 'hit';
+  }
   const dmg =
     c.chargeDamage * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * (0.85 + Math.random() * 0.3);
   foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge');
