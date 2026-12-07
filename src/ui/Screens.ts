@@ -22,7 +22,7 @@ function stars(n: number, max = 3) {
   return `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(max - n)}</i></span>`;
 }
 
-export type ScenarioKind = 'sword' | 'spear' | 'flank' | 'high' | 'marsh' | 'rocks' | 'large';
+export type ScenarioKind = 'sword' | 'spear' | 'flank' | 'high' | 'marsh' | 'rocks' | 'large' | 'spearFlank' | 'spearRear';
 
 export interface UnitResult {
   type: UnitTypeId;
@@ -101,9 +101,11 @@ export class Screens {
           <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
           <div class="sc-row">
             <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
-            <button class="sc-btn" data-sc="spear">창벽 테스트 <small>기병 vs 대기 창병</small></button>
+            <button class="sc-btn" data-sc="spear">창벽 테스트 <small>기병 vs 대기 창병 (정면)</small></button>
           </div>
           <div class="sc-row">
+            <button class="sc-btn" data-sc="spearFlank">기병 vs 창병 측면 돌격 <small>옆구리 돌격 · 창벽 무시 · 측면 보너스</small></button>
+            <button class="sc-btn" data-sc="spearRear">기병 vs 창병 후방 돌격 <small>등 뒤 돌격 · 창벽 무시 · 후방 보너스 · 사기 급락</small></button>
             <button class="sc-btn" data-sc="flank">협공 테스트 <small>검병 2 (정면+후방) vs 창병 · 사기/패주</small></button>
           </div>
           <div class="sc-row">

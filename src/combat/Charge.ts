@@ -1,5 +1,12 @@
 import { CONFIG } from '../core/config';
 import type { Soldier } from '../units/Soldier';
+import { braceStrength, unitSide } from './SpearWall';
+
+/** 마지막 충돌이 적 부대의 정면/측면/후방 중 어디였는지 (돌파 시작 시 후방 사기 충격용) */
+/** 디버그 통계 */
+export const chargeStats = { braced: 0, hit: 0, trample: 0 };
+
+export let lastChargeSide: 'front' | 'flank' | 'rear' = 'front';
 
 /**
  * 기병 돌격 충돌.
@@ -18,33 +25,40 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   const k = Math.min(1.6, cav.speed / cav.maxSpeed) * cav.chargeMul;
   foot.chargedT = time;
 
-  const fx = Math.sin(foot.heading);
-  const fz = Math.cos(foot.heading);
   const dx = cav.position.x - foot.position.x;
   const dz = cav.position.z - foot.position.z;
-  const d = Math.hypot(dx, dz) || 1;
-  const facing = (fx * dx + fz * dz) / d;
-  const braced =
-    foot.stance === 'spear' && foot.unit.order === 'hold' && foot.unit.formed && facing > c.braceFacing && !foot.downed;
-
-  if (braced) {
-    cav.speed *= c.braceStop;
-    cav.unit.stopBreakthrough();
-    cav.takeHit(c.braceDamage * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge', true);
+  const mul = c.cavalryChargeMultiplier;
+  // 창벽: 부대 정면에서, 기병 쪽을 보고 창을 내린 창병만 (근접전 중이면 절반)
+  const brace = braceStrength(foot, cav.position.x, cav.position.z);
+  if (brace > 0) {
+    cav.speed *= 1 - (1 - c.braceStop) * brace;
+    // 절반 창벽은 확률적으로만 돌파를 멈춤
+    if (brace >= 1 || Math.random() < brace) cav.unit.stopBreakthrough();
+    // 세게 달려들수록 창에 깊이 꿰뚫림 → 반격 피해에도 돌진 배율 적용, 막아 낸 창병은 배율 없이
+    cav.takeHit(c.braceDamage * mul * brace * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge', true);
     foot.takeHit(c.chargeDamage * 0.4 * k, cav, 0.6, 'melee', true);
     cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact * 1.5);
+    lastChargeSide = 'front';
+    chargeStats.braced++;
     return 'braced';
   }
+  // 측면·후방 돌격: 피해·사기 하락 보너스 (창병 부대가 바라보는 방향 기준)
+  const side = unitSide(foot.unit, cav.position.x, cav.position.z);
+  lastChargeSide = side;
+  const sw = CONFIG.spearWall;
+  const sideMul = side === 'front' ? 1 : sw.chargeSideMul[side];
+  const sideMorale = side === 'front' ? 1 : sw.chargeSideMorale[side];
 
   const bonus = cav.type.bonusVs[foot.type.id] ?? 1;
   // 이미 쓰러진 병사: 말발굽에 밟힘 (피해는 작게, 다시 넘어뜨리진 않음)
   if (foot.lieAmount > 0.3) {
-    foot.takeHit(c.chargeDamage * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge', true);
+    foot.takeHit(c.chargeDamage * mul * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge', true);
     cav.speed *= 0.97;
+    chargeStats.trample++;
     return 'hit';
   }
   const dmg =
-    c.chargeDamage * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * (0.85 + Math.random() * 0.3);
+    c.chargeDamage * mul * sideMul * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * (0.85 + Math.random() * 0.3);
   foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge', true);
   if (foot.alive) {
     // 기병 진행 방향 기준 옆으로 튕겨내고 넘어뜨림
@@ -56,9 +70,10 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
     foot.push((-hz * side * 1.0 + hx * 0.5) * sp, (hx * side * 1.0 + hz * 0.5) * sp);
     const [r0, r1] = b.knockdownRate;
     foot.knockdown(cav, 1 / (r0 + Math.random() * (r1 - r0)));
-    foot.unit.loseMorale(b.moraleHit);
+    foot.unit.loseMorale(b.moraleHit * sideMorale);
   }
   cav.speed *= cav.unit.breaking ? b.speedLossPerHit : c.speedLossPerHit;
   cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact);
+  chargeStats.hit++;
   return 'hit';
 }

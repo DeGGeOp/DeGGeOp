@@ -2,6 +2,7 @@ import { CONFIG } from '../core/config';
 import { Clip } from '../animations/Clip';
 import { executionStats, pickExecution } from '../animations/executions';
 import { Soldier } from '../units/Soldier';
+import { braceStrength } from './SpearWall';
 
 /** 마무리 일격이면 확률적으로 처형 연출 시작. 시작했으면 true */
 function tryExecution(att: Soldier, def: Soldier): boolean {
@@ -50,18 +51,14 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const m = CONFIG.momentum;
   const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.id] ?? 0.3);
   // 돌진력: 지형(숲·습지·여울에서 약해짐) × 내리막 보너스
-  let momK = kType * mom * att.chargeMul;
+  let momK = kType * mom * att.chargeMul * (att.mounted ? CONFIG.cavalry.cavalryChargeMultiplier : 1);
 
   // 창벽 반격: 대기 진형의 창병 정면으로 달려들면 공격자가 먼저 꿰뚫림
-  if (mom >= m.braceMin && def.stance === 'spear' && att.stance !== 'spear' && def.unit.order === 'hold' && def.unit.formed && !def.downed) {
-    const fx = Math.sin(def.heading);
-    const fz = Math.cos(def.heading);
-    const d = Math.hypot(dx, dz) || 1;
-    if ((-dx * fx - dz * fz) / d > CONFIG.cavalry.braceFacing) {
-      att.takeHit(def.type.damage * m.braceCounter * mom * def.unit.efficiency, def, 1.2, 'melee');
-      momK = 0; // 돌진력이 꺾임
-      if (!att.alive) return;
-    }
+  const brace = mom >= m.braceMin && att.stance !== 'spear' ? braceStrength(def, att.position.x, att.position.z, false) : 0;
+  if (brace > 0) {
+    att.takeHit(def.type.damage * m.braceCounter * mom * brace * (att.mounted ? CONFIG.cavalry.cavalryChargeMultiplier : 1) * def.unit.efficiency, def, 1.2, 'melee');
+    momK *= 1 - brace; // 돌진력이 꺾임 (근접전 중 절반 창벽은 절반만)
+    if (!att.alive) return;
   }
 
   const atkEff = att.unit.efficiency;

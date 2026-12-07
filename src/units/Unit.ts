@@ -113,6 +113,8 @@ export class Unit {
   formed = true;
   /** 이동/공격 명령: 적과 접촉해 교전 중 */
   engaged = false;
+  /** 근접전이 이어진 시간 (초) */
+  meleeT = 0;
   /** 공격 명령: 병사 중 누군가 목표 부대와 실제로 맞붙음 */
   private meleeContact = false;
   private noEnemyTimer = 0;
@@ -796,6 +798,8 @@ export class Unit {
   update(dt: number, world: UnitWorld) {
     this.updateCenter();
     if (!this.alive) return;
+    // 근접전이 계속된 시간 (창벽: 오래 싸운 진형은 흐트러져 효과 절반)
+    this.meleeT = this.engaged || this.fightingCount > 0 ? this.meleeT + dt : 0;
     if (dt > 0) {
       if (Number.isNaN(this.prevCX)) {
         this.prevCX = this.center.x;
@@ -1098,6 +1102,8 @@ export class Unit {
     n.omega = 0;
     this.breaking = true;
     this.breakthroughs++;
+    // 돌파 1회마다 말 스태미나 추가 소모 (무한 돌격 방지)
+    this.drainHorse(CONFIG.stamina.horse.breakthrough);
     this.stallT = 0;
     for (const s of this.soldiers) s.target = null;
   }

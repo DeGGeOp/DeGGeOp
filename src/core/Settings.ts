@@ -25,6 +25,8 @@ export interface GameSettings {
   debugColliders: boolean;
   /** 디버그: 재생 중인 효과음 수 */
   debugSounds: boolean;
+  /** 디버그: 창병 창벽 유효 방향 */
+  debugSpearWall: boolean;
   /** 효과음 볼륨 (0~100) */
   soundVolume: number;
 }
@@ -57,6 +59,7 @@ export function defaultSettings(): GameSettings {
     debugCavPath: false,
     debugColliders: false,
     debugSounds: false,
+    debugSpearWall: false,
     soundVolume: 80,
   };
 }
@@ -92,4 +95,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.cavPath = !!s.debugCavPath;
   CONFIG.debug.colliders = !!s.debugColliders;
   CONFIG.debug.sounds = !!s.debugSounds;
+  CONFIG.debug.spearWall = !!s.debugSpearWall;
 }

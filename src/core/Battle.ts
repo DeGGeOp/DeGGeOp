@@ -5,7 +5,8 @@ import { SpatialHash } from './SpatialHash';
 import { resolveMeleeHit } from '../combat/Melee';
 import { Arrow, ArrowSystem } from '../combat/Projectiles';
 import { resolveArrowHit } from '../combat/Ranged';
-import { resolveChargeImpact } from '../combat/Charge';
+import { unitSide, unitWallMul } from '../combat/SpearWall';
+import { lastChargeSide, resolveChargeImpact } from '../combat/Charge';
 import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
 import { Soldier, SoldierWorld } from '../units/Soldier';
@@ -367,9 +368,15 @@ export class Battle implements UnitWorld, SoldierWorld {
         if (ex * ex + ez * ez > rr * rr) return;
         // 최대 속도의 70% 이상으로 공격 중 부딪히면 돌파 시작
         const fast = s.speed >= s.maxSpeed * CONFIG.breakthrough.speedRatio;
+        // 창벽: 대기 진형 창병 부대의 정면으로 들어온 돌격은 돌파가 시작되지 않음 (부딪히기 전 상태로 판정)
+        const wallFront = unitWallMul(o.unit) >= 1 && unitSide(o.unit, s.position.x, s.position.z) === 'front';
         const res = resolveChargeImpact(s, o, this.time);
         // 최대 속도의 70% 이상으로 공격 중 부딪혀 창벽에 막히지 않았으면 돌파 시작
-        if (res === 'hit' && fast && !s.unit.breaking && s.unit.order === 'attack' && o.unit.alive) s.unit.beginBreakthrough(o.unit);
+        if (res === 'hit' && fast && !wallFront && !s.unit.breaking && s.unit.order === 'attack' && o.unit.alive) {
+          s.unit.beginBreakthrough(o.unit);
+          // 후방 돌파: 적 부대 사기 크게 하락
+          if (s.unit.breaking && lastChargeSide === 'rear') o.unit.loseMorale(CONFIG.spearWall.rearBreakShock);
+        }
         if (res) {
           this.chargeHits++;
           const st = res === 'braced' ? 0.9 : Math.min(1, s.speed / s.maxSpeed);

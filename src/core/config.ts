@@ -277,6 +277,36 @@ export const CONFIG = {
     braceStop: 0.15,
     /** 방진이 돌격을 받을 수 있는 정면 각도 (내적) */
     braceFacing: 0.35,
+    /**
+     * 돌진 피해 배율 하나로 조정 (1.5~2.0 권장): 돌격 충돌 피해, 돌파 충돌 피해, 짓밟기,
+     * 기병 모멘텀(첫 충돌 보너스) 계수에 모두 곱해짐
+     */
+    cavalryChargeMultiplier: 1.75,
+  },
+  /**
+   * 창벽: 창병이 돌격을 막고 반격하는 조건.
+   *  - 부대가 바라보는 방향 기준 좌우 unitAngle(도) 안에서 들어온 돌격만
+   *  - 부딪힌 창병도 기병 쪽을 soldierAngle(도) 안으로 보고, 창을 다 내린 상태여야 함
+   *    (몸을 크게 돌리면 setTime 초 동안 창을 다시 내리는 중 → 그 사이엔 못 막음)
+   *  - 대기 진형 완성: 효과 100%, 근접전 중(진형 깨짐): engagedMul
+   */
+  spearWall: {
+    unitAngle: 60,
+    soldierAngle: 70,
+    /** 창을 다시 내리는 데 걸리는 시간 (병사마다 이 범위에서 랜덤, 초) */
+    setTime: [1.5, 2.0] as [number, number],
+    /** 이 각도(도) 이상 몸을 돌리면 창을 다시 내려야 함 */
+    resetTurn: 60,
+    /** 제자리에서 이 거리(m) 넘게 벗어나면 창을 들었다가 다시 내려야 함 */
+    resetMove: 3,
+    engagedMul: 0.5,
+    /** 대기 진형이 근접전을 이 시간(초) 넘게 이어 가면 '진형이 깨진' 것으로 봄 */
+    freshMelee: 3,
+    /** 측면·후방 돌격 피해 배율 (근접 측면 보너스와 별개) */
+    chargeSideMul: { flank: 1.25, rear: 1.5 },
+    /** 측면·후방 돌격에 맞은 병사 1명당 부대 사기 하락 배율, 후방 돌파 시작 순간 추가 사기 하락 */
+    chargeSideMorale: { flank: 1.8, rear: 3 },
+    rearBreakShock: 12,
   },
   /**
    * 모멘텀(속도) 공격 보너스: 피해 배율 = 1 + factor × (공격 시작 순간 속도 / 병과 최대 속도).
@@ -400,7 +430,7 @@ export const CONFIG = {
     movingSpeed: 0.4,
     movingRatio: 0.3,
     /** 말 (기병): 달리기 소모가 크고, 전투 중엔 조금만 소모 */
-    horse: { runDrain: 0.75, combatDrain: 0.15, walkDrain: 0.02, recoverIdle: 1.4, chargeImpact: 0.6 },
+    horse: { runDrain: 0.75, combatDrain: 0.15, walkDrain: 0.02, recoverIdle: 1.4, chargeImpact: 0.8, breakthrough: 7 },
     /** 지친 모습: 숨 헐떡임/구부정함 강도 */
     fatigueLook: 1,
   },
@@ -566,7 +596,7 @@ export const CONFIG = {
     directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

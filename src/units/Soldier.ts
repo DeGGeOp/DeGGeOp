@@ -10,6 +10,7 @@ import { ExecutionDef, executionStats, ExecutionState } from '../animations/exec
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
 import { guardPose, idlePose, runPose, seatPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
 import { sfx } from '../audio/Sound';
+import { unitWallMul } from '../combat/SpearWall';
 import { createHorsePose, horseFallen, horseGait, horseStride, horseTurnOverlay, HorseTurnMotion, HORSE_TURN_DURATION, HORSE_TURN_MOTIONS, SADDLE_LIFT } from './Horse';
 import { applyHitReaction, defenseClip, KNOCKDOWN_HELPLESS, knockdownClip } from '../animations/reactions';
 import { Team } from './Materials';
@@ -183,6 +184,17 @@ export class Soldier {
   private knockVZ = 0;
   private guardW = 0;
   private fidgetTimer = 2 + Math.random() * 8;
+  // --- 창벽: 몸을 크게 돌리면 창을 다시 내리는 데 시간이 걸림 ---
+  private braceHeading = 0;
+  private braceX = 0;
+  private braceZ = 0;
+  private braceSetT = 0;
+  private readonly braceDelay = CONFIG.spearWall.setTime[0] + Math.random() * (CONFIG.spearWall.setTime[1] - CONFIG.spearWall.setTime[0]);
+  private braceW = 0;
+  /** 창을 다 내려 창벽을 세운 상태 */
+  get braceReady() {
+    return this.braceSetT >= this.braceDelay;
+  }
   /** 대기 중인 말: 다음 콧김(+고개 흔들기)까지 남은 시간 */
   private snortTimer = CONFIG.sounds.horse.snortMin + Math.random() * (CONFIG.sounds.horse.snortMax - CONFIG.sounds.horse.snortMin);
   private strafeT = 0;
@@ -918,6 +930,22 @@ export class Soldier {
     // 모멘텀: 최근 최고 속도 비율을 기억하고 서서히 잊음
     this.momentum = Math.max(this.speed / this.maxSpeed, this.momentum - CONFIG.momentum.decay * dt);
 
+    // --- 창벽 준비: 걷거나 크게 돌면 창을 들었다가, 멈춘 뒤 braceDelay 동안 다시 내림 ---
+    if (this.stance === 'spear') {
+      let dh = this.heading - this.braceHeading;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      // 근접전 중 한두 걸음 내딛는 건 괜찮고, 자리를 벗어나 걸어가면 창을 듦
+      const moved = Math.hypot(this.position.x - this.braceX, this.position.z - this.braceZ) > CONFIG.spearWall.resetMove;
+      if (Math.abs(dh) > (CONFIG.spearWall.resetTurn * Math.PI) / 180 || moved || down) {
+        this.braceHeading = this.heading;
+        this.braceX = this.position.x;
+        this.braceZ = this.position.z;
+        this.braceSetT = 0;
+      } else this.braceSetT += dt;
+      const wall = unitWallMul(this.unit) > 0 && !inCombat;
+      const tw = wall ? Math.min(1, this.braceSetT / this.braceDelay) : 0;
+      this.braceW += (tw - this.braceW) * Math.min(1, dt * (tw < this.braceW ? 6 : 3));
+    }
     // --- 가드 자세 가중치 (0.2초 정도로 부드럽게 전환) ---
     this.guardW += ((inCombat && !down ? 1 : 0) - this.guardW) * Math.min(1, dt * 7);
     // 아군은 싸우는데 나는 상대가 없음 → 앞줄을 밀어주거나 방패를 든 지원 자세
@@ -1174,6 +1202,11 @@ export class Soldier {
     if (this.guardW > 0.01) {
       guardPose(this.poseGuard, tm, this.seed, stance);
       lerpPose(pose, this.poseGuard, this.guardW * (1 - wMove * 0.8), pose);
+    }
+    // 창벽: 창을 앞으로 낮게 겨눔 (가드 자세)
+    if (this.braceW > 0.01 && this.guardW < 0.99) {
+      guardPose(this.poseGuard, tm, this.seed, stance);
+      lerpPose(pose, this.poseGuard, this.braceW * (1 - this.guardW) * (1 - wMove * 0.8), pose);
     }
     if (this.supportW > 0.01) {
       supportPose(this.poseGuard, tm, this.seed, stance);

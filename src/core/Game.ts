@@ -1,3 +1,4 @@
+import { SpearWallDebug } from '../render/SpearWallDebug';
 import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
@@ -57,6 +58,7 @@ export class Game {
   private hud = new Hud();
   private overlay!: THREE.Mesh;
   private colliderDebug!: THREE.LineSegments;
+  private readonly spearWallDebug = new SpearWallDebug();
   private terrainTip!: TerrainTip;
   private timer = new THREE.Timer();
   readonly battle: Battle;
@@ -118,6 +120,7 @@ export class Game {
     scene.add(this.overlay);
     this.colliderDebug = buildColliderDebug();
     scene.add(this.colliderDebug);
+    scene.add(this.spearWallDebug.group);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
@@ -322,6 +325,26 @@ export class Game {
       this.cam.target.set(-60, 0, -104);
       this.cam.yaw = -Math.PI / 2 - 0.4;
       this.cam.setDistance(55);
+      return;
+    }
+    if (kind === 'spearFlank' || kind === 'spearRear') {
+      // 대기 진형 창병(남쪽을 바라봄)을 기병이 측면(동쪽) 또는 후방(북쪽)에서 돌격 → 창벽 무시, 돌파
+      const rear = kind === 'spearRear';
+      const ez = rear ? oz - 30 : oz + 12;
+      const enemy = this.addUnit('red', 'spear', ox, ez, Math.PI);
+      const cav = rear ? this.addUnit(PLAYER, 'cavalry', ox, ez + 58, Math.PI) : this.addUnit(PLAYER, 'cavalry', ox - 62, ez, Math.PI / 2);
+      this.start0 = { blue: cav.aliveCount, red: enemy.aliveCount };
+      this.setSelection([cav]);
+      this.screens.scenarioBar(rear ? '창병 후방 돌격 · 기병이 대기 창병의 등 뒤로 돌격 (창벽 없음, 후방 보너스·사기 하락)' : '창병 측면 돌격 · 기병이 대기 창병의 옆구리(서쪽)로 돌격 (창벽 없음, 측면 보너스)', {
+        charge: () => {
+          if (cav.alive && enemy.alive) cav.orderAttack(enemy);
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(ox - (rear ? 0 : 26), 0, ez + (rear ? 24 : 0));
+      this.cam.yaw = -Math.PI / 2 - (rear ? 0.9 : 0.35);
+      this.cam.setDistance(62);
       return;
     }
     if (kind === 'large') {
@@ -967,6 +990,7 @@ export class Game {
     this.markers.updateTargetLines(CONFIG.debug.targets ? this.selected : [], CONFIG.debug.cavPath ? this.selected : []);
     this.flags.update(this.cam.camera);
     this.colliderDebug.visible = CONFIG.debug.colliders;
+    this.spearWallDebug.update(this.battle.units);
     this.panel.update(this.selected, this.mode);
 
     this.renderer.updateShadowFocus(this.cam.target, this.cam.distance);
