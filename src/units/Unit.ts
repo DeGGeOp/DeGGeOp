@@ -39,6 +39,20 @@ export type UnitEvent = 'rout' | 'rally' | 'shatter' | 'destroyed';
 
 export type NavMode = 'approach' | 'break' | 'reform';
 
+/** 기병 이동(이동·대기 명령) 앵커 상태 */
+interface TravelState {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  omega: number;
+  wheel: boolean;
+  wheelT: number;
+  /** 최종 목적지 진형 */
+  dest: Formation;
+  done: boolean;
+}
+
 /** 기병 앵커 기동 상태 */
 interface NavState {
   x: number;
@@ -166,6 +180,8 @@ export class Unit {
   // --- 기병 기동 (공격 명령): 대형 전체가 하나의 '앵커'를 따라 곡선으로 달림 ---
   /** 앵커(대형 앞줄 중앙)의 기동 상태. 실제 갱신과 디버그 경로 예측이 같은 navStep 을 씀 */
   private nav: NavState | null = null;
+  /** 기병 이동(이동·대기 명령): 움직이는 앵커 + 최종 목적지 진형 */
+  private travel: TravelState | null = null;
   private stallT = 0;
   /** 스탠딩 파이트(제자리 근접전) 전환됨: 돌파 중 적 진형 안에서 멈췄거나 숨이참 이하 */
   standFight = false;
@@ -425,6 +441,7 @@ export class Unit {
   /** 공격 고정(길막/우회) 상태 초기화 */
   private clearLock() {
     this.nav = null;
+    this.travel = null;
     this.standFight = false;
     for (const s of this.soldiers) {
       s.blocker = null;
@@ -441,7 +458,9 @@ export class Unit {
     this.attackTarget = null;
     this.engaged = false;
     this.formed = false;
+    const prev = this.formation;
     this.setFormation(f);
+    this.startTravel(prev);
   }
 
   /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로. 적과 접촉 시 교전 */
@@ -455,7 +474,9 @@ export class Unit {
     this.order = 'move';
     this.attackTarget = null;
     this.engaged = false;
+    const prev = this.formation;
     this.setFormation(this.fromCenter(cx, cz, facing));
+    this.startTravel(prev);
   }
 
   /** 공격: 대상 부대를 향해 진격 */
@@ -477,6 +498,7 @@ export class Unit {
   /** 배치 단계: 지정 진형 슬롯으로 병사들을 즉시 옮김 */
   teleportTo(f: Formation) {
     this.orderHold(f);
+    this.travel = null;
     for (const s of this.soldiers) {
       if (!s.alive) continue;
       const p = this.slots[s.slotIndex];
@@ -691,6 +713,10 @@ export class Unit {
       }
       this.breaking = false;
       this.nav = null;
+    }
+    // 기병 이동: 느슨한 대형 + 큰 방향 전환은 개별 회전
+    if (this.travel && this.isCavalry && (this.order === 'move' || this.order === 'hold') && !this.engaged) {
+      if (this.updateCavalryTravel(dt, world)) return;
     }
     if (this.order === 'attack') this.updateAttackOrder(dt);
     if (this.isCavalry) this.updateCharge(dt);
@@ -1167,6 +1193,143 @@ export class Unit {
       this.stallT += dt;
       if (this.stallT > b.stallTime) this.enterStandFight();
     } else this.stallT = 0;
+  }
+
+  /** 기병 이동 시작: 이전 진형(prev) 앞줄 중앙에서 출발하는 앵커. 가까운 재배치는 바로 슬롯으로 */
+  private startTravel(prev: Formation) {
+    if (!this.isCavalry || this.aliveCount === 0) {
+      this.travel = null;
+      return;
+    }
+    const dest: Formation = { ...this.formation };
+    const old = this.travel;
+    if (old) {
+      // 이동 중 새 명령: 지금 앵커 상태를 이어서
+      old.dest = dest;
+      old.done = false;
+      return;
+    }
+    const depth = formationDepth(this.aliveCount, Math.min(dest.cols, this.aliveCount), this.type.spacingZ);
+    const x = this.center.x + Math.sin(prev.facing) * depth * 0.5;
+    const z = this.center.z + Math.cos(prev.facing) * depth * 0.5;
+    let da = dest.facing - prev.facing;
+    da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
+    if (Math.hypot(dest.frontX - x, dest.frontZ - z) < 5 && da < CONFIG.cavalryNav.bigTurnAngle) {
+      this.travel = null;
+      return;
+    }
+    let sp = 0;
+    for (const s of this.soldiers) if (s.alive) sp += s.speed;
+    this.travel = { x, z, heading: prev.facing, speed: sp / Math.max(1, this.aliveCount), omega: 0, wheel: false, wheelT: 0, dest, done: false };
+  }
+
+  /**
+   * 기병 이동 1프레임. 앵커가 목적지로 부드럽게 조향하며 가고(30° 넘는 방향 전환은 개별 회전),
+   * 도착하면 최종 방향으로 개별 회전 후 목적지 진형으로 넘김. false 면 기존 로직으로.
+   */
+  private updateCavalryTravel(dt: number, world: UnitWorld): boolean {
+    const t = this.travel!;
+    const nc = CONFIG.cavalryNav;
+    const dest = t.dest;
+    const depth = formationDepth(this.aliveCount, Math.min(dest.cols, this.aliveCount), this.type.spacingZ);
+    const lim = MAP_HALF - nc.edgeMargin;
+
+    // 이동 명령: 적과 접촉하면 교전 (기존 로직)
+    if (this.order === 'move') {
+      for (const s of this.soldiers) {
+        if (!s.alive) continue;
+        s.retargetTimer -= dt;
+        if (s.retargetTimer > 0) continue;
+        s.retargetTimer = 0.25;
+        if (world.nearestEnemy(s.position.x, s.position.z, CONFIG.combat.contactRadius, this.team)) {
+          this.finishTravel();
+          return false;
+        }
+      }
+    }
+
+    let turned = 0;
+    for (const s of this.soldiers) if (s.alive && s.cavState === 0) turned++;
+    const aligned = turned / Math.max(1, this.aliveCount);
+    const beginWheel = (h: number, ax: number, az: number) => {
+      t.heading = h;
+      t.x = THREE.MathUtils.clamp(ax, -lim, lim);
+      t.z = THREE.MathUtils.clamp(az, -lim, lim);
+      t.speed = 0;
+      t.omega = 0;
+      t.wheel = true;
+      t.wheelT = 0;
+    };
+
+    const dx = dest.frontX - t.x;
+    const dz = dest.frontZ - t.z;
+    const dist = Math.hypot(dx, dz);
+    let targetSpeed = 0;
+    let cmd = 0;
+    if (t.wheel) {
+      t.wheelT += dt;
+      if ((t.wheelT > 0.4 && aligned >= nc.regroupRatio) || t.wheelT > nc.regroupMaxTime) t.wheel = false;
+    } else if (dist < 1.5) {
+      // 도착: 최종 방향이 다르면 그 자리에서 개별 회전, 같으면 끝
+      let fd = dest.facing - t.heading;
+      fd = Math.atan2(Math.sin(fd), Math.cos(fd));
+      if (Math.abs(fd) > nc.bigTurnAngle) beginWheel(dest.facing, dest.frontX, dest.frontZ);
+      else {
+        this.finishTravel();
+        return false;
+      }
+    } else {
+      let diff = Math.atan2(dx, dz) - t.heading;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      if (Math.abs(diff) > nc.bigTurnAngle) {
+        // 큰 방향 전환: 지금 대형 자리에서 새 방향으로 개별 회전
+        const h = t.heading + diff;
+        beginWheel(h, this.center.x + Math.sin(h) * depth * 0.5, this.center.z + Math.cos(h) * depth * 0.5);
+      } else {
+        const maxW = this.maxOmega(Math.max(t.speed, 0.01));
+        cmd = THREE.MathUtils.clamp(diff * nc.steerGain, -maxW, maxW);
+        // 도착 전에 감속
+        targetSpeed = Math.min(this.moveSpeed, Math.sqrt(2 * nc.decel * dist) * 0.8 + 0.3);
+      }
+    }
+    t.omega += (cmd - t.omega) * Math.min(1, dt * nc.steerSmooth);
+    const acc = targetSpeed > t.speed ? nc.accel : nc.decel;
+    t.speed += THREE.MathUtils.clamp(targetSpeed - t.speed, -acc * dt, acc * dt);
+    t.heading += t.omega * dt;
+    const edge = MAP_HALF - 3;
+    t.x = THREE.MathUtils.clamp(t.x + Math.sin(t.heading) * t.speed * dt, -edge, edge);
+    t.z = THREE.MathUtils.clamp(t.z + Math.cos(t.heading) * t.speed * dt, -edge, edge);
+
+    // 움직이는 진형 슬롯 (목적지 진형과 같은 열 수)
+    const f: Formation = { frontX: t.x, frontZ: t.z, facing: t.heading, cols: dest.cols, sx: dest.sx, sz: dest.sz };
+    this.formation = f;
+    if (this.reformDirty) this.reassign();
+    else computeSlots(f, this.aliveCount, this.slots);
+    const hx = Math.sin(t.heading);
+    const hz = Math.cos(t.heading);
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      const p = this.slots[s.slotIndex];
+      s.target = null;
+      s.canAttack = false;
+      s.goal = p;
+      s.goalFacing = t.heading;
+      const gv = s.navVel;
+      gv.x = hx * t.speed + t.omega * (p.z - t.z);
+      gv.z = hz * t.speed - t.omega * (p.x - t.x);
+      s.goalVel = gv;
+      s.goalSpeed = Math.max(this.moveSpeed, t.speed) * 1.15;
+    }
+    return true;
+  }
+
+  /** 기병 이동 끝: 목적지 진형으로 (슬롯 재배정) */
+  private finishTravel() {
+    const t = this.travel;
+    this.travel = null;
+    if (!t) return;
+    this.formation = t.dest;
+    this.reassign();
   }
 
   /** 이동/공격: 이동 중 적과 접촉하면 즉시 교전 */
