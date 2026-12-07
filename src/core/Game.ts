@@ -255,9 +255,9 @@ export class Game {
     this.setPhase('battle');
     this.paused = false;
     this.toolbar.update(this.paused, this.speed, false);
-    // 기존 테스트는 평평한 남쪽 들판에서 (중앙 언덕 효과 배제)
-    const ox = 55;
-    const oz = -92;
+    // 기존 테스트는 맵에서 가장 평평한 북쪽 들판에서 (언덕·경사 효과 배제)
+    const ox = 30;
+    const oz = 140;
     if (kind === 'flank') {
       // 대기 진형 창병을 검병 2부대가 정면과 등 뒤에서 협공 → 측면/후방 보너스, 사기 하락, 패주
       const enemy = this.addUnit('red', 'spear', ox, oz + 12, Math.PI);
@@ -278,23 +278,21 @@ export class Game {
       return;
     }
     if (kind === 'high') {
-      // 같은 검병끼리: 적은 중앙 언덕 꼭대기에서 대기, 아군이 아래에서 올라가 공격
-      const enemy = this.addUnit('red', 'sword', 0, 2, Math.PI);
-      const mine = this.addUnit(PLAYER, 'sword', 0, -60, 0);
+      // 같은 검병끼리: 적은 중앙 언덕 앞 비탈 위에서 대기, 아군이 아래에서 올라가 공격
+      // (평지에서 대기 vs 공격은 대략 반반 → 고지 효과만큼 고지 쪽이 유리)
+      const enemy = this.addUnit('red', 'sword', 0, -4, Math.PI);
+      const mine = this.addUnit(PLAYER, 'sword', 0, -50, 0);
       this.start0 = { blue: mine.aliveCount, red: enemy.aliveCount };
       this.setSelection([mine]);
-      this.screens.scenarioBar('고지 테스트 · 검병(저지) vs 검병(고지) 동시 돌격 — 오르막·고지 보너스 확인', {
+      this.screens.scenarioBar('고지 테스트 · 검병(저지)이 언덕 위 대기 검병을 공격 — 오르막·고지 보너스 확인', {
         charge: () => {
-          // 양쪽 동시 돌격: 고지 쪽은 내리막 돌격력 + 고지 공·방 보너스, 저지 쪽은 오르막(느림·스태미나 소모)
-          if (mine.alive && enemy.alive) {
-            mine.orderAttack(enemy);
-            enemy.orderAttack(mine);
-          }
+          // 저지에서 올라가 공격: 오르막(느림·스태미나 소모) + 상대 고지 공·방 보너스
+          if (mine.alive && enemy.alive) mine.orderAttack(enemy);
         },
         reset: () => this.startScenario(kind),
         menu: () => this.showMainMenu(),
       });
-      this.cam.target.set(0, 3, -28);
+      this.cam.target.set(0, 3, -24);
       this.cam.yaw = -Math.PI / 2 - 0.3;
       this.cam.setDistance(80);
       return;

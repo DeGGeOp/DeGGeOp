@@ -965,8 +965,12 @@ export class Unit {
     const { slotTolerance, formedRatio } = CONFIG.formation;
     // 창병은 2열 찌르기가 가능하므로 뒷줄도 교전 반경에 들어오게
     const extra = this.type.weapon === 'spear' ? CONFIG.combat.spearSecondRankReach : 0;
-    const holdEngageRadius = CONFIG.combat.holdEngageRadius + extra;
-    const holdLeash = CONFIG.combat.holdLeash + extra;
+    // 적과 맞붙은 상태면 뒷줄도 앞으로 나와 싸움 (앞줄만 싸우면 몰려드는 공격자에게 일방적으로 밀림)
+    let contact = false;
+    for (const s of this.soldiers) if (s.alive && s.target) contact = true;
+    const more = contact ? CONFIG.combat.holdContactExtra : 0;
+    const holdEngageRadius = CONFIG.combat.holdEngageRadius + extra + more;
+    const holdLeash = CONFIG.combat.holdLeash + extra + more;
     const slots = this.slots;
 
     if (!this.formed) {

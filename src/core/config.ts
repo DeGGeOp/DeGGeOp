@@ -172,6 +172,8 @@ export const CONFIG = {
     holdEngageRadius: 3.2,
     /** 대기 상태에서 슬롯으로부터 벗어날 수 있는 최대 거리 */
     holdLeash: 3.5,
+    /** 대기 중 적과 맞붙으면 뒷줄도 앞으로 나와 빈틈·측면의 적과 싸움: 교전 반경·사슬에 더하는 거리 */
+    holdContactExtra: 4,
     /** 이동/공격 중 적과 "접촉"으로 보는 거리 */
     contactRadius: 2.6,
     /** 교전 중 새 목표를 찾는 반경 */
@@ -488,7 +490,7 @@ export const CONFIG = {
       /** 고지 우위: 상대보다 이 높이(m) 이상 높으면 근접 공격·방어 +10% */
       highGroundDiff: 1.2,
       /** 근접전: 맞붙은 두 병사 높이 차 이 이상이면 고지 우위 (1~2m 거리라 작게) */
-      meleeHighDiff: 0.3,
+      meleeHighDiff: 0.1,
       highGroundBonus: 0.1,
       /** 궁병: 높은 곳에서 쏘면 사거리 +20%, 낮은 곳에서 위로 쏘면 -15% */
       archerHighRange: 0.2,
