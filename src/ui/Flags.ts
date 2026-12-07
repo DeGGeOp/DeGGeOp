@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { staminaStage } from '../core/config';
+import { CONFIG, staminaStage } from '../core/config';
 import { Unit } from '../units/Unit';
 import { unitIcon } from './Icons';
 
@@ -14,6 +14,7 @@ interface FlagEl {
   count: HTMLSpanElement;
   stam: HTMLSpanElement;
   icon: HTMLSpanElement;
+  info: HTMLSpanElement;
   key: string;
 }
 
@@ -37,6 +38,7 @@ export class Flags {
         <span class="flag-count"></span>
         <span class="flag-stam"></span>
       </div>
+      <span class="flag-info"></span>
       <div class="flag-pole"></div>`;
     // 짧게 누르고 떼면 탭으로 처리 (드래그로 카메라를 움직이는 경우와 구분)
     let sx = 0;
@@ -58,6 +60,7 @@ export class Flags {
       count: root.querySelector('.flag-count')!,
       stam: root.querySelector('.flag-stam')!,
       icon: root.querySelector('.flag-icon')!,
+      info: root.querySelector('.flag-info')!,
       key: '',
     });
   }
@@ -90,8 +93,15 @@ export class Flags {
 
       // 기병은 기수/말 중 더 지친 쪽으로 표시
       const st = staminaStage(u.isCavalry ? Math.min(u.stamina, u.horseStamina) : u.stamina);
-      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}`;
+      // 아래 작은 정보 줄: 궁병 남은 화살, 디버그 스태미나 수치
+      const parts: string[] = [];
+      if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
+      if (CONFIG.debug.stamina) parts.push(u.isCavalry ? `기${Math.round(u.stamina)} 말${Math.round(u.horseStamina)}` : `기${Math.round(u.stamina)}`);
+      const info = parts.join(' · ');
+      const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}|${info}`;
       if (key !== f.key) {
+        f.info.textContent = info;
+        f.info.style.display = info ? '' : 'none';
         f.key = key;
         f.count.textContent = String(u.aliveCount);
         f.stam.style.background = st.color;

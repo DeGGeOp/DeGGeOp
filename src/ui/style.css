@@ -586,3 +586,22 @@ body.phase-menu #command-panel,
 body.phase-menu #toolbar,
 body.phase-menu #hud,
 body.phase-menu #paused-banner { display: none !important; }
+
+/* 깃발 아래 정보 줄 (화살 수 / 디버그 스태미나) */
+.flag-info {
+  position: absolute;
+  left: 9px;
+  top: 100%;
+  margin-top: 1px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: bold;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 0 5px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.sc-row { display: flex; gap: 10px; }
+.sc-row .sc-btn { flex: 1; }

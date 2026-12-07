@@ -85,6 +85,7 @@ export class RtsCamera {
     const gy = getHeight(this.target.x, this.target.z);
     this.target.y += (gy - this.target.y) * Math.min(1, dt * 6);
 
+    this.shake *= Math.exp(-9 * dt);
     this.apply();
   }
 
@@ -144,6 +145,20 @@ export class RtsCamera {
     if (this.tmp.y < ground) this.tmp.y = ground;
     this.camera.position.copy(this.tmp);
     this.camera.lookAt(this.target.x, this.target.y + 1.2, this.target.z);
+    // 충돌 흔들림 (짧게 감쇠)
+    if (this.shake > 0.002) {
+      const a = this.shake * Math.min(1, this.distance / 30);
+      this.camera.position.x += (Math.random() - 0.5) * a;
+      this.camera.position.y += (Math.random() - 0.5) * a * 0.6;
+      this.camera.position.z += (Math.random() - 0.5) * a;
+    }
+  }
+
+  /** 카메라 흔들림 세기 (m). 매 프레임 감쇠 */
+  shake = 0;
+
+  addShake(amount: number) {
+    this.shake = Math.min(0.6, Math.max(this.shake, amount));
   }
 
   resize(aspect: number) {

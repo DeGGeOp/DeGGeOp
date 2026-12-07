@@ -109,7 +109,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     cost: 450,
     bonusVs: { cavalry: 0.8 },
     weight: 0.7,
-    ranged: { range: 70, ammo: 25, reload: 3.6, damage: 24, accuracy: 1 },
+    ranged: { range: 70, ammo: 20, reload: 3.6, damage: 24, accuracy: 1 },
     implemented: true,
   },
   cavalry: {
@@ -240,26 +240,68 @@ export const CONFIG = {
     braceFacing: 0.35,
   },
   /**
+   * 모멘텀(속도) 공격 보너스: 피해 배율 = 1 + factor × (공격 시작 순간 속도 / 병과 최대 속도).
+   * 속도 기억은 decay(/초)로 줄어들고, 공격 한 번에 소모됨 → 달려와 부딪힌 첫 공격만 강함.
+   */
+  momentum: {
+    factor: { spear: 0.3, sword: 0.3, archer: 0.2, cavalry: 1.0 } as Record<string, number>,
+    decay: 1.4,
+    /** factor×속도비 가 이 값 이상이면 넘어뜨릴 수 있음, 넘어뜨릴 확률 배율 */
+    knockdownAt: 0.22,
+    knockdownChance: 1.6,
+    /** 넘어진 동안(무방비) 명중률 보너스 */
+    downedHitBonus: 0.35,
+    /** 창벽 반격: 속도비 이 이상으로 대기 창병 정면에 달려들면, 공격자가 창병 피해×배율×속도비 만큼 받음 */
+    braceMin: 0.45,
+    braceCounter: 1.4,
+  },
+  /** 기병 돌파 (자동): 최대 속도의 speedRatio 이상으로 적 부대와 부딪히면 진형을 뚫고 지나감 */
+  breakthrough: {
+    speedRatio: 0.7,
+    /** 돌파 중 충돌 피해 배율 (돌파는 살상보다 진형 붕괴·넘어뜨리기가 주목적) */
+    damageMul: 0.55,
+    /** 적을 칠 때마다 속도 × 이 값 */
+    speedLossPerHit: 0.93,
+    /** 이 속도 비율 아래로 떨어진 기병이 절반을 넘으면 돌파 실패 → 근접전 */
+    stallRatio: 0.45,
+    /** 통과 후 적 진형 뒤로 이만큼 더 가서 재집결 (m) */
+    exitDistance: 16,
+    maxTime: 9,
+    /** 맞은 병사 넘어짐 시간 배율 (1 = 클립 기본, 무방비 ~1.6초) */
+    knockdownRate: [0.85, 1.15] as [number, number],
+    /** 맞은 부대 사기 하락 (병사 1명 칠 때마다, 사기 시스템은 5단계) */
+    moraleHit: 0.6,
+    /** 옆으로 튕겨내는 힘 */
+    sidePush: 3.2,
+  },
+  /**
    * 스태미나 (0~100). 초당 변화량.
    * 소모: 달리기 > 전투 > 걷기, 병과 weight 배율.
    * 회복: 전투 중 없음, 이동 중 50%, 대기 100%.
    */
   stamina: {
-    runDrain: 1.6,
-    combatDrain: 0.75,
-    walkDrain: 0.06,
+    // 기준 (weight 1.0, 생생함 100 → '지침' 시작 60 = 40 소모):
+    //   계속 달리기 40 / 0.667 ≈ 60초, 계속 전투 40 / 0.444 ≈ 90초
+    runDrain: 0.667,
+    combatDrain: 0.444,
+    /** 걷기: 거의 소모 없음 (걷는 동안 회복이 더 큼) */
+    walkDrain: 0.02,
     recoverIdle: 1.1,
+    /** 걷는 중 회복 비율 (달리는 중엔 회복 없음) */
     recoverMovingRatio: 0.5,
+    recoverRunningRatio: 0,
     /** 효율이 이동 속도에 반영되는 정도 (1 = 효율 그대로, 0.6 = 탈진 시 속도 60%가 아닌 ~60% 감쇠 반영) */
     speedInfluence: 0.6,
     /** 이동 중으로 보는 병사 속도 / 비율 */
     movingSpeed: 0.4,
     movingRatio: 0.3,
     /** 말 (기병): 달리기 소모가 크고, 전투 중엔 조금만 소모 */
-    horse: { runDrain: 2.0, combatDrain: 0.25, walkDrain: 0.08, recoverIdle: 1.4, chargeImpact: 1.5 },
+    horse: { runDrain: 0.75, combatDrain: 0.15, walkDrain: 0.02, recoverIdle: 1.4, chargeImpact: 0.6 },
     /** 지친 모습: 숨 헐떡임/구부정함 강도 */
     fatigueLook: 1,
   },
+  /** 디버그 표시 (설정 메뉴) */
+  debug: { stamina: false, targets: false },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {
     /** 애니메이션 LOD 거리 배율 (작을수록 가까운 병사만 매 프레임 포즈 계산) */

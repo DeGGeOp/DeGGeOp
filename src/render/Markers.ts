@@ -15,6 +15,11 @@ export class Markers {
   private q = new THREE.Quaternion();
   private s = new THREE.Vector3(1, 1, 1);
   private p = new THREE.Vector3();
+  /** 디버그: 병사 → 목표 선 */
+  private lines: THREE.LineSegments;
+  private linePos: Float32Array;
+  private lineCol: Float32Array;
+  private static readonly MAX_LINES = 1024;
 
   constructor(scene: THREE.Scene) {
     const ringGeo = new THREE.RingGeometry(0.33, 0.42, 20).rotateX(-Math.PI / 2);
@@ -43,6 +48,18 @@ export class Markers {
     this.preview.renderOrder = 3;
     scene.add(this.preview);
 
+    const ml = Markers.MAX_LINES;
+    this.linePos = new Float32Array(ml * 6);
+    this.lineCol = new Float32Array(ml * 6);
+    const lg = new THREE.BufferGeometry();
+    lg.setAttribute('position', new THREE.BufferAttribute(this.linePos, 3).setUsage(THREE.DynamicDrawUsage));
+    lg.setAttribute('color', new THREE.BufferAttribute(this.lineCol, 3).setUsage(THREE.DynamicDrawUsage));
+    lg.setDrawRange(0, 0);
+    this.lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
+    this.lines.frustumCulled = false;
+    this.lines.renderOrder = 10;
+    scene.add(this.lines);
+
     // 앞쪽 방향 화살표 대신 앞줄은 더 밝게 → 인스턴스 색 사용
     this.preview.setColorAt(0, new THREE.Color(1, 1, 1));
   }
@@ -60,6 +77,43 @@ export class Markers {
     }
     this.rings.count = n;
     this.rings.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * 디버그: 선택 부대 병사 → 현재 목표 선.
+   * 초록 = 공격 명령 지정 부대, 노랑 = 길을 막은 적, 빨강 = 그 외(새는 병사), 파랑 = 공격 명령 없음
+   */
+  updateTargetLines(units: Unit[]) {
+    let n = 0;
+    const P = this.linePos;
+    const C = this.lineCol;
+    for (const u of units) {
+      for (const s of u.soldiers) {
+        const t = s.target;
+        if (!s.alive || !t || !t.alive || n >= Markers.MAX_LINES) continue;
+        const i = n * 6;
+        P[i] = s.position.x;
+        P[i + 1] = s.position.y + 1.2;
+        P[i + 2] = s.position.z;
+        P[i + 3] = t.position.x;
+        P[i + 4] = t.position.y + 1.0;
+        P[i + 5] = t.position.z;
+        let r = 0.3, g = 0.6, b = 1;
+        if (u.order === 'attack' && u.attackTarget) {
+          if (t.unit === u.attackTarget) [r, g, b] = [0.2, 1, 0.3];
+          else if (t === s.blocker) [r, g, b] = [1, 0.85, 0.1];
+          else [r, g, b] = [1, 0.15, 0.15];
+        }
+        C[i] = C[i + 3] = r;
+        C[i + 1] = C[i + 4] = g;
+        C[i + 2] = C[i + 5] = b;
+        n++;
+      }
+    }
+    const geo = this.lines.geometry;
+    geo.setDrawRange(0, n * 2);
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
   }
 
   /** 미리보기 슬롯 표시. front: 앞줄 여부 배열 (밝게) */

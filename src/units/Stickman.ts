@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Materials, Team, teamMaterial } from './Materials';
 import { Pose } from './Pose';
-import { createBow, createLance, createShield, createSpear, createSword, WeaponType } from './Weapons';
+import { createBow, createDagger, createLance, createShield, createSpear, createSword, WeaponType } from './Weapons';
 
 /**
  * 졸라맨 리그 (Group 계층 기반) — 둥글통통한 마네킹 스타일.
@@ -222,6 +222,18 @@ export class Stickman {
         bow.rotation.x = 0.6; // 팔뚝 기울기를 상쇄해 활을 세움
         this.handL.add(bow);
         this.weaponObjs.push(bow);
+        break;
+      }
+      case 'dagger': {
+        const dagger = createDagger();
+        dagger.rotation.x = -0.25;
+        this.handR.add(dagger);
+        // 활은 등에 비스듬히 멤 (몸통 뒤 = -Z)
+        const bow = createBow();
+        bow.position.set(0, 0.28, -0.2);
+        bow.rotation.set(Math.PI, 0, 0.75);
+        this.torso.add(bow);
+        this.weaponObjs.push(dagger, bow);
         break;
       }
     }

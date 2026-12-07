@@ -68,6 +68,7 @@ export const FIDGETS: Record<WeaponStance, Clip[]> = {
   spear: [...COMMON],
   lance: [...COMMON],
   bow: [...COMMON],
+  dagger: [...COMMON],
   none: [...COMMON],
 };
 /** 전투 대기 중 잔동작 */
@@ -76,6 +77,7 @@ export const COMBAT_FIDGETS: Record<WeaponStance, Clip[]> = {
   spear: [bounce, regrip],
   lance: [bounce, regrip],
   bow: [bounce],
+  dagger: [bounce],
   none: [bounce],
 };
 

@@ -8,7 +8,7 @@ import { Materials, Team, teamMaterial } from './Materials';
  *  - 손 로컬 +Z : 주먹을 쥐었을 때 엄지 쪽 (팔을 늘어뜨리면 정면)
  */
 
-export type WeaponType = 'sword' | 'spear' | 'bow' | 'lance';
+export type WeaponType = 'sword' | 'spear' | 'bow' | 'lance' | 'dagger';
 
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
@@ -33,6 +33,24 @@ export function createSword(): THREE.Group {
   const pommel = mesh(new THREE.SphereGeometry(0.03, 8, 6), Materials.steel);
   pommel.position.z = -0.08;
   g.add(grip, guard, blade, tip, pommel);
+  return g;
+}
+
+/** 단검 (궁병 근접용): 짧은 칼날, +Z 방향 */
+export function createDagger(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'dagger';
+  const grip = mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.11, 6), Materials.leather);
+  grip.rotation.x = Math.PI / 2;
+  const guard = mesh(new THREE.BoxGeometry(0.1, 0.025, 0.025), Materials.steel);
+  guard.position.z = 0.065;
+  const blade = mesh(new THREE.BoxGeometry(0.04, 0.01, 0.26), Materials.steel);
+  blade.position.z = 0.065 + 0.13;
+  const tip = mesh(new THREE.ConeGeometry(0.02, 0.06, 4), Materials.steel);
+  tip.rotation.x = Math.PI / 2;
+  tip.position.z = 0.065 + 0.26 + 0.03;
+  tip.scale.set(1, 1, 0.25);
+  g.add(grip, guard, blade, tip);
   return g;
 }
 

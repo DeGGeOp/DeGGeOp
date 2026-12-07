@@ -6,7 +6,7 @@ import { Pose } from '../units/Pose';
  *        발이 미끄러지지 않게 한다.
  */
 
-export type WeaponStance = 'none' | 'sword' | 'spear' | 'bow' | 'lance';
+export type WeaponStance = 'none' | 'sword' | 'spear' | 'bow' | 'lance' | 'dagger';
 
 /** 무기를 쥔 상태에서 팔 기본 자세 덮어쓰기 */
 function applyStance(p: Pose, stance: WeaponStance, armSwing: number) {
@@ -38,10 +38,19 @@ function applyStance(p: Pose, stance: WeaponStance, armSwing: number) {
       p.shoulderR = -armSwing * 0.5;
       break;
     case 'lance':
-      p.shoulderR = 0.3;
-      p.elbowR = 1.3;
+      // 카우치드 랜스: 위팔을 몸에 붙이고 팔뚝을 앞으로 → 창이 겨드랑이 아래로 앞을 겨눔
+      p.shoulderR = -0.05;
+      p.elbowR = 1.62;
+      p.shoulderAbdR = 0.12;
+      p.shoulderL = 0.55 - armSwing * 0.15; // 왼손은 고삐
+      p.elbowL = 1.3;
+      break;
+    case 'dagger':
+      p.shoulderR = 0.35 + armSwing * 0.3;
+      p.elbowR = 1.2;
       p.shoulderAbdR = 0.15;
-      p.shoulderL = 0.35 - armSwing * 0.3;
+      p.shoulderL = 0.3 - armSwing * 0.3;
+      p.elbowL = 0.6;
       break;
     case 'none':
       break;
@@ -199,8 +208,27 @@ export function guardPose(out: Pose, time: number, seed: number, stance: WeaponS
       out.shoulderAbdL = 0.2;
       out.shoulderTwistL = 0.55;
       break;
-    case 'spear':
     case 'lance':
+      out.shoulderR = -0.05 + bob * 0.03;
+      out.elbowR = 1.62;
+      out.shoulderAbdR = 0.12;
+      out.shoulderTwistR = 0;
+      out.shoulderL = 0.6;
+      out.elbowL = 1.3;
+      out.shoulderAbdL = 0.1;
+      out.shoulderTwistL = 0;
+      break;
+    case 'dagger':
+      out.shoulderR = 0.55 + bob * 0.04;
+      out.elbowR = 1.4;
+      out.shoulderAbdR = 0.15;
+      out.shoulderTwistR = 0;
+      out.shoulderL = 0.7;
+      out.elbowL = 1.6;
+      out.shoulderAbdL = 0.2;
+      out.shoulderTwistL = 0;
+      break;
+    case 'spear':
       out.shoulderR = 0.3 + bob * 0.03;
       out.elbowR = 1.45;
       out.shoulderAbdR = 0.3;
@@ -247,8 +275,9 @@ export function supportPose(out: Pose, time: number, seed: number, stance: Weapo
       out.shoulderR = 1.0 + push * 0.15;
       out.elbowR = 1.3;
       break;
-    case 'spear':
     case 'lance':
+      break;
+    case 'spear':
       // 창을 어깨 높이로 들어 앞줄 너머를 겨눔
       out.shoulderR = 0.75 + push * 0.1;
       out.elbowR = 1.55;

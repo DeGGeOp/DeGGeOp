@@ -11,6 +11,7 @@ import { Soldier, SoldierWorld } from '../units/Soldier';
 import { Unit, UnitWorld } from '../units/Unit';
 import { LooseHead } from '../units/LooseHead';
 import { HEAD_CENTER_HEIGHT } from '../units/Stickman';
+import { DustSystem } from '../render/Effects';
 
 /**
  * 전투 상태: 모든 부대/병사, 공간 해시, 매 프레임 시뮬레이션.
@@ -21,6 +22,7 @@ export class Battle implements UnitWorld, SoldierWorld {
   private hash = new SpatialHash<Soldier>(4);
   readonly renderer: SoldierRenderer;
   readonly arrows: ArrowSystem;
+  readonly dust: DustSystem;
   /** 떨어져 나간 머리들 */
   readonly heads: LooseHead[] = [];
   /** 사망 순서대로 쌓인 시체 (최대 수 관리) */
@@ -32,10 +34,13 @@ export class Battle implements UnitWorld, SoldierWorld {
   time = 0;
   /** 돌격 충돌 횟수 (통계) */
   chargeHits = 0;
+  /** 충돌 연출 훅 (먼지·카메라 흔들림) — Game 이 설정. strength 0~1 */
+  onImpact: ((x: number, z: number, strength: number) => void) | null = null;
 
   constructor(scene: THREE.Scene) {
     this.renderer = new SoldierRenderer(scene);
     this.arrows = new ArrowSystem(scene);
+    this.dust = new DustSystem(scene);
     Soldier.onDecapitate = (s, px, pz) => {
       const pos = new THREE.Vector3(s.position.x, s.position.y + HEAD_CENTER_HEIGHT * s.scaleH, s.position.z);
       const vel = new THREE.Vector3(
@@ -89,6 +94,7 @@ export class Battle implements UnitWorld, SoldierWorld {
     this.corpses = [];
     this.corpseSeen = new WeakSet();
     this.arrows.clear();
+    this.dust.clear();
     this.time = 0;
     this.chargeHits = 0;
     this.peaceful = false;
@@ -156,13 +162,14 @@ export class Battle implements UnitWorld, SoldierWorld {
     return Math.hypot(t.position.x - s.position.x, t.position.z - s.position.z) + others * CONFIG.combat.crowdPenalty;
   }
 
-  findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null {
+  findTarget(s: Soldier, x: number, z: number, r: number, only?: Unit): Soldier | null {
     if (this.peaceful) return null;
     const cap = this.capFor(s);
     let best: Soldier | null = null;
     let bestScore = Infinity;
     this.hash.query(x, z, r, (t) => {
       if (!t.alive || t.team === s.team || t.execRole === 'victim') return;
+      if (only && t.unit !== only) return;
       const others = t.attackerCount - (s.target === t ? 1 : 0);
       if (others >= cap) return;
       const sc = this.targetScore(s, t);
@@ -172,6 +179,64 @@ export class Battle implements UnitWorld, SoldierWorld {
       }
     });
     return best;
+  }
+
+  scanPath(s: Soldier, lockUnit: Unit) {
+    s.blocker = null;
+    s.avoidX = s.avoidZ = 0;
+    if (this.peaceful) return;
+    // 진행 방향: 목표 병사 → 이동 목표 → 바라보는 방향
+    let fx: number;
+    let fz: number;
+    // (차단자를 목표로 잡은 상태에서도 '원래 목표' 방향으로 다시 검사해야 복귀함)
+    const t =
+      s.target && s.target.alive && s.target.unit === lockUnit
+        ? s.target.position
+        : lockUnit.alive
+          ? lockUnit.center
+          : s.goal;
+    if (t) {
+      fx = t.x - s.position.x;
+      fz = t.z - s.position.z;
+    } else {
+      fx = Math.sin(s.heading);
+      fz = Math.cos(s.heading);
+    }
+    const fl = Math.hypot(fx, fz);
+    if (fl < 0.3) return;
+    fx /= fl;
+    fz /= fl;
+    const corridorLen = 2 + s.radius;
+    let blockD = Infinity;
+    let avoidW = 0;
+    let avoidSide = 0;
+    this.hash.query(s.position.x + fx * 1.6, s.position.z + fz * 1.6, 3.2, (o) => {
+      if (!o.alive || o.team === s.team || o.unit === lockUnit || o.execRole === 'victim') return;
+      const rx = o.position.x - s.position.x;
+      const rz = o.position.z - s.position.z;
+      const ahead = rx * fx + rz * fz;
+      if (ahead <= 0 || ahead > Math.min(3.5, fl)) return;
+      const lat = rx * -fz + rz * fx; // + = 왼쪽
+      const halfW = 0.75 + (o.radius - 0.35);
+      if (ahead < corridorLen && Math.abs(lat) < halfW) {
+        if (ahead < blockD) {
+          blockD = ahead;
+          s.blocker = o;
+        }
+        return;
+      }
+      // 막지는 않았지만 가까움 → 반대쪽으로 비켜감
+      const w = (1 - Math.abs(lat) / 2.2) * (1 - ahead / 3.6);
+      if (w > avoidW) {
+        avoidW = w;
+        avoidSide = lat >= 0 ? -1 : 1;
+      }
+    });
+    if (!s.blocker && avoidW > 0) {
+      // 진행 방향의 수직(왼쪽 = (-fz, fx))
+      s.avoidX = -fz * avoidSide * avoidW * 0.9;
+      s.avoidZ = fx * avoidSide * avoidW * 0.9;
+    }
   }
 
   allyBetween(s: Soldier, t: Soldier): boolean {
@@ -201,6 +266,7 @@ export class Battle implements UnitWorld, SoldierWorld {
   draw(camera: THREE.Camera) {
     this.renderer.update(this.soldiers, camera, this.heads);
     this.arrows.render();
+    this.dust.render();
   }
 
   /** 시뮬레이션 한 스텝 (렌더 없음). camera 는 애니메이션 LOD 거리 계산용 */
@@ -238,6 +304,7 @@ export class Battle implements UnitWorld, SoldierWorld {
 
     // 5) 화살, 겹침 분리, 떨어진 머리 물리, 시체 정리
     this.arrows.update(dt, this.arrowHit);
+    this.dust.update(dt);
     this.separate();
     for (const h of this.heads) h.update(dt);
     this.manageCorpses();
@@ -261,7 +328,17 @@ export class Battle implements UnitWorld, SoldierWorld {
         const ez = o.position.z - cz;
         const rr = c.chargeRadius + o.radius;
         if (ex * ex + ez * ez > rr * rr) return;
-        if (resolveChargeImpact(s, o, this.time)) this.chargeHits++;
+        // 최대 속도의 70% 이상으로 공격 중 부딪히면 돌파 시작
+        const fast = s.speed >= s.maxSpeed * CONFIG.breakthrough.speedRatio;
+        const res = resolveChargeImpact(s, o, this.time);
+        // 최대 속도의 70% 이상으로 공격 중 부딪혀 창벽에 막히지 않았으면 돌파 시작
+        if (res === 'hit' && fast && !s.unit.breaking && s.unit.order === 'attack' && o.unit.alive) s.unit.beginBreakthrough(o.unit);
+        if (res) {
+          this.chargeHits++;
+          const st = res === 'braced' ? 0.9 : Math.min(1, s.speed / s.maxSpeed);
+          this.dust.emit(o.position.x, o.position.z, st);
+          this.onImpact?.(o.position.x, o.position.z, st);
+        }
         if (!s.alive || s.speed < c.chargeMinSpeed) return true;
       });
     }
@@ -288,7 +365,8 @@ export class Battle implements UnitWorld, SoldierWorld {
         // 적끼리는 조금 더 단단하게 밀어냄 (서로 파고들지 않게)
         const k = ((r - d) / d) * (a.team !== b.team ? 0.5 : 0.35);
         // 무거운 말은 보병에게 덜 밀림
-        const wa = a.mounted && !b.mounted ? 0.35 : !a.mounted && b.mounted ? 1.65 : 1;
+        const heavy = (x: Soldier) => (x.unit.breaking ? 0.12 : 0.35);
+        const wa = a.mounted && !b.mounted ? heavy(a) : !a.mounted && b.mounted ? 2 - heavy(b) : 1;
         const wb = 2 - wa;
         a.position.x += dx * k * wa;
         a.position.z += dz * k * wa;

@@ -16,6 +16,10 @@ export interface GameSettings {
   cameraSpeed: number;
   showFps: boolean;
   showKeyHints: boolean;
+  /** 디버그: 깃발에 스태미나 수치 */
+  debugStamina: boolean;
+  /** 디버그: 선택 부대 병사 → 현재 목표 선 */
+  debugTargets: boolean;
 }
 
 export const QUALITY_PRESETS: Record<Quality, { label: string; pixelRatio: number; shadow: number; lodScale: number }> = {
@@ -41,6 +45,8 @@ export function defaultSettings(): GameSettings {
     cameraSpeed: 1,
     showFps: true,
     showKeyHints: !mobile,
+    debugStamina: false,
+    debugTargets: false,
   };
 }
 
@@ -70,4 +76,6 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.effects.executions = s.executions;
   CONFIG.effects.maxCorpses = s.maxCorpses;
   CONFIG.render.lodScale = QUALITY_PRESETS[s.quality].lodScale;
+  CONFIG.debug.stamina = s.debugStamina;
+  CONFIG.debug.targets = s.debugTargets;
 }

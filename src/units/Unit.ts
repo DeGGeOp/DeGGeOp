@@ -6,6 +6,7 @@ import {
   computeSlots,
   Formation,
   formationCenter,
+  formationDepth,
   formationFromCenter,
 } from './Formation';
 import { Team } from './Materials';
@@ -20,7 +21,12 @@ export interface UnitWorld {
    * (x,z) 반경 r에서 s가 노릴 적: 거리 + 이미 붙은 공격자 수 페널티가 가장 작은 적.
    * 공격자 상한이 찬 적은 제외 (s의 현재 목표는 예외).
    */
-  findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null;
+  findTarget(s: Soldier, x: number, z: number, r: number, only?: Unit): Soldier | null;
+  /**
+   * 공격 명령 중 진행 경로 검사: 앞쪽 좁은 통로(폭 1.5m, 길이 2m)를 막은 다른 적 → s.blocker,
+   * 막지는 않았지만 가까운 다른 적 → s.avoidX/Z (우회 방향)
+   */
+  scanPath(s: Soldier, lockUnit: Unit): void;
   /** findTarget과 같은 기준의 점수 (낮을수록 좋음) */
   targetScore(s: Soldier, t: Soldier): number;
   /** team 의 적 부대 목록 (살아있는 것만) */
@@ -89,6 +95,20 @@ export class Unit {
   version = 0;
   /** 이 부대가 쓰러뜨린 적 수 (결과 화면) */
   kills = 0;
+  /** 사기 0~100 (5단계에서 패주 판정에 사용, 지금은 돌파 피격 등으로 감소만) */
+  morale = 100;
+
+  // --- 기병 돌파 ---
+  /** 적 진형을 뚫고 지나가는 중 */
+  breaking = false;
+  private breakEnemy: Unit | null = null;
+  private breakDir = { x: 0, z: 1 };
+  private breakDepth = 0;
+  private breakT = 0;
+  /** 창벽에 막힌 뒤 재돌파 금지 시간 */
+  private breakBlockedT = 0;
+  /** 돌파 횟수 (통계/테스트) */
+  breakthroughs = 0;
 
   constructor(
     readonly team: Team,
@@ -143,8 +163,18 @@ export class Unit {
   // 명령
   // -------------------------------------------------------------------------
 
+  /** 공격 고정(길막/우회) 상태 초기화 */
+  private clearLock() {
+    for (const s of this.soldiers) {
+      s.blocker = null;
+      s.avoidX = s.avoidZ = 0;
+    }
+  }
+
   /** 대기: 지정 진형으로 이동해 자리를 잡는다 (적 무시) */
   orderHold(f: Formation) {
+    this.breaking = false;
+    this.clearLock();
     this.order = 'hold';
     this.attackTarget = null;
     this.engaged = false;
@@ -157,6 +187,8 @@ export class Unit {
     const dx = cx - this.center.x;
     const dz = cz - this.center.z;
     const facing = Math.hypot(dx, dz) > 3 ? Math.atan2(dx, dz) : this.facing;
+    this.breaking = false;
+    this.clearLock();
     this.order = 'move';
     this.attackTarget = null;
     this.engaged = false;
@@ -166,6 +198,8 @@ export class Unit {
   /** 공격: 대상 부대를 향해 진격 */
   orderAttack(target: Unit) {
     if (target.team === this.team || !target.alive) return;
+    this.breaking = false;
+    this.clearLock();
     this.order = 'attack';
     this.attackTarget = target;
     this.engaged = false;
@@ -240,7 +274,8 @@ export class Unit {
     let d = 0;
     if (combat) d -= c.combatDrain * w;
     if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
-    if (!combat) d += c.recoverIdle * (isMoving ? c.recoverMovingRatio : 1);
+    const recov = running ? c.recoverRunningRatio : isMoving ? c.recoverMovingRatio : 1;
+    if (!combat) d += c.recoverIdle * recov;
     this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, 100);
 
     if (this.isCavalry) {
@@ -248,7 +283,7 @@ export class Unit {
       let hd = 0;
       if (combat) hd -= h.combatDrain;
       if (isMoving) hd -= running ? h.runDrain : h.walkDrain;
-      if (!combat) hd += h.recoverIdle * (isMoving ? c.recoverMovingRatio : 1);
+      if (!combat) hd += h.recoverIdle * recov;
       this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, 100);
     }
 
@@ -361,7 +396,12 @@ export class Unit {
     for (const s of this.soldiers) if (s.alive && s.target && s.target.alive) this.fighters.push(s);
     this.fightingCount = this.fighters.length;
     this.updateStamina(dt);
+    this.breakBlockedT = Math.max(0, this.breakBlockedT - dt);
 
+    if (this.breaking) {
+      this.updateBreakthrough(dt);
+      return;
+    }
     if (this.order === 'attack') this.updateAttackOrder(dt);
     if (this.isCavalry) this.updateCharge(dt);
 
@@ -435,7 +475,7 @@ export class Unit {
     if (this.engaged) return;
     this.attackRetarget -= dt;
     if (this.attackRetarget > 0) return;
-    this.attackRetarget = 1;
+    this.attackRetarget = 0.5; // 움직이는 목표를 0.5초마다 다시 추적
     // 목표 부대 중심을 향해 앞줄이 닿도록 대형을 배치
     const dx = tgt.center.x - this.center.x;
     const dz = tgt.center.z - this.center.z;
@@ -511,9 +551,141 @@ export class Unit {
     }
   }
 
+  /**
+   * 공격 명령 (목표 고정): 병사들은 지정 부대 병사만 노린다.
+   * 예외: 진행 방향 앞 좁은 통로를 다른 적이 막으면 그 적만 처리하고, 길이 뚫리면 즉시 복귀.
+   * 옆/뒤에서 맞아도 반격하지 않고, 막지 않은 적은 우회한다.
+   */
+  private updateLocked(dt: number, world: UnitWorld) {
+    const tgt = this.attackTarget!;
+    const { engageSearchRadius } = CONFIG.combat;
+    // engaged = '목표 부대'와 붙었을 때만. 차단자와 싸우는 병사가 있어도 나머지는 계속 전진
+    let fighting = 0;
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      s.canAttack = true;
+      const t = s.target;
+      const atTarget = !!t && t.alive && t.unit === tgt && distXZ(t.position, s.position) < s.reachTo(t) + 0.8;
+      s.blockScanT -= dt;
+      if (s.blockScanT <= 0) {
+        s.blockScanT = 0.25;
+        if (atTarget) {
+          s.blocker = null;
+          s.avoidX = s.avoidZ = 0;
+        } else world.scanPath(s, tgt);
+      }
+      if (s.blocker && !s.blocker.alive) s.blocker = null;
+      if (s.blocker) {
+        s.target = s.blocker;
+        s.goal = null;
+        s.goalSpeed = this.moveSpeed;
+        continue;
+      }
+      if (s.target && (!s.target.alive || s.target.unit !== tgt)) s.target = null;
+      s.retargetTimer -= dt;
+      if (s.retargetTimer <= 0) {
+        s.retargetTimer = (s.target ? 0.6 : 0.3) + Math.random() * 0.25;
+        const e = world.findTarget(s, s.position.x, s.position.z, engageSearchRadius, tgt);
+        if (e && e !== s.target && (!s.target || world.targetScore(s, e) < world.targetScore(s, s.target) - 0.8)) s.target = e;
+      }
+      if (s.target) {
+        fighting++;
+        s.goal = null;
+        s.goalSpeed = this.moveSpeed;
+      } else if (this.engaged) this.supportGoal(s);
+      else {
+        s.goal = this.slots[s.slotIndex];
+        s.goalFacing = this.formation.facing;
+      }
+    }
+    this.engaged = fighting > 0;
+  }
+
+  // -------------------------------------------------------------------------
+  // 기병 돌파
+  // -------------------------------------------------------------------------
+
+  /** 빠르게 부딪힌 기병: 멈추지 않고 enemy 진형을 뚫고 반대편으로 */
+  beginBreakthrough(enemy: Unit) {
+    if (this.breaking || !this.isCavalry || !enemy.alive || this.breakBlockedT > 0) return;
+    let dx = enemy.center.x - this.center.x;
+    let dz = enemy.center.z - this.center.z;
+    let d = Math.hypot(dx, dz);
+    if (d < 1) {
+      dx = Math.sin(this.facing);
+      dz = Math.cos(this.facing);
+      d = 1;
+    }
+    dx /= d;
+    dz /= d;
+    const ef = enemy.formation;
+    const depth = Math.max(formationDepth(enemy.aliveCount, Math.min(ef.cols, enemy.aliveCount), ef.sz), (ef.cols - 1) * (ef.sx ?? 1.2) * 0.3);
+    const ex = enemy.center.x + dx * (depth / 2 + CONFIG.breakthrough.exitDistance);
+    const ez = enemy.center.z + dz * (depth / 2 + CONFIG.breakthrough.exitDistance);
+    this.clearLock();
+    this.breaking = true;
+    this.breakEnemy = enemy;
+    this.breakDir = { x: dx, z: dz };
+    this.breakDepth = depth;
+    this.breakT = 0;
+    this.breakthroughs++;
+    this.order = 'move';
+    this.attackTarget = null;
+    this.engaged = false;
+    this.chargeTimer = CONFIG.cavalry.chargeSustain;
+    this.setFormation(this.fromCenter(ex, ez, Math.atan2(dx, dz)));
+    for (const s of this.soldiers) s.target = null;
+  }
+
+  private updateBreakthrough(dt: number) {
+    const b = CONFIG.breakthrough;
+    this.breakT += dt;
+    this.chargeTimer = CONFIG.cavalry.chargeSustain;
+    let stalled = 0;
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      s.target = null;
+      s.canAttack = false;
+      s.goal = this.slots[s.slotIndex];
+      s.goalFacing = this.formation.facing;
+      s.goalSpeed = this.moveSpeed;
+      if (s.speed < s.maxSpeed * b.stallRatio) stalled++;
+    }
+    const e = this.breakEnemy;
+    const dir = this.breakDir;
+    const rel = e && e.alive ? (this.center.x - e.center.x) * dir.x + (this.center.z - e.center.z) * dir.z : Infinity;
+    if (this.breakT > 0.5 && rel > this.breakDepth / 2 + 3) this.finishBreakthrough(true);
+    else if ((this.breakT > 1.2 && stalled > this.aliveCount * 0.5) || this.breakT > b.maxTime) this.finishBreakthrough(false);
+  }
+
+  /** 창벽 등에 막혀 돌파 실패 (Charge 에서 호출) */
+  stopBreakthrough() {
+    this.breakBlockedT = 4;
+    if (this.breaking) this.finishBreakthrough(false);
+  }
+
+  private finishBreakthrough(passed: boolean) {
+    const e = this.breakEnemy;
+    const dir = this.breakDir;
+    this.breaking = false;
+    this.breakEnemy = null;
+    this.chargeTimer = 0;
+    if (passed) {
+      // 진형 반대편에서 다시 모여 적을 바라보고 대기 (재돌격 준비)
+      const g = formationCenter(this.formation, this.aliveCount);
+      this.orderHold(this.fromCenter(g.x, g.z, Math.atan2(-dir.x, -dir.z)));
+    } else if (e && e.alive) this.orderAttack(e);
+    else this.orderHold(this.fromCenter(this.center.x, this.center.z, this.facing));
+  }
+
   /** 이동/공격: 이동 중 적과 접촉하면 즉시 교전 */
   private updateEngageable(dt: number, world: UnitWorld) {
     const { contactRadius, engageSearchRadius, disengageDelay } = CONFIG.combat;
+    // 공격 명령: 지정 부대 고정 (화살이 남은 궁병은 사격 위치 로직)
+    if (this.order === 'attack' && this.attackTarget?.alive && !(this.type.ranged && this.ammoLeft > 0)) {
+      this.updateLocked(dt, world);
+      return;
+    }
 
     if (!this.engaged) {
       for (const s of this.soldiers) {

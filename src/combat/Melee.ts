@@ -23,6 +23,9 @@ function tryExecution(att: Soldier, def: Soldier): boolean {
  * 빗나가면 방어자가 막기/피하기 모션을 재생.
  */
 export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
+  // 이번 공격에 실린 모멘텀 (한 번 쓰면 소모)
+  const mom = att.attackMomentum;
+  att.attackMomentum = 0;
   if (!att.alive || !def.alive || att.exec || def.exec) return;
   const dx = def.position.x - att.position.x;
   const dz = def.position.z - att.position.z;
@@ -31,20 +34,42 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   if (dx * dx + dz * dz > reach * reach) return;
 
   const c = CONFIG.combat;
+  const m = CONFIG.momentum;
+  const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.id] ?? 0.3);
+  let momK = kType * mom;
+
+  // 창벽 반격: 대기 진형의 창병 정면으로 달려들면 공격자가 먼저 꿰뚫림
+  if (mom >= m.braceMin && def.stance === 'spear' && att.stance !== 'spear' && def.unit.order === 'hold' && def.unit.formed && !def.downed) {
+    const fx = Math.sin(def.heading);
+    const fz = Math.cos(def.heading);
+    const d = Math.hypot(dx, dz) || 1;
+    if ((-dx * fx - dz * fz) / d > CONFIG.cavalry.braceFacing) {
+      att.takeHit(def.type.damage * m.braceCounter * mom * def.unit.efficiency, def, 1.2, 'melee');
+      momK = 0; // 돌진력이 꺾임
+      if (!att.alive) return;
+    }
+  }
+
   const atkEff = att.unit.efficiency;
   const defEff = def.unit.efficiency;
   const attack = att.type.attack * atkEff;
   // 상대가 공격 중이면 방어가 약해짐
   const defense = def.type.defense * defEff * (def.attacking ? 0.75 : 1);
-  const chance = Math.min(c.maxHitChance, Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100));
+  const chance = Math.min(
+    c.maxHitChance,
+    Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3,
+  );
   if (Math.random() > chance) {
     def.onDefended(att);
     return;
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
-  const dmg = att.type.damage * bonus * (clip.meta.damageMul ?? 1) * atkEff * (0.85 + Math.random() * 0.3);
-  if (dmg >= def.hp && tryExecution(att, def)) return;
+  // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
+  const dmg = att.type.damage * bonus * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
+  if (dmg >= def.hp && momK < 0.3 && tryExecution(att, def)) return;
   // 가로베기로 마무리하면 머리가 날아갈 수 있음
   const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';
-  def.takeHit(dmg, att, clip.meta.knockback ?? 0, cause);
+  def.takeHit(dmg, att, (clip.meta.knockback ?? 0) + momK * 3, cause);
+  // 강한 모멘텀 공격 → 넘어뜨림
+  if (def.alive && momK >= m.knockdownAt && Math.random() < momK * m.knockdownChance) def.knockdown(att);
 }

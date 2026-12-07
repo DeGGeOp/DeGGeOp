@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, UnitTypeConfig } from '../core/config';
 import { getHeight } from '../core/Terrain';
-import { bowShoot, pickAttack } from '../animations/attacks';
+import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
@@ -9,10 +9,11 @@ import { ExecutionDef, executionStats, ExecutionState } from '../animations/exec
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
 import { guardPose, idlePose, runPose, seatPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
 import { createHorsePose, horseFallen, horseGait, horseStride, SADDLE_LIFT } from './Horse';
-import { applyHitReaction, defenseClip } from '../animations/reactions';
+import { applyHitReaction, defenseClip, KNOCKDOWN_HELPLESS, knockdownClip } from '../animations/reactions';
 import { Team } from './Materials';
 import { createPose, lerpPose, Pose } from './Pose';
 import type { Unit } from './Unit';
+import type { WeaponType } from './Weapons';
 
 export const WALK_SPEED = 1.5; // 애니메이션 기준 걷기 속도 (m/s)
 export const RUN_SPEED = 4.0; // 애니메이션 기준 달리기 속도
@@ -34,7 +35,7 @@ export interface SoldierWorld {
   fireArrow(s: Soldier, target: Soldier, accuracy: number): void;
 }
 
-type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot';
+type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot' | 'down' | 'swap';
 
 /** 사망 방식 강제 (처형 연출 등) */
 export interface DieOptions {
@@ -144,7 +145,24 @@ export class Soldier {
   private strafeDir = 1;
   private phase = Math.random() * Math.PI * 2;
   private time = Math.random() * 10;
-  readonly stance: WeaponStance;
+  /** 현재 무기 자세 (궁병은 활 ↔ 단검 전환) */
+  stance: WeaponStance;
+  /** 현재 들고 있는 무기 (렌더 템플릿 선택) */
+  weapon: WeaponType;
+  /** 단검을 든 채 근접 상대가 없던 시간 (활로 되돌리기) */
+  private daggerIdleT = 0;
+
+  // --- 모멘텀 ---
+  /** 최근 속도 / 최대 속도 (0~1, 서서히 감소) */
+  momentum = 0;
+  /** 이번 공격에 실린 모멘텀 (공격 시작 순간 값, 타격 때 소모) */
+  attackMomentum = 0;
+  /** 길막/우회: Unit 이 계산한 회피 방향 (0이면 없음) */
+  avoidX = 0;
+  avoidZ = 0;
+  /** 공격 명령 중 길을 막은 다른 적 (그 적만 처리) */
+  blocker: Soldier | null = null;
+  blockScanT = Math.random() * 0.25;
 
   /** 거리 LOD: 몇 프레임마다 포즈를 다시 계산할지 (Battle이 설정) */
   lodStride = 1;
@@ -172,6 +190,7 @@ export class Soldier {
   ) {
     this.hp = type.hp;
     this.stance = type.weapon;
+    this.weapon = type.weapon;
     this.ammo = type.ranged?.ammo ?? 0;
     this.mounted = type.id === 'cavalry';
     if (this.mounted) this.riderLift = SADDLE_LIFT;
@@ -202,6 +221,42 @@ export class Soldier {
   /** 근접 공격이 닿는 중심 간 거리 (상대 몸 크기 고려, 말은 큼) */
   reachTo(t: Soldier | null) {
     return this.type.reach + this.radius + (t ? t.radius : BODY_RADIUS);
+  }
+
+  /** 활 ↔ 단검 교체 동작 시작 (클립 hitTime 에 무기가 바뀜) */
+  private startSwap() {
+    this.action.play(drawDagger, this.animSpeed * this.animRate);
+    this.actionKind = 'swap';
+    this.attackTarget = null;
+    this.shootTarget = null;
+  }
+
+  /** 넘어져 무방비 상태 */
+  get downed() {
+    return this.actionKind === 'down' && this.action.playing && this.action.time < KNOCKDOWN_HELPLESS;
+  }
+
+  /** 넘어짐 → 일어남 (기병 제외). from 반대 방향으로 쓰러짐 */
+  knockdown(from: Soldier, rateMul = 1) {
+    if (!this.alive || this.mounted || this.exec || this.actionKind === 'down') return;
+    this.heading = Math.atan2(from.position.x - this.position.x, from.position.z - this.position.z);
+    this.action.play(knockdownClip, rateMul * (0.9 + Math.random() * 0.2));
+    this.actionKind = 'down';
+    this.attackTarget = null;
+    this.speed = 0;
+    this.hitT = -1;
+    this.cooldown = Math.max(this.cooldown, 0.4);
+  }
+
+  /** 외부 충격으로 밀림 (돌파 등) */
+  push(vx: number, vz: number) {
+    this.knockVX += vx;
+    this.knockVZ += vz;
+  }
+
+  /** 병과 최대 속도 (달리기) */
+  get maxSpeed() {
+    return this.type.walkSpeed * (this.type.runMultiplier ?? CONFIG.movement.runMultiplier);
   }
 
   get attacking() {
@@ -235,13 +290,13 @@ export class Soldier {
     this.knockVZ += (dz / d) * push;
     if (knockback > 1) this.cooldown = Math.max(this.cooldown, 0.6); // 밀치기: 잠깐 경직
     // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
-    if (this.actionKind !== 'attack' && this.actionKind !== 'exec') this.action.stop();
+    if (this.actionKind !== 'attack' && this.actionKind !== 'exec' && this.actionKind !== 'down' && this.actionKind !== 'swap') this.action.stop();
     if (this.hp <= 0) this.die(from, cause, knockback);
   }
 
   /** 공격을 막거나 피했을 때 */
   onDefended(from: Soldier) {
-    if (!this.alive || this.attacking || this.exec) return;
+    if (!this.alive || this.attacking || this.exec || this.actionKind === 'down') return;
     const [, lz] = this.localDir(from);
     // 앞쪽에서 온 공격이면 무기별 방어 모션, 아니면 피하기
     const clip = lz < -0.2 ? defenseClip(this.stance) : defenseClip('none');
@@ -357,6 +412,20 @@ export class Soldier {
     const rate = this.animSpeed * this.animRate;
     this.cooldown -= dt * rate;
 
+    const down = this.actionKind === 'down' && this.action.playing;
+    const breaking = this.unit.breaking && this.mounted;
+
+    // --- 궁병: 화살이 떨어졌거나 적이 바로 붙으면 활을 등에 메고 단검, 한가해지면 다시 활 ---
+    if (this.type.ranged && !down && this.actionKind !== 'swap' && !this.attacking) {
+      const t0 = this.target;
+      const close = !!t0 && t0.alive && Math.hypot(t0.position.x - this.position.x, t0.position.z - this.position.z) < 3.5;
+      if (this.weapon === 'bow' && (this.ammo === 0 || close)) this.startSwap();
+      else if (this.weapon === 'dagger' && this.ammo > 0) {
+        this.daggerIdleT = t0 && t0.alive ? 0 : this.daggerIdleT + dt;
+        if (this.daggerIdleT > 3 && this.shootUnit) this.startSwap();
+      }
+    }
+
     // --- 이동 목표 결정 ---
     let desiredSpeed = 0;
     let moveX = 0;
@@ -365,7 +434,9 @@ export class Soldier {
     const t = this.target;
     let inCombat = this.unit.engaged;
 
-    if (t && t.alive) {
+    if (down) {
+      // 넘어진 동안: 아무것도 못 함
+    } else if (t && t.alive) {
       inCombat = true;
       const dx = t.position.x - this.position.x;
       const dz = t.position.z - this.position.z;
@@ -387,12 +458,21 @@ export class Soldier {
         moveX = dx / d;
         moveZ = dz / d;
         this.strafeT = 0;
-      } else if (this.canAttack && !this.attacking && this.cooldown <= 0 && this.actionKind !== 'defend') {
-        // 공격 시작: 무기별 3종 중 랜덤
+      } else if (
+        this.canAttack &&
+        !this.attacking &&
+        this.cooldown <= 0 &&
+        this.actionKind !== 'defend' &&
+        this.actionKind !== 'swap' &&
+        !(this.type.ranged && this.weapon === 'bow')
+      ) {
+        // 공격 시작: 무기별 가중치 랜덤. 달려온 속도(모멘텀)를 이번 공격에 싣는다
         this.action.play(pickAttack(this.stance), rate);
         this.actionKind = 'attack';
         this.attackTarget = t;
-        this.cooldown = this.type.attackInterval * (0.75 + Math.random() * 0.5);
+        this.attackMomentum = this.momentum;
+        this.momentum = 0;
+        this.cooldown = this.type.attackInterval * (0.75 + Math.random() * 0.5) * (this.stance === 'dagger' ? 0.65 : 1);
       } else if (!this.action.playing) {
         // 쿨다운 대기 중: 가끔 옆걸음
         if (this.strafeT <= 0 && Math.random() < dt * 0.35) {
@@ -407,7 +487,7 @@ export class Soldier {
           moveZ = (-dx / d) * this.strafeDir;
         }
       }
-    } else if (this.goal) {
+    } else if (this.goal && !down) {
       const dx = this.goal.x - this.position.x;
       const dz = this.goal.z - this.position.z;
       const d = Math.hypot(dx, dz);
@@ -420,10 +500,19 @@ export class Soldier {
       } else face = this.goalFacing;
     }
 
+    // 우회: 길을 막지 않은 다른 적 옆을 돌아감
+    if (desiredSpeed > 0 && (this.avoidX !== 0 || this.avoidZ !== 0)) {
+      moveX += this.avoidX;
+      moveZ += this.avoidZ;
+      const l = Math.hypot(moveX, moveZ) || 1;
+      moveX /= l;
+      moveZ /= l;
+    }
+
     // --- 원거리 사격 (궁병): 근접 상대가 없고 거의 멈춰 있을 때 ---
     let shooting = false;
     const su = this.shootUnit;
-    if (!(t && t.alive) && su && su.alive && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
+    if (!down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
       shooting = true;
       face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
       desiredSpeed = 0;
@@ -452,15 +541,22 @@ export class Soldier {
         else if (this.actionKind === 'shoot' && this.shootTarget && this.ammo > 0) {
           world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1));
           this.ammo--;
+        } else if (this.actionKind === 'swap') {
+          // 무기 교체 순간
+          const toDagger = this.weapon === 'bow';
+          this.weapon = toDagger ? 'dagger' : 'bow';
+          this.stance = toDagger ? 'dagger' : 'bow';
+          this.daggerIdleT = 0;
         }
       }
       if (!this.action.playing) this.actionKind = null;
-      if (this.actionKind === 'attack' || this.actionKind === 'shoot') desiredSpeed = 0; // 휘두르는/쏘는 동안 멈춤
+      if (this.actionKind === 'attack' || this.actionKind === 'shoot' || this.actionKind === 'down') desiredSpeed = 0; // 휘두르는/쏘는/넘어진 동안 멈춤
+      else if (this.actionKind === 'swap') desiredSpeed = Math.min(desiredSpeed, 0.6);
       else if (this.actionKind === 'defend') desiredSpeed = Math.min(desiredSpeed, 0.3);
     }
 
     // --- 잔동작 ---
-    if (!this.action.playing && this.speed < 0.2 && !shooting) {
+    if (!this.action.playing && this.speed < 0.2 && !shooting && !breaking) {
       this.fidgetTimer -= dt;
       if (this.fidgetTimer <= 0) {
         this.fidgetTimer = (inCombat ? 1.5 : 4) + Math.random() * (inCombat ? 3 : 8);
@@ -474,7 +570,7 @@ export class Soldier {
     const accel = this.mounted ? (desiredSpeed > this.speed ? 2.6 : 5) : desiredSpeed > this.speed ? 5 : 9;
     this.speed += THREE.MathUtils.clamp(desiredSpeed - this.speed, -accel * dt, accel * dt);
     const turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
-    if (face !== null) this.heading = turnTowards(this.heading, face, turn * dt);
+    if (face !== null && !down) this.heading = turnTowards(this.heading, face, turn * dt);
     const step = this.speed * dt;
     if (desiredSpeed > 0) {
       this.position.x += moveX * step;
@@ -485,11 +581,13 @@ export class Soldier {
     }
     this.applyKnock(dt);
     this.position.y = getHeight(this.position.x, this.position.z);
+    // 모멘텀: 최근 최고 속도 비율을 기억하고 서서히 잊음
+    this.momentum = Math.max(this.speed / this.maxSpeed, this.momentum - CONFIG.momentum.decay * dt);
 
     // --- 가드 자세 가중치 (0.2초 정도로 부드럽게 전환) ---
-    this.guardW += ((inCombat ? 1 : 0) - this.guardW) * Math.min(1, dt * 7);
+    this.guardW += ((inCombat && !down ? 1 : 0) - this.guardW) * Math.min(1, dt * 7);
     // 아군은 싸우는데 나는 상대가 없음 → 앞줄을 밀어주거나 방패를 든 지원 자세
-    const supporting = !this.target && this.unit.fightingCount > 0 && this.speed < 0.6;
+    const supporting = !this.target && !down && this.unit.fightingCount > 0 && this.speed < 0.6;
     this.supportW += ((supporting ? 1 : 0) - this.supportW) * Math.min(1, dt * 5);
     if (this.hitT >= 0) {
       this.hitT += dt;
@@ -709,6 +807,11 @@ export class Soldier {
     }
     this.action.apply(pose);
     // 기수: 다리는 항상 말을 감싼 자세 (걸음/공격 클립의 다리 값을 덮어씀)
+    // 돌파 중 기수: 창을 앞으로 강하게 내지른 고정 자세
+    if (this.mounted && this.unit.breaking && !this.action.playing) {
+      const k = Math.min(1, this.speed / 3);
+      for (const [key, v] of Object.entries(LANCE_CHARGE_POSE) as [keyof Pose, number][]) pose[key] += (v - pose[key]) * k;
+    }
     if (this.mounted) seatPose(pose, Math.min(1, this.speed / 5), this.time, this.seed);
     // 활 조준: 발사 각도만큼 두 팔을 들고 몸을 살짝 젖힘
     if (this.actionKind === 'shoot' && this.action.playing) {

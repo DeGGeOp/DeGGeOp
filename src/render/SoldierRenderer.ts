@@ -154,7 +154,7 @@ export class SoldierRenderer {
         this.pushParts(h.parts);
       }
 
-      const t = this.getTemplate(s.team, s.type.weapon);
+      const t = this.getTemplate(s.team, s.weapon);
       const root = t.rig.root;
       root.position.copy(s.position);
       root.position.y += s.riderLift;

@@ -12,7 +12,7 @@ const TYPE_ORDER: UnitTypeId[] = ['spear', 'sword', 'archer', 'cavalry'];
 const DESC: Record<UnitTypeId, string> = {
   spear: '기병에 강함(피해 ×2). 대기 진형을 갖추면 창벽으로 기병 돌격을 막음.',
   sword: '창병에 강함(×1.25). 방패로 정면 화살을 막음. 근접전의 주력.',
-  archer: '70m 포물선 사격, 화살 25발. 근접전·기병에 약함.',
+  archer: '70m 포물선 사격, 화살 20발(소진 시 단검). 근접전·기병에 약함.',
   cavalry: '가장 빠름. 돌격으로 보병을 날려버림. 궁병 사냥(×1.5). 창병벽에 약함.',
 };
 
@@ -77,7 +77,14 @@ export class Screens {
   mainMenu(
     save: CampaignSave,
     stage: StageDef,
-    h: { campaign: () => void; resume: () => void; free: () => void; settings: () => void; reset: () => void },
+    h: {
+      campaign: () => void;
+      resume: () => void;
+      free: () => void;
+      settings: () => void;
+      reset: () => void;
+      scenario: (kind: 'sword' | 'spear') => void;
+    },
   ) {
     const rec = save.stages[stage.id];
     this.show(`
@@ -88,6 +95,10 @@ export class Screens {
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
           <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
+          <div class="sc-row">
+            <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
+            <button class="sc-btn" data-sc="spear">창벽 테스트 <small>기병 vs 대기 창병</small></button>
+          </div>
           <button class="sc-btn" data-a="settings">설정</button>
         </div>
         <div class="sc-foot">
@@ -99,6 +110,7 @@ export class Screens {
     this.on('[data-a=resume]', h.resume);
     this.on('[data-a=free]', h.free);
     this.on('[data-a=settings]', h.settings);
+    this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as 'sword' | 'spear'));
     this.on('[data-a=reset]', () => {
       if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
     });
@@ -239,6 +251,18 @@ export class Screens {
       <button class="sc-btn primary" data-a="start">전투 시작 ⚔</button></div>`;
     this.bar.querySelector('[data-a=start]')!.addEventListener('click', h.start);
     this.bar.querySelector('[data-a=auto]')!.addEventListener('click', h.auto);
+  }
+
+  scenarioBar(title: string, h: { charge: () => void; reset: () => void; menu: () => void }) {
+    this.bar.className = 'deploy show';
+    this.bar.innerHTML = `
+      <div class="pb-text"><b>${esc(title)}</b> 돌격! 또는 적 부대 우클릭</div>
+      <div class="pb-btns"><button class="sc-btn primary" data-a="charge">돌격!</button>
+      <button class="sc-btn" data-a="reset">다시</button>
+      <button class="sc-btn" data-a="menu">메뉴</button></div>`;
+    this.bar.querySelector('[data-a=charge]')!.addEventListener('click', h.charge);
+    this.bar.querySelector('[data-a=reset]')!.addEventListener('click', h.reset);
+    this.bar.querySelector('[data-a=menu]')!.addEventListener('click', h.menu);
   }
 
   battleBar() {

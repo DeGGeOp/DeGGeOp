@@ -134,6 +134,11 @@ export class SettingsMenu {
             ${touch ? '' : chk('edgeScroll', '화면 가장자리 스크롤')}
             ${touch ? '' : chk('showKeyHints', '버튼에 단축키 표시')}
           </section>
+          <section>
+            <h3>디버그</h3>
+            ${chk('debugStamina', '스태미나 수치 표시', '깃발에 기력(기병은 말 기력도) 숫자')}
+            ${chk('debugTargets', '공격 목표 선 표시', '선택한 부대 병사 → 목표 (초록: 지정 부대, 노랑: 길막 적, 빨강: 그 외)')}
+          </section>
           ${
             touch
               ? ''
