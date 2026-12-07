@@ -5,7 +5,7 @@ import { pickAttack } from '../animations/attacks';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { deadPose } from '../animations/death';
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
-import { guardPose, idlePose, runPose, walkPose, WeaponStance } from '../animations/locomotion';
+import { guardPose, idlePose, runPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
 import { applyHitReaction, defenseClip } from '../animations/reactions';
 import { Team } from './Materials';
 import { copyPose, createPose, lerpPose, Pose } from './Pose';
@@ -20,6 +20,12 @@ const BODY_RADIUS = 0.35;
 
 /** 타격 판정 콜백 (combat 모듈이 주입) */
 export type HitResolver = (attacker: Soldier, defender: Soldier, clip: Clip) => void;
+
+/** 병사가 주변을 확인할 때 쓰는 질의 (Battle이 구현) */
+export interface SoldierWorld {
+  /** s와 그 목표 사이에 아군이 끼어 있는지 (창병 2열 찌르기 판정) */
+  allyBetween(s: Soldier, t: Soldier): boolean;
+}
 
 type ActionKind = 'attack' | 'defend' | 'fidget';
 
@@ -45,7 +51,17 @@ export class Soldier {
   goal: { x: number; z: number } | null = null;
   goalSpeed = 1.5;
   goalFacing: number | null = null;
-  target: Soldier | null = null;
+  /** 지원 위치 (Unit이 재사용하는 버퍼) */
+  readonly supportPoint = { x: 0, z: 0 };
+  private _target: Soldier | null = null;
+  /** 나를 목표로 삼은 적 수 (교전 슬롯 제한용, Battle이 매 프레임 재집계) */
+  attackerCount = 0;
+  /** 창병 2열 찌르기 중이면 추가 사거리 */
+  pokeBonus = 0;
+  private blockCheckT = 0;
+  private blocked = false;
+  /** 할 일 없는 병사의 지원 자세 가중치 */
+  private supportW = 0;
   /** 공격 가능 여부 (예: 진형 미완성 대기 상태에선 false) */
   canAttack = true;
   slotIndex = 0;
@@ -100,6 +116,18 @@ export class Soldier {
   ) {
     this.hp = type.hp;
     this.stance = type.weapon;
+  }
+
+  get target(): Soldier | null {
+    return this._target;
+  }
+
+  /** 목표 변경 시 상대의 공격자 수를 함께 갱신 */
+  set target(t: Soldier | null) {
+    if (t === this._target) return;
+    if (this._target) this._target.attackerCount--;
+    this._target = t;
+    if (t) t.attackerCount++;
   }
 
   /** 근접 공격이 닿는 중심 간 거리 */
@@ -176,7 +204,7 @@ export class Soldier {
     this.unit.onSoldierDied(this);
   }
 
-  update(dt: number, resolveHit: HitResolver) {
+  update(dt: number, resolveHit: HitResolver, world: SoldierWorld) {
     this.time += dt;
     this.frame++;
     const poseNow = this.frame % this.lodStride === 0;
@@ -210,7 +238,17 @@ export class Soldier {
       const dz = t.position.z - this.position.z;
       const d = Math.hypot(dx, dz);
       face = Math.atan2(dx, dz);
-      if (d > this.reachDist * 0.9) {
+      // 창병 2열: 앞에 아군이 막고 있으면 그 어깨 너머로 찌른다
+      this.pokeBonus = 0;
+      if (this.stance === 'spear' && d > this.reachDist * 0.9 && d <= this.reachDist + CONFIG.combat.spearSecondRankReach) {
+        this.blockCheckT -= dt;
+        if (this.blockCheckT <= 0) {
+          this.blockCheckT = 0.3;
+          this.blocked = world.allyBetween(this, t);
+        }
+        if (this.blocked) this.pokeBonus = CONFIG.combat.spearSecondRankReach;
+      }
+      if (d > this.reachDist * 0.9 + this.pokeBonus) {
         desiredSpeed = this.goalSpeed;
         moveX = dx / d;
         moveZ = dz / d;
@@ -286,6 +324,9 @@ export class Soldier {
 
     // --- 가드 자세 가중치 (0.2초 정도로 부드럽게 전환) ---
     this.guardW += ((inCombat ? 1 : 0) - this.guardW) * Math.min(1, dt * 7);
+    // 아군은 싸우는데 나는 상대가 없음 → 앞줄을 밀어주거나 방패를 든 지원 자세
+    const supporting = !this.target && this.unit.fightingCount > 0 && this.speed < 0.6;
+    this.supportW += ((supporting ? 1 : 0) - this.supportW) * Math.min(1, dt * 5);
     if (this.hitT >= 0) {
       this.hitT += dt;
       if (this.hitT > 0.6) this.hitT = -1;
@@ -323,6 +364,10 @@ export class Soldier {
     if (this.guardW > 0.01) {
       guardPose(this.poseGuard, tm, this.seed, stance);
       lerpPose(pose, this.poseGuard, this.guardW * (1 - wMove * 0.8), pose);
+    }
+    if (this.supportW > 0.01) {
+      supportPose(this.poseGuard, tm, this.seed, stance);
+      lerpPose(pose, this.poseGuard, this.supportW * (1 - wMove * 0.8), pose);
     }
     this.action.apply(pose);
     if (this.hitT >= 0) {

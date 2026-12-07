@@ -202,3 +202,43 @@ export function guardPose(out: Pose, time: number, seed: number, stance: WeaponS
   }
   return out;
 }
+
+/**
+ * 지원 자세: 아군이 싸우는 동안 상대가 없는 병사.
+ * 몸을 앞으로 기울여 앞사람을 밀어주는 자세 + 무기별 팔 (방패 치켜들기 / 창 높이 겨누기).
+ */
+export function supportPose(out: Pose, time: number, seed: number, stance: WeaponStance): Pose {
+  guardPose(out, time, seed, stance);
+  const push = Math.sin(time * 2.2 + seed * 9) * 0.5 + 0.5; // 밀었다 당겼다
+  out.torsoPitch = 0.32 + push * 0.08;
+  out.pelvisY = -0.07;
+  out.hipL = 0.45;
+  out.kneeL = 0.5;
+  out.hipR = -0.3;
+  out.kneeR = 0.25 + push * 0.1;
+  out.headPitch = -0.3;
+  switch (stance) {
+    case 'sword':
+      // 방패를 높이 들고 앞사람 등 뒤를 막아줌
+      out.shoulderL = 1.4;
+      out.elbowL = 0.9;
+      out.shoulderTwistL = 1.0;
+      out.shoulderAbdL = 0.1;
+      out.shoulderR = 1.0 + push * 0.15;
+      out.elbowR = 1.3;
+      break;
+    case 'spear':
+    case 'lance':
+      // 창을 어깨 높이로 들어 앞줄 너머를 겨눔
+      out.shoulderR = 0.75 + push * 0.1;
+      out.elbowR = 1.55;
+      out.shoulderAbdR = 0.35;
+      break;
+    default:
+      // 두 손으로 앞사람 등을 미는 자세
+      out.shoulderL = out.shoulderR = 1.35 + push * 0.1;
+      out.elbowL = out.elbowR = 0.5 - push * 0.2;
+      out.shoulderAbdL = out.shoulderAbdR = 0.05;
+  }
+  return out;
+}

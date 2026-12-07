@@ -12,7 +12,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   if (!att.alive || !def.alive) return;
   const dx = def.position.x - att.position.x;
   const dz = def.position.z - att.position.z;
-  const reach = att.reachDist * (clip.meta.reachMul ?? 1) + 0.5;
+  const reach = att.reachDist * (clip.meta.reachMul ?? 1) + att.pokeBonus + 0.5;
   // 휘두르는 사이 상대가 멀어졌으면 허공을 가름
   if (dx * dx + dz * dz > reach * reach) return;
 

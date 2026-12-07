@@ -128,6 +128,13 @@ export const CONFIG = {
     contactRadius: 2.6,
     /** 교전 중 새 목표를 찾는 반경 */
     engageSearchRadius: 12,
+    /** 적 한 명에게 동시에 붙을 수 있는 공격자 수 (창병은 2열 찌르기로 추가 허용) */
+    maxAttackers: 3,
+    spearExtraAttackers: 2,
+    /** 목표 선택 시 이미 붙은 공격자 1명당 거리 페널티 (m) → 고르게 퍼짐 */
+    crowdPenalty: 1.1,
+    /** 창병 뒷줄이 앞줄 어깨 너머로 찌를 수 있는 추가 사거리 */
+    spearSecondRankReach: 1.35,
     /** 교전 상대가 없을 때 교전 해제까지 시간 */
     disengageDelay: 1.5,
     baseHitChance: 0.45,

@@ -4,13 +4,13 @@ import { SpatialHash } from './SpatialHash';
 import { resolveMeleeHit } from '../combat/Melee';
 import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
-import { Soldier } from '../units/Soldier';
+import { Soldier, SoldierWorld } from '../units/Soldier';
 import { Unit, UnitWorld } from '../units/Unit';
 
 /**
  * 전투 상태: 모든 부대/병사, 공간 해시, 매 프레임 시뮬레이션.
  */
-export class Battle implements UnitWorld {
+export class Battle implements UnitWorld, SoldierWorld {
   readonly units: Unit[] = [];
   readonly soldiers: Soldier[] = [];
   private hash = new SpatialHash<Soldier>(4);
@@ -35,10 +35,61 @@ export class Battle implements UnitWorld {
     return this.hash.nearest(x, z, r, (s) => s.alive && s.team !== team);
   }
 
+  private capFor(s: Soldier) {
+    const c = CONFIG.combat;
+    return c.maxAttackers + (s.stance === 'spear' ? c.spearExtraAttackers : 0);
+  }
+
+  targetScore(s: Soldier, t: Soldier): number {
+    const others = t.attackerCount - (s.target === t ? 1 : 0);
+    return Math.hypot(t.position.x - s.position.x, t.position.z - s.position.z) + others * CONFIG.combat.crowdPenalty;
+  }
+
+  findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null {
+    const cap = this.capFor(s);
+    let best: Soldier | null = null;
+    let bestScore = Infinity;
+    this.hash.query(x, z, r, (t) => {
+      if (!t.alive || t.team === s.team) return;
+      const others = t.attackerCount - (s.target === t ? 1 : 0);
+      if (others >= cap) return;
+      const sc = this.targetScore(s, t);
+      if (sc < bestScore) {
+        bestScore = sc;
+        best = t;
+      }
+    });
+    return best;
+  }
+
+  allyBetween(s: Soldier, t: Soldier): boolean {
+    const dx = t.position.x - s.position.x;
+    const dz = t.position.z - s.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    // 나와 목표 사이 중간쯤에 아군이 있는지
+    const mx = s.position.x + (dx / d) * Math.min(0.9, d * 0.5);
+    const mz = s.position.z + (dz / d) * Math.min(0.9, d * 0.5);
+    let found = false;
+    this.hash.query(mx, mz, 0.65, (o) => {
+      if (o !== s && o.alive && o.team === s.team) {
+        found = true;
+        return true;
+      }
+    });
+    return found;
+  }
+
   update(dt: number, camera: THREE.Camera) {
-    // 1) 공간 해시 재구성
+    // 1) 공간 해시 재구성 + 공격자 수 재집계 (누적 오차 방지)
     this.hash.clear();
-    for (const s of this.soldiers) if (s.alive) this.hash.insert(s);
+    for (const s of this.soldiers) {
+      s.attackerCount = 0;
+      if (s.alive) this.hash.insert(s);
+    }
+    for (const s of this.soldiers) {
+      const t = s.target;
+      if (s.alive && t && t.alive) t.attackerCount++;
+    }
 
     // 2) 부대 AI/명령 → 병사 목표 설정
     for (const u of this.units) u.update(dt, this);
@@ -51,7 +102,7 @@ export class Battle implements UnitWorld {
       const dz = s.position.z - cam.z;
       const d2 = dx * dx + dz * dz;
       s.lodStride = d2 < 60 * 60 ? 1 : d2 < 110 * 110 ? 2 : 4;
-      s.update(dt, resolveMeleeHit);
+      s.update(dt, resolveMeleeHit, this);
     }
 
     // 4) 겹침 분리

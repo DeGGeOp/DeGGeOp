@@ -16,6 +16,13 @@ export type OrderKind = 'hold' | 'move' | 'attack';
 /** 부대가 적을 찾을 때 쓰는 질의 인터페이스 (Battle이 구현) */
 export interface UnitWorld {
   nearestEnemy(x: number, z: number, r: number, team: Team): Soldier | null;
+  /**
+   * (x,z) 반경 r에서 s가 노릴 적: 거리 + 이미 붙은 공격자 수 페널티가 가장 작은 적.
+   * 공격자 상한이 찬 적은 제외 (s의 현재 목표는 예외).
+   */
+  findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null;
+  /** findTarget과 같은 기준의 점수 (낮을수록 좋음) */
+  targetScore(s: Soldier, t: Soldier): number;
 }
 
 let nextId = 1;
@@ -51,6 +58,9 @@ export class Unit {
   stamina = 100;
 
   readonly center = new THREE.Vector3();
+  /** 이번 프레임에 목표를 잡고 싸우는 병사 수 */
+  fightingCount = 0;
+  private fighters: Soldier[] = [];
   aliveCount = 0;
   /** 사망자 발생 이후 UI 갱신용 버전 번호 */
   version = 0;
@@ -224,11 +234,16 @@ export class Unit {
     if (!this.alive) return;
 
     // 사상자 발생 시 빈자리 메우기 (교전 중이 아닐 때, 너무 자주 하지 않게)
+    // 앞줄이 죽으면 뒷줄이 앞으로 나와 빈자리를 채우도록 슬롯 재배정
     this.reformTimer -= dt;
-    if (this.reformDirty && this.reformTimer <= 0 && !this.engaged) {
-      this.reformTimer = 2;
+    if (this.reformDirty && this.reformTimer <= 0) {
+      this.reformTimer = 0.8;
       this.reassign();
     }
+
+    this.fighters.length = 0;
+    for (const s of this.soldiers) if (s.alive && s.target && s.target.alive) this.fighters.push(s);
+    this.fightingCount = this.fighters.length;
 
     if (this.order === 'attack') this.updateAttackOrder(dt);
 
@@ -270,7 +285,10 @@ export class Unit {
   /** 대기: 진형 완성 전엔 자리 잡기만, 완성 후엔 슬롯 근처에서만 교전 */
   private updateHold(dt: number, world: UnitWorld) {
     const { slotTolerance, formedRatio } = CONFIG.formation;
-    const { holdEngageRadius, holdLeash } = CONFIG.combat;
+    // 창병은 2열 찌르기가 가능하므로 뒷줄도 교전 반경에 들어오게
+    const extra = this.type.weapon === 'spear' ? CONFIG.combat.spearSecondRankReach : 0;
+    const holdEngageRadius = CONFIG.combat.holdEngageRadius + extra;
+    const holdLeash = CONFIG.combat.holdLeash + extra;
     const slots = this.slots;
 
     if (!this.formed) {
@@ -295,13 +313,15 @@ export class Unit {
       }
       s.canAttack = true;
       s.goalSpeed = Math.max(s.goalSpeed, this.type.walkSpeed * 0.8);
-      // 기존 목표가 여전히 사슬(leash) 안이면 유지, 아니면 주기적으로 재탐색
+      // 목표가 사슬(leash) 밖이면 놓아줌. 주기적으로 더 한가한 적이 있는지 재평가
       if (s.target && (!s.target.alive || distXZ(s.target.position, p) > holdLeash)) s.target = null;
       s.retargetTimer -= dt;
-      if (!s.target && s.retargetTimer <= 0) {
-        s.retargetTimer = 0.25;
-        const e = world.nearestEnemy(p.x, p.z, holdEngageRadius, this.team);
-        if (e && distXZ(e.position, p) <= holdLeash) s.target = e;
+      if (s.retargetTimer <= 0) {
+        s.retargetTimer = s.target ? 0.6 + Math.random() * 0.3 : 0.25;
+        const e = world.findTarget(s, p.x, p.z, holdEngageRadius);
+        if (e && e !== s.target && distXZ(e.position, p) <= holdLeash) {
+          if (!s.target || world.targetScore(s, e) < world.targetScore(s, s.target) - 0.8) s.target = e;
+        }
       }
     }
   }
@@ -333,15 +353,16 @@ export class Unit {
         if (s.target && !s.target.alive) s.target = null;
         s.retargetTimer -= dt;
         if (s.retargetTimer <= 0) {
-          s.retargetTimer = 0.3 + Math.random() * 0.2;
-          // 가까운 적으로 갈아탐 (현재 목표보다 확실히 가까울 때만)
-          const e = world.nearestEnemy(s.position.x, s.position.z, engageSearchRadius, this.team);
-          if (e && (!s.target || distXZ(e.position, s.position) < distXZ(s.target.position, s.position) - 0.8))
+          s.retargetTimer = (s.target ? 0.6 : 0.3) + Math.random() * 0.25;
+          // 공격자 상한이 남은 적 중 가까운 쪽 → 정면이 꽉 차면 자연히 측면으로 돌아감
+          const e = world.findTarget(s, s.position.x, s.position.z, engageSearchRadius);
+          if (e && e !== s.target && (!s.target || world.targetScore(s, e) < world.targetScore(s, s.target) - 0.8))
             s.target = e;
         }
-        if (s.target) anyTarget = true;
-        s.goal = s.target ? null : this.slots[s.slotIndex];
-        s.goalFacing = this.formation.facing;
+        if (s.target) {
+          anyTarget = true;
+          s.goal = null;
+        } else this.supportGoal(s);
       }
       if (anyTarget) this.noEnemyTimer = 0;
       else {
@@ -363,6 +384,40 @@ export class Unit {
       s.goal = this.slots[s.slotIndex];
       s.goalFacing = this.formation.facing;
     }
+  }
+
+  /**
+   * 노릴 적이 없는 병사: 가장 가까운 "싸우는 아군" 바로 뒤로 가서 밀어주는 자세.
+   * 싸우는 아군이 없거나 멀면 자기 슬롯으로.
+   */
+  private supportGoal(s: Soldier) {
+    let best: Soldier | null = null;
+    let bestD = 15 * 15;
+    for (const f of this.fighters) {
+      const dx = f.position.x - s.position.x;
+      const dz = f.position.z - s.position.z;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) {
+        bestD = d;
+        best = f;
+      }
+    }
+    if (!best || !best.target) {
+      s.goal = this.slots[s.slotIndex];
+      s.goalFacing = this.formation.facing;
+      return;
+    }
+    const t = best.target;
+    let dx = t.position.x - best.position.x;
+    let dz = t.position.z - best.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const g = s.supportPoint;
+    g.x = best.position.x - dx * 0.95;
+    g.z = best.position.z - dz * 0.95;
+    s.goal = g;
+    s.goalFacing = Math.atan2(dx, dz);
   }
 
   /** 대형 앞줄 중심 등 UI용 */
