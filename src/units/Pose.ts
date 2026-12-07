@@ -20,6 +20,7 @@ export interface Pose {
   torsoYaw: number;
   torsoRoll: number;
   headPitch: number;
+  headYaw: number;
   hipL: number;
   hipR: number;
   hipAbdL: number;
@@ -47,6 +48,7 @@ export function createPose(): Pose {
     torsoYaw: 0,
     torsoRoll: 0,
     headPitch: 0,
+    headYaw: 0,
     hipL: 0,
     hipR: 0,
     hipAbdL: 0,
@@ -64,7 +66,8 @@ export function createPose(): Pose {
   };
 }
 
-const KEYS = Object.keys(createPose()) as (keyof Pose)[];
+export const POSE_KEYS = Object.keys(createPose()) as (keyof Pose)[];
+const KEYS = POSE_KEYS;
 
 /** out = a + (b - a) * t */
 export function lerpPose(a: Pose, b: Pose, t: number, out: Pose): Pose {

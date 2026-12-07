@@ -49,7 +49,14 @@ src/
 │  ├─ Unit.ts              부대: 명령(대기/이동/공격), 진형 완성 판정, 교전
 │  ├─ Soldier.ts           병사: 이동, 공격/피격/사망 애니메이션
 │  ├─ Formation.ts         직사각형 대형 슬롯 계산, 슬롯 배정
-│  ├─ Stickman.ts / Pose.ts / Animations.ts / Weapons.ts / Materials.ts
+│  ├─ Stickman.ts / Pose.ts / Weapons.ts / Materials.ts
+├─ animations/             ★ 모션 데이터 (새 모션 = defineClip 한 번)
+│  ├─ Clip.ts              키프레임 클립, easing, 블렌드 인/아웃, ClipPlayer
+│  ├─ locomotion.ts        대기/걷기/달리기/가드 자세 (절차적)
+│  ├─ attacks.ts           무기별 공격 클립 (검 3종, 창 3종 …)
+│  ├─ reactions.ts         방패 막기, 창대 쳐내기, 피하기, 피격 반응
+│  ├─ idle.ts              잔동작 (무기 고쳐잡기, 두리번, 들썩임 …)
+│  └─ death.ts             사망 포즈
 ├─ combat/Melee.ts         근접 명중/피해 판정, 병과 상성
 ├─ ai/                     (캠페인 단계) 적 전술 AI
 └─ ui/                     깃발(Flags), 명령창(CommandPanel), HUD, 아이콘, CSS
@@ -59,6 +66,11 @@ src/
 
 - [x] 1단계: Vite+TS+Three.js 세팅, 맵, RTS 카메라, 졸라맨 + 걷기 애니메이션
 - [x] **2단계: 명령 시스템** — 30명 부대·대형, 부대 깃발, 선택, 하단 명령창(대기/이동/공격/달리기/특수능력), 대기 진형 드래그 + 미리보기 + 진형 완성 판정, 기본 근접전(창병·검병, 체력, 사망), InstancedMesh 렌더링, 모바일 입력(Pointer Events, 핀치/회전, 가로 모드 안내)
+- [x] 2.1 개선: 둥글통통한 마네킹 외형 (squash & stretch)
+- [x] 2.2 개선: 키프레임 모션 시스템(`src/animations/`), 블렌딩·easing, 무기별 공격 3종, 가드 자세·잔동작·옆걸음, 방향별 피격·넉백·방패 막기, 개체별 속도/체격 차이, 창 양손 IK, 거리 LOD
+- [ ] 2.3 개선: 교전 슬롯 (노는 병사 해결, 뒷줄 채우기, 창병 2열 공격)
+- [ ] 2.4 개선: 사망 모션 6종+, 머리 분리, 래그돌, 시체 가라앉기
+- [ ] 2.5 개선: 킬 모션 (처형 연출)
 - [ ] 3단계: 스태미나 시스템 (소모/회복/5단계 효율, 애니메이션 감속) + 궁병(포물선 화살) + 기병(말, 달리기 돌격 보너스)
 - [ ] 4단계: 캠페인 1스테이지 — 소개 → 모병 → 배치 → 전투 → 결과, 적 AI, 승패 판정, localStorage 저장
 - [ ] 5단계: 사기/패주, 측면·후방 보너스, 상성 마무리

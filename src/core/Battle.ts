@@ -43,8 +43,16 @@ export class Battle implements UnitWorld {
     // 2) 부대 AI/명령 → 병사 목표 설정
     for (const u of this.units) u.update(dt, this);
 
-    // 3) 병사 이동/공격
-    for (const s of this.soldiers) if (s.visible) s.update(dt, resolveMeleeHit);
+    // 3) 병사 이동/공격 (+ 거리 LOD: 먼 병사는 포즈를 덜 자주 계산)
+    const cam = camera.position;
+    for (const s of this.soldiers) {
+      if (!s.visible) continue;
+      const dx = s.position.x - cam.x;
+      const dz = s.position.z - cam.z;
+      const d2 = dx * dx + dz * dz;
+      s.lodStride = d2 < 60 * 60 ? 1 : d2 < 110 * 110 ? 2 : 4;
+      s.update(dt, resolveMeleeHit);
+    }
 
     // 4) 겹침 분리
     this.separate();

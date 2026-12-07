@@ -1,27 +1,33 @@
 import { CONFIG } from '../core/config';
+import { Clip } from '../animations/Clip';
 import { Soldier } from '../units/Soldier';
 
 /**
- * 근접 타격 판정.
+ * 근접 타격 판정 (공격 클립의 hitTime 순간 호출).
  * 명중률 = 기본 + (공격 기술 - 방어 기술)/100, 범위 제한.
- * 피해 = 기본 피해 × 병과 상성 배율 × (0.85~1.15).
+ * 피해 = 기본 피해 × 병과 상성 × 공격 변형 배율 × (0.85~1.15).
+ * 빗나가면 방어자가 막기/피하기 모션을 재생.
  */
-export function resolveMeleeHit(att: Soldier, def: Soldier) {
+export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   if (!att.alive || !def.alive) return;
   const dx = def.position.x - att.position.x;
   const dz = def.position.z - att.position.z;
-  // 휘두르는 사이 상대가 멀어졌으면 빗나감
-  if (dx * dx + dz * dz > (att.reachDist + 0.5) ** 2) return;
+  const reach = att.reachDist * (clip.meta.reachMul ?? 1) + 0.5;
+  // 휘두르는 사이 상대가 멀어졌으면 허공을 가름
+  if (dx * dx + dz * dz > reach * reach) return;
 
   const c = CONFIG.combat;
   const atkEff = att.unit.efficiency;
   const defEff = def.unit.efficiency;
   const attack = att.type.attack * atkEff;
-  const defense = def.type.defense * defEff;
+  // 상대가 공격 중이면 방어가 약해짐
+  const defense = def.type.defense * defEff * (def.attacking ? 0.75 : 1);
   const chance = Math.min(c.maxHitChance, Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100));
-  if (Math.random() > chance) return;
-
+  if (Math.random() > chance) {
+    def.onDefended(att);
+    return;
+  }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
-  const dmg = att.type.damage * bonus * atkEff * (0.85 + Math.random() * 0.3);
-  def.takeHit(dmg, att);
+  const dmg = att.type.damage * bonus * (clip.meta.damageMul ?? 1) * atkEff * (0.85 + Math.random() * 0.3);
+  def.takeHit(dmg, att, clip.meta.knockback ?? 0);
 }

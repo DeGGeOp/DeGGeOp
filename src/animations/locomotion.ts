@@ -1,7 +1,7 @@
-import { Pose } from './Pose';
+import { Pose } from '../units/Pose';
 
 /**
- * 상태별 포즈 생성 함수들 (절차적).
+ * 이동 포즈 (절차적, 주기 함수). 공격/반응 같은 일회성 모션은 키프레임 클립(Clip.ts)으로.
  * phase: 보행 주기 위상(라디안). 이동 거리 / 보폭 으로 진행시켜
  *        발이 미끄러지지 않게 한다.
  */
@@ -49,6 +49,7 @@ function applyStance(p: Pose, stance: WeaponStance, armSwing: number) {
 }
 
 export function idlePose(out: Pose, time: number, stance: WeaponStance): Pose {
+  out.headYaw = 0;
   out.bodyLift = 0;
   const breath = Math.sin(time * 1.6);
   out.pelvisY = breath * 0.004;
@@ -78,6 +79,7 @@ export function idlePose(out: Pose, time: number, stance: WeaponStance): Pose {
 }
 
 export function walkPose(out: Pose, phase: number, stance: WeaponStance): Pose {
+  out.headYaw = 0;
   out.bodyLift = 0;
   const s = Math.sin(phase);
   const c = Math.cos(phase);
@@ -111,6 +113,7 @@ export function walkPose(out: Pose, phase: number, stance: WeaponStance): Pose {
 }
 
 export function runPose(out: Pose, phase: number, stance: WeaponStance): Pose {
+  out.headYaw = 0;
   out.bodyLift = 0;
   const s = Math.sin(phase);
   const c = Math.cos(phase);
@@ -140,94 +143,62 @@ export function runPose(out: Pose, phase: number, stance: WeaponStance): Pose {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// 전투 애니메이션 (기존 포즈 위에 덧씌움)
-// ---------------------------------------------------------------------------
 
-function ss(a: number, b: number, t: number) {
-  const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return x * x * (3 - 2 * x);
-}
-
-/** 준비(wind) → 타격(strike) → 복귀 3단 보간 */
-function key3(base: number, wind: number, strike: number, t: number) {
-  const w = ss(0, 0.45, t);
-  const s = ss(0.45, 0.58, t);
-  const r = ss(0.62, 1, t);
-  let v = base + (wind - base) * w;
-  v = v + (strike - v) * s;
-  v = v + (base - v) * r;
-  return v;
-}
-
-/** t: 0..1 공격 진행도 (0.5 부근이 타격 순간) */
-export function applyAttack(p: Pose, stance: WeaponStance, t: number) {
+/**
+ * 전투 대기(가드) 자세: 무릎을 굽히고 무기를 앞으로.
+ * seed/time으로 체중 이동·들썩임을 만들어 병사마다 다르게 흔들린다.
+ */
+export function guardPose(out: Pose, time: number, seed: number, stance: WeaponStance): Pose {
+  const sway = Math.sin(time * 1.7 + seed * 6.28); // 좌우 체중 이동
+  const bob = Math.sin(time * 3.4 + seed * 3.1); // 들썩임
+  out.bodyLift = 0;
+  out.bodyPitch = 0;
+  out.bodyRoll = 0;
+  out.pelvisY = -0.05 + bob * 0.012;
+  out.squash = bob * 0.025;
+  out.torsoPitch = 0.16 + bob * 0.02;
+  out.torsoRoll = -sway * 0.05;
+  out.torsoYaw = Math.sin(time * 0.9 + seed * 2) * 0.08;
+  out.headPitch = -0.12;
+  out.headYaw = Math.sin(time * 0.6 + seed * 5) * 0.15;
+  // 다리: 앞뒤로 벌리고 체중이 실리는 쪽 무릎이 더 굽음
+  out.hipL = 0.32;
+  out.hipR = -0.12;
+  out.kneeL = 0.38 + sway * 0.08;
+  out.kneeR = 0.32 - sway * 0.08;
+  out.hipAbdL = 0.12 + sway * 0.03;
+  out.hipAbdR = 0.12 - sway * 0.03;
   switch (stance) {
     case 'sword':
-      // 머리 위로 들어 올렸다가 대각선으로 내려치기
-      p.shoulderR = key3(p.shoulderR, 2.5, 0.45, t);
-      p.elbowR = key3(p.elbowR, 1.5, 0.15, t);
-      p.shoulderAbdR = key3(p.shoulderAbdR, 0.5, -0.1, t);
-      p.torsoYaw = key3(p.torsoYaw, 0.35, -0.4, t);
-      p.torsoPitch = key3(p.torsoPitch, -0.05, 0.3, t);
-      p.shoulderL = key3(p.shoulderL, 0.8, 0.5, t);
+      out.shoulderR = 0.7 + bob * 0.04;
+      out.elbowR = 1.15;
+      out.shoulderAbdR = 0.25;
+      out.shoulderTwistR = 0;
+      out.shoulderL = 0.85;
+      out.elbowL = 1.25;
+      out.shoulderAbdL = 0.2;
+      out.shoulderTwistL = 0.55;
       break;
     case 'spear':
     case 'lance':
-      // 뒤로 당겼다가 앞으로 찌르기
-      p.shoulderR = key3(p.shoulderR, 0.0, 1.25, t);
-      p.elbowR = key3(p.elbowR, 1.8, 0.2, t);
-      p.shoulderL = key3(p.shoulderL, 0.55, 1.2, t);
-      p.elbowL = key3(p.elbowL, 0.9, 0.2, t);
-      p.torsoYaw = key3(p.torsoYaw, 0.25, -0.15, t);
-      p.torsoPitch = key3(p.torsoPitch, 0.0, 0.32, t);
-      p.hipL = key3(p.hipL, 0.1, 0.45, t);
-      p.kneeL = key3(p.kneeL, 0.15, 0.5, t);
+      out.shoulderR = 0.3 + bob * 0.03;
+      out.elbowR = 1.45;
+      out.shoulderAbdR = 0.3;
+      out.shoulderTwistR = 0;
+      out.shoulderL = 0.8;
+      out.elbowL = 0.6;
+      out.shoulderAbdL = 0.05;
+      out.shoulderTwistL = 0;
       break;
-    case 'bow':
-    case 'none':
-      // 주먹/활대로 휘두르기
-      p.shoulderL = key3(p.shoulderL, 1.6, 0.4, t);
-      p.elbowL = key3(p.elbowL, 1.2, 0.3, t);
-      p.torsoYaw = key3(p.torsoYaw, -0.3, 0.3, t);
-      break;
+    default:
+      out.shoulderR = 0.9;
+      out.elbowR = 1.6;
+      out.shoulderAbdR = 0.2;
+      out.shoulderTwistR = 0;
+      out.shoulderL = 0.9;
+      out.elbowL = 1.6;
+      out.shoulderAbdL = 0.2;
+      out.shoulderTwistL = 0;
   }
-}
-
-/** 피격 움찔 (k: 1 → 0 으로 감쇠) */
-export function applyHit(p: Pose, k: number) {
-  p.torsoPitch -= 0.35 * k;
-  p.headPitch -= 0.35 * k;
-  p.shoulderAbdL += 0.3 * k;
-  p.shoulderAbdR += 0.3 * k;
-  p.kneeL += 0.2 * k;
-  p.kneeR += 0.2 * k;
-}
-
-/** 쓰러진 최종 포즈 (dir: 1 = 뒤로, -1 = 앞으로) */
-export function deadPose(out: Pose, dir: number): Pose {
-  out.pelvisY = -0.02;
-  out.squash = -0.04;
-  out.bodyPitch = -1.5 * dir;
-  out.bodyRoll = 0.08 * dir;
-  out.bodyLift = 0.22;
-  out.torsoPitch = 0;
-  out.torsoYaw = 0.15;
-  out.torsoRoll = 0;
-  out.headPitch = 0.2 * dir;
-  out.hipL = 0.35;
-  out.hipR = 0.1;
-  out.hipAbdL = 0.15;
-  out.hipAbdR = 0.25;
-  out.kneeL = 0.6;
-  out.kneeR = 0.15;
-  out.shoulderL = 0.9 * dir;
-  out.shoulderR = 1.6 * dir;
-  out.shoulderAbdL = 0.9;
-  out.shoulderAbdR = 0.6;
-  out.shoulderTwistL = 0;
-  out.shoulderTwistR = 0;
-  out.elbowL = 0.4;
-  out.elbowR = 0.2;
   return out;
 }

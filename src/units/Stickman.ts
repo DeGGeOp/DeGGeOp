@@ -227,8 +227,14 @@ export class Stickman {
     }
   }
 
-  /** 포즈(관절 각도)를 리그에 적용 */
-  applyPose(p: Pose) {
+  /** 창 자루 위 왼손이 잡을 지점 (창 로컬 좌표) */
+  private static readonly SPEAR_GRIP = new THREE.Vector3(0, -0.42, 0);
+
+  /**
+   * 포즈(관절 각도)를 리그에 적용.
+   * ik=true 이고 창을 든 경우, 왼팔은 2본 IK로 창 자루를 잡도록 보정한다.
+   */
+  applyPose(p: Pose, ik = true) {
     this.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
     this.body.position.y = p.bodyLift;
     // 몸통 출렁임: 세로로 늘면 가로로 줄어 부피 유지
@@ -237,7 +243,7 @@ export class Stickman {
     this.pelvis.position.y = PELVIS_HEIGHT + p.pelvisY;
 
     this.torso.rotation.set(p.torsoPitch, p.torsoYaw, p.torsoRoll, 'YXZ');
-    this.head.rotation.x = p.headPitch - p.torsoPitch * 0.5;
+    this.head.rotation.set(p.headPitch - p.torsoPitch * 0.5, p.headYaw, 0, 'YXZ');
     this.head.position.y = HEAD_Y * (1 + sq * 0.8);
 
     // 어깨: X = 앞뒤(앞이 음수), Z = 벌리기(왼쪽 +), Y = 비틀기(안쪽 +)
@@ -254,5 +260,46 @@ export class Stickman {
     // 발은 대략 수평 유지
     this.footL.rotation.x = p.hipL - p.kneeL;
     this.footR.rotation.x = p.hipR - p.kneeR;
+
+    if (ik && this.weapon === 'spear' && this.weaponObjs[0]) this.solveLeftArmTo(this.weaponObjs[0], Stickman.SPEAR_GRIP);
+  }
+
+  /** 왼팔 2본 IK: 왼손이 obj 로컬 좌표 point에 닿도록 어깨/팔꿈치 회전 설정 */
+  private solveLeftArmTo(obj: THREE.Object3D, point: THREE.Vector3) {
+    const v = IK.v;
+    this.torso.updateMatrixWorld(true);
+    IK.inv.copy(this.torso.matrixWorld).invert();
+    v.copy(point).applyMatrix4(obj.matrixWorld).applyMatrix4(IK.inv).sub(this.shoulderL.position);
+    const a = UPPER_ARM;
+    const b = FOREARM + 0.03;
+    const d = THREE.MathUtils.clamp(v.length(), Math.abs(a - b) + 0.02, a + b - 0.002);
+    v.normalize();
+    // 팔꿈치 굽힘 (0 = 일자)
+    const cosInner = (a * a + b * b - d * d) / (2 * a * b);
+    const e = Math.PI - Math.acos(THREE.MathUtils.clamp(cosInner, -1, 1));
+    this.elbowL.rotation.set(-e, 0, 0);
+    // 어깨 기준 손 위치 방향 (팔꿈치 굽힘 반영) → 목표 방향으로 회전
+    IK.hand.set(0, -a - b * Math.cos(e), b * Math.sin(e)).normalize();
+    IK.q1.setFromUnitVectors(IK.hand, v);
+    // 팔꿈치가 아래·바깥을 향하도록 목표축 기준으로 비틀기
+    IK.elbow.set(0, -a, 0).applyQuaternion(IK.q1);
+    IK.elbow.addScaledVector(v, -IK.elbow.dot(v));
+    IK.pole.copy(IK.POLE).addScaledVector(v, -IK.POLE.dot(v));
+    const ang = Math.atan2(IK.cross.crossVectors(IK.elbow, IK.pole).dot(v), IK.elbow.dot(IK.pole));
+    IK.q2.setFromAxisAngle(v, ang);
+    this.shoulderL.quaternion.copy(IK.q2.multiply(IK.q1));
   }
 }
+
+/** IK 계산용 임시 객체 (할당 방지) */
+const IK = {
+  v: new THREE.Vector3(),
+  hand: new THREE.Vector3(),
+  elbow: new THREE.Vector3(),
+  pole: new THREE.Vector3(),
+  cross: new THREE.Vector3(),
+  POLE: new THREE.Vector3(0.7, -1, -0.4).normalize(),
+  inv: new THREE.Matrix4(),
+  q1: new THREE.Quaternion(),
+  q2: new THREE.Quaternion(),
+};

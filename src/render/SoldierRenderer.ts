@@ -107,7 +107,8 @@ export class SoldierRenderer {
       const root = t.rig.root;
       root.position.copy(s.position);
       root.rotation.set(0, s.heading, 0);
-      t.rig.applyPose(s.pose);
+      root.scale.set(s.scaleW, s.scaleH, s.scaleW);
+      t.rig.applyPose(s.pose, s.alive);
       root.updateMatrixWorld(true);
       for (const part of t.parts) {
         const b = part.batch;
