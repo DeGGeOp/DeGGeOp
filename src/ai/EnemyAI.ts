@@ -1,4 +1,5 @@
-import { MAP_HALF } from '../core/Terrain';
+import { CONFIG } from '../core/config';
+import { cellIndex, currentMap, getHeight, isImpassable, MAP_HALF, terrainAt, terrainInfo, TT } from '../core/Terrain';
 import { formationCenter, formationFromCenter } from '../units/Formation';
 import { Team } from '../units/Materials';
 import { Unit } from '../units/Unit';
@@ -13,6 +14,8 @@ import { Unit } from '../units/Unit';
  *  궁병: 적 보병·기병이 붙으면 뒤로 물러나고, 화살이 떨어지면 근접.
  *  기병: 궁병 → 교전 중인 적의 측후방 순으로 노림, 창병은 피함.
  *        오래 붙잡혀 있으면 빠졌다가 다시 돌격 (치고 빠지기).
+ *  지형: 초반에 요충지(고지)를 먼저 차지, 궁병은 근처 높은 곳에 자리,
+ *        기병은 숲·습지·여울에 있는 적을 피함, 숲에 숨은 적은 보이지 않음.
  */
 
 type CavState = 'wait' | 'attack' | 'withdraw';
@@ -50,7 +53,36 @@ export class EnemyAI {
   }
 
   private foes() {
-    return this.units().filter((u) => u.team !== this.team && u.alive && !u.routing);
+    // 숲에 숨은 적은 모름
+    return this.units().filter((u) => u.team !== this.team && u.alive && !u.routing && !u.hidden);
+  }
+
+  private terrainDone = false;
+
+  /** 초반 지형 판단: 요충지 선점, 궁병 고지 배치 (한 번) */
+  private thinkTerrain(mine: Unit[], foes: Unit[]) {
+    this.terrainDone = true;
+    const cx = foes.reduce((a, f) => a + f.center.x, 0) / foes.length;
+    const cz = foes.reduce((a, f) => a + f.center.z, 0) / foes.length;
+    const taken = new Set<Unit>();
+    // 요충지: 우리가 적보다 가까우면 가장 가까운 보병이 올라가 대기
+    for (const k of currentMap().keyPoints) {
+      const inf = mine.filter((u) => !u.type.ranged && !u.isCavalry && !taken.has(u));
+      if (!inf.length) break;
+      const best = inf.sort((a, b) => Math.hypot(a.center.x - k.x, a.center.z - k.z) - Math.hypot(b.center.x - k.x, b.center.z - k.z))[0];
+      const dMine = Math.hypot(best.center.x - k.x, best.center.z - k.z);
+      const dFoe = Math.min(...foes.map((f) => Math.hypot(f.center.x - k.x, f.center.z - k.z)));
+      if (dMine > 130 || dMine > dFoe * 1.1) continue;
+      taken.add(best);
+      best.orderHold(formationFromCenter(k.x, k.z, Math.atan2(cx - k.x, cz - k.z), best.formation.cols, best.aliveCount, best.type.spacingX, best.type.spacingZ));
+    }
+    // 궁병: 근처(35m) 가장 높은 탁 트인 곳 (숲은 명중률이 떨어지므로 제외)
+    for (const u of mine) {
+      if (!u.type.ranged) continue;
+      const spot = highSpot(u.center.x, u.center.z, 35);
+      if (!spot || spot.h - getHeight(u.center.x, u.center.z) < 1) continue;
+      u.orderHold(formationFromCenter(spot.x, spot.z, Math.atan2(cx - spot.x, cz - spot.z), u.formation.cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
+    }
   }
 
   private m(u: Unit): Memo {
@@ -72,6 +104,7 @@ export class EnemyAI {
     const foes = this.foes();
     if (!mine.length || !foes.length) return;
     if (!this.startAlive) this.startAlive = mine.reduce((a, u) => a + u.aliveCount, 0);
+    if (!this.terrainDone && !this.advancing) this.thinkTerrain(mine, foes);
 
     if (!this.advancing) this.advancing = this.shouldAdvance(mine, foes);
 
@@ -114,6 +147,10 @@ export class EnemyAI {
       const theirs = f.type.bonusVs[u.type.id] ?? 1;
       s += (theirs - 1) * 25; // 상성 나쁘면 감점
       if (avoidSpears && f.type.id === 'spear') s += 60;
+      // 기병: 돌격이 안 먹히는 지형(숲·습지·여울)의 적은 피함
+      if (u.isCavalry && terrainInfo(f.terrainType).charge < CONFIG.terrain.breakthroughMinCharge) s += 70;
+      // 고지의 적은 덜 매력적
+      if (f.center.y - u.center.y > CONFIG.terrain.slope.highGroundDiff) s += 15;
       s += (load.get(f) ?? 0) * 12;
       // 이미 우리와 싸우는 적 (협공)
       if (f.fightingCount > 0) s -= 6;
@@ -223,10 +260,10 @@ export class EnemyAI {
     // 목표: 궁병 > 교전 중인 적 (측후방) > 진격 시 아무나(창병 회피)
     let target: Unit | null = null;
     // 가는 길에 적 보병(특히 창병)이 막고 있지 않은 궁병만
-    const open = archers.filter((a) => !this.blocked(u, a, foes)).sort((a, b) => dist(a, u) - dist(b, u));
+    const open = archers.filter((a) => !this.blocked(u, a, foes) && terrainInfo(a.terrainType).charge >= CONFIG.terrain.breakthroughMinCharge).sort((a, b) => dist(a, u) - dist(b, u));
     if (open.length) target = open[0];
     else {
-      const engaged = foes.filter((f) => f.fightingCount > f.aliveCount * 0.3 && f.type.id !== 'spear');
+      const engaged = foes.filter((f) => f.fightingCount > f.aliveCount * 0.3 && f.type.id !== 'spear' && terrainInfo(f.terrainType).charge >= CONFIG.terrain.breakthroughMinCharge);
       if (engaged.length) target = engaged.sort((a, b) => dist(a, u) - dist(b, u))[0];
       else if (this.advancing) target = this.pick(u, foes, load, true);
     }
@@ -315,3 +352,22 @@ function distToGoal(u: Unit) {
   return (u.center.x - g.x) ** 2 + (u.center.z - g.z) ** 2;
 }
 
+
+/** (x,z) 반경 r 안에서 가장 높은 탁 트인 곳 (숲·습지·여울·이동불가 제외) */
+function highSpot(x: number, z: number, r: number): { x: number; z: number; h: number } | null {
+  let best: { x: number; z: number; h: number } | null = null;
+  const lim = MAP_HALF - 20;
+  for (let dz = -r; dz <= r; dz += 5) {
+    for (let dx = -r; dx <= r; dx += 5) {
+      if (dx * dx + dz * dz > r * r) continue;
+      const px = x + dx;
+      const pz = z + dz;
+      if (Math.abs(px) > lim || Math.abs(pz) > lim) continue;
+      const t = terrainAt(px, pz);
+      if (t === TT.Forest || t === TT.Mud || t === TT.Ford || isImpassable(cellIndex(px, pz))) continue;
+      const h = getHeight(px, pz) - Math.hypot(dx, dz) * 0.01;
+      if (!best || h > best.h) best = { x: px, z: pz, h };
+    }
+  }
+  return best;
+}

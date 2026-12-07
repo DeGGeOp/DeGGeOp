@@ -1,5 +1,7 @@
 import { moraleState, staminaStage } from '../core/config';
+import { terrainInfo } from '../core/Terrain';
 import { Unit } from '../units/Unit';
+import { terrainEffects } from './TerrainText';
 import { unitIcon } from './Icons';
 
 export type CommandMode = 'hold' | 'move' | 'attack';
@@ -97,7 +99,15 @@ export class CommandPanel {
         : '';
     const formedTxt =
       first.order === 'hold' ? (live.every((u) => u.formed) ? '진형 완성' : '진형 갖추는 중') : cavTxt || (first.engaged ? '교전 중' : '');
-    const key = [live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
+    // 지형 (첫 부대 기준)
+    const ti = terrainInfo(first.terrainType);
+    const tMods = terrainEffects(ti).filter((t) => t !== '기준 지형');
+    if (first.highGround > 0) tMods.unshift('⛰ 고지: 근접 공·방 +10% · 사기 보너스');
+    else if (first.highGround < 0) tMods.unshift('저지: 고지의 적이 유리');
+    if (first.tUp > 0.08) tMods.push('오르막: 느림·스태미나 소모↑');
+    if (first.hidden) tMods.push('👁 숲에 숨음');
+    const terrTxt = `${ti.icon} ${ti.name}`;
+    const key = [terrTxt, tMods.join(), live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
     if (key === this.key) return;
     this.key = key;
     this.root.classList.add('open');
@@ -114,6 +124,7 @@ export class CommandPanel {
         <div class="bar" title="${flank ? `측면·후방에서 공격받는 중 (${flank}명)` : ''}"><label>사기</label><i style="--v:${morale.toFixed(0)}%;--c:${ms.color}"></i><em style="color:${ms.color}">${ms.name}${flank ? ' ⚠' : ''}</em></div>
         <div class="bar" title="${act} · 효율 ${Math.round(st.efficiency * 100)}%"><label>${cav.length === live.length ? '기수' : '스태미나'}</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
         ${horse >= 0 ? `<div class="bar" title="말 스태미나: 이동 속도·돌격력"><label>말</label><i style="--v:${horse.toFixed(0)}%;--c:${hst.color}"></i><em style="color:${hst.color}">${hst.name}</em></div>` : ''}
+        <div class="cp-terrain" title="${tMods.join(' · ')}"><label>지형</label><b>${terrTxt}</b> <span>${tMods.join(' · ') || '효과 없음'}</span></div>
         ${act ? `<div class="cp-act">${act} · 효율 ${Math.round(st.efficiency * 100)}%</div>` : ''}
       </div>`;
 

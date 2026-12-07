@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, cavTurnRadius, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
-import { getHeight, MAP_HALF } from '../core/Terrain';
+import { getHeight, MAP_HALF, TERRAIN_COUNT, terrainInfo, terrainMix } from '../core/Terrain';
+import { findPath, needsPath } from '../core/Pathfind';
 import {
   assignSlots,
   computeSlots,
@@ -68,6 +69,10 @@ interface NavState {
   wheelT: number;
   /** 재정비 exit 경과 시간 */
   exitT: number;
+  /** 지형 우회 웨이포인트 */
+  wpOn: boolean;
+  wpx: number;
+  wpz: number;
   /** 적과 붙은 채 큰 방향 전환이 필요 → 근접전 전환 요청 */
   wantStand: boolean;
   /** 현재 대형 중심 (개별 회전 시작 위치) */
@@ -184,6 +189,29 @@ export class Unit {
   // --- 기병 기동 (공격 명령): 대형 전체가 하나의 '앵커'를 따라 곡선으로 달림 ---
   /** 앵커(대형 앞줄 중앙)의 기동 상태. 실제 갱신과 디버그 경로 예측이 같은 navStep 을 씀 */
   private nav: NavState | null = null;
+  // --- 지형 (0.5초마다 병사들 칸 정보를 모아 갱신) ---
+  private terrainT = 0;
+  /** 병사가 가장 많이 서 있는 지형 타입 */
+  terrainType = 0;
+  /** 스태미나 소모 배율 (지형 × 오르막) / 회복 배율 / 초당 사기 하락 / 방어 배율 */
+  tStamina = 1;
+  tRecover = 1;
+  tMoraleDrain = 0;
+  tDefense = 1;
+  /** 돌진력 평균 (기병 돌파 조건) */
+  tCharge = 1;
+  /** 평균 오르막 경사 (UI) */
+  tUp = 0;
+  /** 근처 적보다 높은 곳(+1) / 낮은 곳(-1) / 비슷(0) */
+  highGround = 0;
+  /** 숲에 숨어 적에게 잘 안 보임 (가까운 적이 없을 때) */
+  hidden = false;
+  /** 지형 경로 (웨이포인트). tx,tz = 이 경로를 계산한 목표 지점 */
+  private route: { pts: number[]; i: number; tx: number; tz: number } | null = null;
+  private routeT = 0;
+  /** 보병 이동·대기: 최종 목적지 진형 / 지금 향하는 웨이포인트 */
+  private moveDest: Formation | null = null;
+  private curWp: { x: number; z: number } | null = null;
   /** 기병 이동(이동·대기 명령): 움직이는 앵커 + 최종 목적지 진형 */
   private travel: TravelState | null = null;
   private stallT = 0;
@@ -263,7 +291,7 @@ export class Unit {
   loseMorale(amount: number) {
     if (this.routing || amount <= 0 || !this.alive) return;
     const m = CONFIG.morale;
-    const k = (m.resist[this.type.id] ?? 1) * (1 + (1 - this.efficiency) * m.fatigueMul);
+    const k = (m.resist[this.type.id] ?? 1) * (1 + (1 - this.efficiency) * m.fatigueMul) * (this.highGround > 0 ? 1 - CONFIG.terrain.slope.highGroundMorale : 1);
     this.morale = Math.max(0, this.morale - amount * k);
   }
 
@@ -298,13 +326,88 @@ export class Unit {
       this.moraleScanT = 0.5;
       this.scanThreats(world);
     }
-    const drain = this.positionDrain + this.outnumberDrain;
+    const drain = this.positionDrain + this.outnumberDrain + this.tMoraleDrain;
     if (drain > 0) this.loseMorale(drain * dt);
     else if (this.fightingCount === 0 && !world.nearestEnemy(this.center.x, this.center.z, m.calmRadius, this.team))
       this.gainMorale(m.recover * dt);
     // 손실이 쌓이면 사기 상한이 내려가고, 현재 사기도 그쪽으로 끌려 내려감
     if (this.morale > this.moraleCap) this.morale = Math.max(this.moraleCap, this.morale - 6 * dt);
+    // 고지 우위: 사기가 조금씩 오름
+    if (this.highGround > 0 && drain === 0) this.gainMorale(CONFIG.terrain.slope.highGroundMoraleGain * dt);
     if (this.morale <= 0) this.beginRout();
+  }
+
+  /** 지형 효과 집계 (0.5초마다): 병사들이 선 칸 기준 평균 */
+  private updateTerrainStats(dt: number, world: UnitWorld) {
+    this.terrainT -= dt;
+    if (this.terrainT > 0) return;
+    this.terrainT = 0.5;
+    const sc = CONFIG.terrain.slope;
+    const cnt = TERRAIN_COUNT_BUF;
+    cnt.fill(0);
+    let n = 0, st = 0, rec = 0, mor = 0, def = 0, chg = 0, up = 0;
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      s.updateTerrainCell();
+      const info = terrainInfo(s.terrain);
+      cnt[s.terrain]++;
+      st += s.tStamina * (1 + Math.min(sc.upStaminaMax, s.upSlope * sc.upStaminaGain));
+      rec += info.recover ?? 1;
+      mor += info.moraleDrain ?? 0;
+      def += s.tDefense;
+      chg += s.chargeMul;
+      up += s.upSlope;
+      n++;
+    }
+    if (!n) return;
+    let best = 0;
+    for (let t = 1; t < cnt.length; t++) if (cnt[t] > cnt[best]) best = t;
+    this.terrainType = best;
+    this.tStamina = st / n;
+    this.tRecover = rec / n;
+    this.tMoraleDrain = mor / n;
+    this.tDefense = def / n;
+    this.tCharge = chg / n;
+    this.tUp = up / n;
+    // 고지: 가까운 적 부대와 높이 비교
+    let near: Unit | null = null;
+    let nd = 45;
+    for (const e of world.enemyUnits(this.team)) {
+      const d = distXZ(e.center, this.center);
+      if (d < nd) {
+        nd = d;
+        near = e;
+      }
+    }
+    const dh = near ? this.center.y - near.center.y : 0;
+    this.highGround = dh >= sc.highGroundDiff ? 1 : dh <= -sc.highGroundDiff ? -1 : 0;
+    // 은폐: 절반 이상이 숲이고 가까운 적 부대가 없음
+    const conceal = !!terrainInfo(best).conceal && cnt[best] >= n * 0.5;
+    let seen = false;
+    if (conceal) for (const e of world.enemyUnits(this.team)) if (distXZ(e.center, this.center) < CONFIG.terrain.concealRange) seen = true;
+    this.hidden = conceal && !seen;
+  }
+
+  /** 궁병 사거리: 높은 곳에서 쏘면 +20%, 낮은 곳에서 위로 쏘면 -15% */
+  rangeTo(target: Unit | null): number {
+    const r = this.type.ranged?.range ?? 0;
+    if (!target) return r;
+    const sc = CONFIG.terrain.slope;
+    const dh = this.center.y - target.center.y;
+    return r * (dh >= sc.highGroundDiff ? 1 + sc.archerHighRange : dh <= -sc.highGroundDiff ? 1 + sc.archerLowRange : 1);
+  }
+
+  /** 대형 간격 배율: 목적지 주변 지형(숲·바위지대는 조금 벌어짐) */
+  private spacingMulAt(f: Formation): number {
+    const cols = Math.min(f.cols, Math.max(1, this.aliveCount));
+    const w = (cols - 1) * (this.type.spacingX ?? CONFIG.formation.spacingX);
+    const d = formationDepth(this.aliveCount, cols, this.type.spacingZ);
+    const fx = Math.sin(f.facing);
+    const fz = Math.cos(f.facing);
+    terrainMix(f.frontX - fx * d * 0.5, f.frontZ - fz * d * 0.5, Math.max(4, Math.max(w, d) * 0.5), MIX_BUF);
+    let m = 0;
+    for (let t = 0; t < MIX_BUF.length; t++) m += MIX_BUF[t] * (terrainInfo(t).spacing ?? 1);
+    return m || 1;
   }
 
   /**
@@ -446,6 +549,10 @@ export class Unit {
   private clearLock() {
     this.nav = null;
     this.travel = null;
+    this.route = null;
+    this.routeT = 0;
+    this.moveDest = null;
+    this.curWp = null;
     this.standFight = false;
     for (const s of this.soldiers) {
       s.blocker = null;
@@ -465,6 +572,7 @@ export class Unit {
     const prev = this.formation;
     this.setFormation(f);
     this.startTravel(prev);
+    if (!this.isCavalry) this.moveDest = this.formation;
   }
 
   /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로. 적과 접촉 시 교전 */
@@ -481,6 +589,7 @@ export class Unit {
     const prev = this.formation;
     this.setFormation(this.fromCenter(cx, cz, facing));
     this.startTravel(prev);
+    if (!this.isCavalry) this.moveDest = this.formation;
   }
 
   /** 공격: 대상 부대를 향해 진격 */
@@ -503,6 +612,8 @@ export class Unit {
   teleportTo(f: Formation) {
     this.orderHold(f);
     this.travel = null;
+    this.moveDest = null;
+    this.route = null;
     for (const s of this.soldiers) {
       if (!s.alive) continue;
       const p = this.slots[s.slotIndex];
@@ -567,7 +678,10 @@ export class Unit {
     let d = 0;
     if (combat) d -= c.combatDrain * w;
     if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
-    const recov = running ? c.recoverRunningRatio : isMoving ? c.recoverMovingRatio : 1;
+    d *= this.tStamina; // 지형·오르막 배율
+    // 회복: 숲 그늘에서 쉬면 +20%, 습지·여울 안에서는 -50%
+    const tr = this.tRecover > 1 ? (isMoving || combat ? 1 : this.tRecover) : this.tRecover;
+    const recov = (running ? c.recoverRunningRatio : isMoving ? c.recoverMovingRatio : 1) * tr;
     if (!combat) d += c.recoverIdle * recov;
     this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, 100);
 
@@ -576,6 +690,7 @@ export class Unit {
       let hd = 0;
       if (combat) hd -= h.combatDrain;
       if (isMoving) hd -= running ? h.runDrain : h.walkDrain;
+      hd *= this.tStamina;
       if (!combat) hd += h.recoverIdle * recov;
       this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, 100);
     }
@@ -605,8 +720,10 @@ export class Unit {
   }
 
   private setFormation(f: Formation) {
-    if (f.sx === undefined) f.sx = this.type.spacingX;
-    if (f.sz === undefined) f.sz = this.type.spacingZ;
+    // 숲·바위지대에선 대형 간격이 자동으로 조금 벌어짐
+    const sp = f.sx === undefined ? this.spacingMulAt(f) : 1;
+    if (f.sx === undefined) f.sx = (this.type.spacingX ?? CONFIG.formation.spacingX) * sp;
+    if (f.sz === undefined) f.sz = (this.type.spacingZ ?? CONFIG.formation.spacingZ) * sp;
     this.formation = f;
     this.reassign();
   }
@@ -701,6 +818,7 @@ export class Unit {
     this.fighters.length = 0;
     for (const s of this.soldiers) if (s.alive && s.target && s.target.alive) this.fighters.push(s);
     this.fightingCount = this.fighters.length;
+    this.updateTerrainStats(dt, world);
     this.updateStamina(dt);
     this.updateMorale(dt, world);
     if (this.routing) {
@@ -722,6 +840,7 @@ export class Unit {
     if (this.travel && this.isCavalry && (this.order === 'move' || this.order === 'hold') && !this.engaged) {
       if (this.updateCavalryTravel(dt, world)) return;
     }
+    if (this.moveDest && !this.isCavalry && (this.order === 'move' || this.order === 'hold') && !this.engaged) this.updateRouteMove(dt);
     if (this.order === 'attack') this.updateAttackOrder(dt);
     if (this.isCavalry) this.updateCharge(dt);
 
@@ -757,7 +876,7 @@ export class Unit {
     this.fireCheckT -= dt;
     if (this.fireCheckT <= 0) {
       this.fireCheckT = 0.5;
-      const range = this.type.ranged!.range;
+      const range = this.rangeTo(this.attackTarget);
       const busy = this.fightingCount > this.aliveCount * 0.25;
       let best: Unit | null = null;
       if (!busy && this.ammoLeft > 0 && (this.order !== 'hold' || this.formed)) {
@@ -766,7 +885,8 @@ export class Unit {
         else {
           let bestD = range;
           for (const e of world.enemyUnits(this.team)) {
-            const d = distXZ(e.center, this.center);
+            if (e.hidden) continue; // 숲에 숨은 부대는 멀리서 안 보임
+            const d = distXZ(e.center, this.center) * (this.rangeTo(e) > 0 ? this.type.ranged!.range / this.rangeTo(e) : 1);
             if (d <= bestD) {
               bestD = d;
               best = e;
@@ -803,7 +923,7 @@ export class Unit {
     const facing = Math.atan2(dx, dz);
     // 궁병: 사거리 안에 들어오면 멈춰서 사격, 밖이면 사거리 80% 지점까지 접근 (화살이 없으면 근접 돌격)
     if (this.type.ranged && this.ammoLeft > 0) {
-      const range = this.type.ranged.range;
+      const range = this.rangeTo(tgt);
       if (d <= range * (this.firePositioned ? 1.05 : 0.9)) {
         if (!this.firePositioned) {
           this.firePositioned = true;
@@ -812,12 +932,25 @@ export class Unit {
         return;
       }
       this.firePositioned = false;
+      const wpA = this.routeTo(tgt.center.x, tgt.center.z, 0.5, false);
+      if (wpA) {
+        this.setFormation(this.fromCenter(wpA.x, wpA.z, Math.atan2(wpA.x - this.center.x, wpA.z - this.center.z)));
+        return;
+      }
       const stand = range * 0.8;
       this.setFormation(
         this.fromCenter(tgt.center.x - (dx / d) * stand, tgt.center.z - (dz / d) * stand, facing),
       );
       return;
     }
+    // 지형 때문에 돌아가야 하면 웨이포인트로
+    if (d > CONFIG.pathfind.directRange) {
+      const wp = this.routeTo(tgt.center.x, tgt.center.z, 0.5, false);
+      if (wp) {
+        this.setFormation(this.fromCenter(wp.x, wp.z, Math.atan2(wp.x - this.center.x, wp.z - this.center.z)));
+        return;
+      }
+    } else this.route = null;
     const reach = Math.min(d, 1.0);
     this.setFormation({
       frontX: tgt.center.x - (dx / d) * reach,
@@ -934,6 +1067,9 @@ export class Unit {
   beginBreakthrough(enemy: Unit) {
     const n = this.nav;
     if (this.breaking || !this.isCavalry || !enemy.alive || this.breakCooldown > 0 || !n) return;
+    // 돌진력이 약한 지형(숲·습지·여울·바위)에선 돌파 불가 — 우리 기병이 서 있거나 적이 서 있는 곳 모두
+    const minC = CONFIG.terrain.breakthroughMinCharge;
+    if (this.tCharge < minC || terrainInfo(enemy.terrainType).charge < minC) return;
     const ef = enemy.formation;
     n.mode = 'break';
     n.breakT = 0;
@@ -993,8 +1129,12 @@ export class Unit {
     const rz = tgt.center.z - n.z;
     const dist = Math.hypot(rx, rz);
     const lead = Math.min(nc.leadMax, dist / Math.max(2, n.speed));
-    const px = tgt.center.x + tgt.vel.x * lead;
-    const pz = tgt.center.z + tgt.vel.z * lead;
+    let px = tgt.center.x + tgt.vel.x * lead;
+    let pz = tgt.center.z + tgt.vel.z * lead;
+    if (n.wpOn && n.mode === 'approach') {
+      px = n.wpx;
+      pz = n.wpz;
+    }
     const want = Math.atan2(px - n.x, pz - n.z);
     let diff = want - n.heading;
     diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -1065,9 +1205,9 @@ export class Unit {
         if (n.cd <= 0) n.mode = 'approach';
       }
     } else {
-      // 접근: 돌격 거리 안이면 전속력, 밖이면 걷기(달리기 켜면 달리기)
+      // 접근: 돌격 거리 안이면 전속력, 밖이면 처음부터 구보(달리기 켜면 전속력)
       const run = dist < CONFIG.cavalry.chargeDistance || this.running;
-      targetSpeed = (run ? vmax : walk) * eff;
+      targetSpeed = (run ? vmax : walk * CONFIG.cavalry.approachCanter) * eff;
       if (Math.abs(diff) > nc.bigTurnAngle) {
         // 적과 붙은 채로 목표가 옆·뒤 → 도는 대신 그 자리 근접전
         if (contact) n.wantStand = true;
@@ -1142,6 +1282,9 @@ export class Unit {
         wheelT: 0,
         exitT: 0,
         wantStand: false,
+        wpOn: false,
+        wpx: 0,
+        wpz: 0,
         cx: this.center.x,
         cz: this.center.z,
         cd: this.breakCooldown,
@@ -1176,6 +1319,16 @@ export class Unit {
     lag /= Math.max(1, cnt);
     const lagMul = lag > 2 ? THREE.MathUtils.clamp(1 - (lag - 2) / 6, 0.45, 1) : 1;
 
+    // 접근 중 지형 우회 (멀리 있을 때만)
+    n.wpOn = false;
+    if (n.mode === 'approach' && !n.wheel && Math.hypot(tgt.center.x - n.x, tgt.center.z - n.z) > CONFIG.pathfind.directRange) {
+      const wp = this.routeTo(tgt.center.x, tgt.center.z, dt, false, n.x, n.z);
+      if (wp) {
+        n.wpOn = true;
+        n.wpx = wp.x;
+        n.wpz = wp.z;
+      }
+    }
     const wasBreaking = n.mode === 'break';
     // 방향을 다 튼(개별 회전 중이 아닌) 기병 비율
     let turned = 0;
@@ -1225,6 +1378,56 @@ export class Unit {
       this.stallT += dt;
       if (this.stallT > b.stallTime) this.enterStandFight();
     } else this.stallT = 0;
+  }
+
+  /**
+   * 목표 지점까지 지형 경로. 직선이 충분하면 null(직진), 아니면 지금 향할 웨이포인트.
+   * blockedOnly: 대기 명령 — 이동 불가 칸에 막힐 때만 우회 (느린 지형은 직선 우선)
+   */
+  private routeTo(tx: number, tz: number, dt: number, blockedOnly: boolean, fx = this.center.x, fz = this.center.z): { x: number; z: number } | null {
+    const pc = CONFIG.pathfind;
+    this.routeT -= dt;
+    const r = this.route;
+    if (!r || this.routeT <= 0 || Math.hypot(tx - r.tx, tz - r.tz) > pc.replanMove) {
+      this.routeT = pc.replanInterval * (0.8 + Math.random() * 0.4);
+      const cav = this.isCavalry;
+      const need = blockedOnly ? needsPath(fx, fz, tx, tz, cav, true) : needsPath(fx, fz, tx, tz, cav);
+      const pts = need ? findPath(fx, fz, tx, tz, cav) : null;
+      this.route = pts && pts.length > 2 ? { pts, i: 0, tx, tz } : null;
+    }
+    const rt = this.route;
+    if (!rt) return null;
+    const n = rt.pts.length / 2;
+    while (rt.i < n - 1 && Math.hypot(rt.pts[rt.i * 2] - fx, rt.pts[rt.i * 2 + 1] - fz) < pc.waypointReach) rt.i++;
+    if (rt.i >= n - 1) {
+      this.route = null;
+      return null;
+    }
+    return { x: rt.pts[rt.i * 2], z: rt.pts[rt.i * 2 + 1] };
+  }
+
+  /** 보병 이동·대기: 지형 때문에 돌아가야 하면 웨이포인트마다 진형을 옮겨가며 이동 */
+  private updateRouteMove(dt: number) {
+    const dest = this.moveDest!;
+    const c = formationCenter(dest, Math.max(1, this.aliveCount));
+    const wp = this.routeTo(c.x, c.z, dt, this.order === 'hold');
+    if (wp) {
+      if (!this.curWp || Math.hypot(wp.x - this.curWp.x, wp.z - this.curWp.z) > 1) {
+        this.curWp = wp;
+        const facing = Math.atan2(wp.x - this.center.x, wp.z - this.center.z);
+        this.formed = false;
+        this.setFormation(this.fromCenter(wp.x, wp.z, facing, dest.cols));
+      }
+      return;
+    }
+    if (this.curWp) {
+      this.curWp = null;
+      this.formed = false;
+      this.formation = dest;
+      this.reassign();
+    }
+    // 직진으로 충분해졌거나 처음부터 직선 → 경로 관리 끝 (도착 전 재계산을 위해 잠깐 유지)
+    if (Math.hypot(c.x - this.center.x, c.z - this.center.z) < 8) this.moveDest = null;
   }
 
   /** 기병 이동 시작: 이전 진형(prev) 앞줄 중앙에서 출발하는 앵커. 가까운 재배치는 바로 슬롯으로 */
@@ -1293,15 +1496,18 @@ export class Unit {
       t.wheelT = 0;
     };
 
-    const dx = dest.frontX - t.x;
-    const dz = dest.frontZ - t.z;
+    // 지형 때문에 돌아가야 하면 웨이포인트를 향함
+    const dc = formationCenter(dest, Math.max(1, this.aliveCount));
+    const wp = t.wheel ? null : this.routeTo(dc.x, dc.z, dt, this.order === 'hold', t.x, t.z);
+    const dx = (wp ? wp.x : dest.frontX) - t.x;
+    const dz = (wp ? wp.z : dest.frontZ) - t.z;
     const dist = Math.hypot(dx, dz);
     let targetSpeed = 0;
     let cmd = 0;
     if (t.wheel) {
       t.wheelT += dt;
       if ((t.wheelT > 0.4 && aligned >= nc.regroupRatio) || t.wheelT > nc.regroupMaxTime) t.wheel = false;
-    } else if (dist < 1.5) {
+    } else if (!wp && dist < 1.5) {
       // 도착: 최종 방향이 다르면 그 자리에서 개별 회전, 같으면 끝
       let fd = dest.facing - t.heading;
       fd = Math.atan2(Math.sin(fd), Math.cos(fd));
@@ -1320,8 +1526,8 @@ export class Unit {
       } else {
         const maxW = this.maxOmega(Math.max(t.speed, 0.01));
         cmd = THREE.MathUtils.clamp(diff * nc.steerGain, -maxW, maxW);
-        // 도착 전에 감속
-        targetSpeed = Math.min(this.moveSpeed, Math.sqrt(2 * nc.decel * dist) * 0.8 + 0.3);
+        // 도착 전에 감속 (웨이포인트는 지나쳐 감)
+        targetSpeed = wp ? this.moveSpeed : Math.min(this.moveSpeed, Math.sqrt(2 * nc.decel * dist) * 0.8 + 0.3);
       }
     }
     t.omega += (cmd - t.omega) * Math.min(1, dt * nc.steerSmooth);
@@ -1472,3 +1678,6 @@ export class Unit {
 function distXZ(a: { x: number; z: number }, b: { x: number; z: number }) {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
+
+const TERRAIN_COUNT_BUF = new Int32Array(TERRAIN_COUNT);
+const MIX_BUF = new Float32Array(TERRAIN_COUNT);

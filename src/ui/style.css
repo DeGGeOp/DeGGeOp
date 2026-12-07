@@ -428,6 +428,12 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
 /* 행동 상태 (스태미나 회복/소모 안내) */
 .cp-act { grid-column: 1 / -1; font-size: 11px; color: #a9b4c2; }
 @media (max-height: 500px) { .cp-act { display: none; } }
+.cp-terrain { grid-column: 1 / -1; font-size: 11px; color: #a9b4c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-terrain label { margin-right: 4px; }
+.cp-terrain b { color: #e8e2c8; }
+#terrain-tip { position: fixed; z-index: 3000; pointer-events: none; background: rgba(20,24,30,.92); color: #e8e8e8; border: 1px solid #556; border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.45; max-width: 240px; display: none; }
+#terrain-tip b { color: #ffe9a8; font-size: 13px; }
+#terrain-tip .warn { color: #ff8a7a; }
 
 /* ---------- 캠페인 화면 ---------- */
 #screen {

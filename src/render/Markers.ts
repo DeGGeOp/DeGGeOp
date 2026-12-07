@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getHeight } from '../core/Terrain';
+import { cellIndex, cellType, isImpassable, TT, getHeight } from '../core/Terrain';
 import { Unit } from '../units/Unit';
 import { TEAM_COLORS } from '../units/Materials';
 
@@ -148,7 +148,15 @@ export class Markers {
       this.p.set(pt.x, getHeight(pt.x, pt.z) + 0.06, pt.z);
       this.m.compose(this.p, this.q, this.s);
       this.preview.setMatrixAt(n, this.m);
-      c.set(pt.front ? 0x9fd0ff : 0x3a7fe0);
+      // 지형 경고: 이동 불가 = 빨강, 습지 = 갈색, 여울 = 청록, 숲 = 짙은 녹색, 바위 = 회색
+      const ci = cellIndex(pt.x, pt.z);
+      const tt = cellType(ci);
+      if (isImpassable(ci)) c.set(0xff3030);
+      else if (tt === TT.Mud) c.set(pt.front ? 0xc89050 : 0x8a5a2a);
+      else if (tt === TT.Ford) c.set(pt.front ? 0x80e0e0 : 0x30a0b0);
+      else if (tt === TT.Forest) c.set(pt.front ? 0x80c070 : 0x2f6a2a);
+      else if (tt === TT.Rock) c.set(pt.front ? 0xc0c0c0 : 0x808080);
+      else c.set(pt.front ? 0x9fd0ff : 0x3a7fe0);
       this.preview.setColorAt(n, c);
       n++;
     }

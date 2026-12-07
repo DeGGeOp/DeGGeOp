@@ -14,7 +14,8 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   const b = CONFIG.breakthrough;
   // 같은 병사를 연달아 치지 않음
   if (time - foot.chargedT < (cav.unit.breaking ? 2.5 : 1)) return null;
-  const k = Math.min(1.6, cav.speed / cav.maxSpeed);
+  // 돌진력: 속도 × 지형/내리막 배율
+  const k = Math.min(1.6, cav.speed / cav.maxSpeed) * cav.chargeMul;
   foot.chargedT = time;
 
   const fx = Math.sin(foot.heading);

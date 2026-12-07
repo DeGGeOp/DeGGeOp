@@ -145,6 +145,12 @@ export const GRID = Math.round(MAP_SIZE / CELL);
 let types = new Uint8Array(GRID * GRID);
 /** 칸 경사 (높이/거리, 최대 경사 방향) */
 let slopes = new Float32Array(GRID * GRID);
+/** 칸 높이 기울기 (dh/dx, dh/dz) */
+let gradX = new Float32Array(GRID * GRID);
+let gradZ = new Float32Array(GRID * GRID);
+let blocked = new Uint8Array(GRID * GRID);
+/** 지형이 바뀔 때마다 증가 (경로탐색 비용표 캐시 무효화용) */
+export let terrainVersion = 0;
 
 let current: MapDef = MAP_BORDER_FIELD;
 /** 렌더용: 개울 중심선(촘촘)과 정의 */
@@ -201,6 +207,10 @@ export function generateTerrain(def: MapDef) {
   heights = new Float32Array(HN * HN);
   types = new Uint8Array(GRID * GRID);
   slopes = new Float32Array(GRID * GRID);
+  gradX = new Float32Array(GRID * GRID);
+  gradZ = new Float32Array(GRID * GRID);
+  blocked = new Uint8Array(GRID * GRID);
+  terrainVersion++;
   const strs = def.streams.map((s) => ({ def: s, l: makeLine(s.pts) }));
   const roads = def.roads.map((r) => ({ def: r, l: makeLine(r.pts) }));
   streamInfos = strs.map((s) => ({ def: s.def, line: s.l.p }));
@@ -241,7 +251,11 @@ export function generateTerrain(def: MapDef) {
       let nearStream = false;
       for (const s of strs) {
         const c = streamCarve(s, x, z);
-        if (c.d <= s.def.width / 2 + 0.6) inStream = true;
+        if (c.d <= s.def.width / 2 + 0.6) {
+          inStream = true;
+          // 여울이 아닌 물길은 깊어서 건널 수 없음
+          if (c.ford < 0.35) blocked[cz * GRID + cx] = 1;
+        }
         else if (c.d <= s.def.width / 2 + 2.5 + c.ford * 3) nearStream = true;
       }
       let onRoad = false;
@@ -258,6 +272,8 @@ export function generateTerrain(def: MapDef) {
       const gx = (getHeight(x + e, z) - getHeight(x - e, z)) / (2 * e);
       const gz = (getHeight(x, z + e) - getHeight(x, z - e)) / (2 * e);
       slopes[cz * GRID + cx] = Math.hypot(gx, gz);
+      gradX[cz * GRID + cx] = gx;
+      gradZ[cz * GRID + cx] = gz;
     }
   }
 }
@@ -299,6 +315,24 @@ export function cellType(idx: number): number {
 
 export function cellSlope(idx: number): number {
   return slopes[idx];
+}
+
+/** 칸 기울기: 방향 (dx, dz) 으로의 경사 (+ 오르막) */
+export function cellSlopeAlong(idx: number, dx: number, dz: number): number {
+  return gradX[idx] * dx + gradZ[idx] * dz;
+}
+
+/** 너무 가팔라서 지나갈 수 없는 칸 */
+export function isImpassable(idx: number): boolean {
+  return blocked[idx] === 1 || slopes[idx] >= CONFIG.terrain.slope.impassable;
+}
+
+/** 칸 중심 월드 좌표 */
+export function cellCenterX(idx: number): number {
+  return -MAP_HALF + ((idx % GRID) + 0.5) * CELL;
+}
+export function cellCenterZ(idx: number): number {
+  return -MAP_HALF + (((idx / GRID) | 0) + 0.5) * CELL;
 }
 
 /** (x, z) 의 지형 타입 */

@@ -6,7 +6,8 @@ import { pickGround, screenRay } from './Picking';
 import { DragMode, PointerInfo, PointerInput } from './PointerInput';
 import { RtsCamera } from './RtsCamera';
 import { Renderer } from '../render/Renderer';
-import { buildMapProps, buildTerrain, buildWater } from '../render/MapBuilder';
+import { buildMapProps, buildTerrain, buildTerrainOverlay, buildWater } from '../render/MapBuilder';
+import { TerrainTip } from '../ui/TerrainTip';
 import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
 import { Formation, formationCenter, formationFromCenter, computeSlots } from '../units/Formation';
@@ -53,6 +54,8 @@ export class Game {
   private input: Input;
   private cam: RtsCamera;
   private hud = new Hud();
+  private overlay!: THREE.Mesh;
+  private terrainTip!: TerrainTip;
   private timer = new THREE.Timer();
   readonly battle: Battle;
   private markers: Markers;
@@ -106,6 +109,9 @@ export class Game {
     scene.add(buildTerrain(lowRes));
     scene.add(buildWater());
     scene.add(buildMapProps(lowRes));
+    this.overlay = buildTerrainOverlay();
+    scene.add(this.overlay);
+    this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
     this.markers = new Markers(scene);
@@ -128,6 +134,7 @@ export class Game {
       onPause: () => this.togglePause(),
       onSpeed: () => this.changeSpeed(this.speed >= 3 ? -99 : 1),
       onSettings: () => this.settingsMenu.toggle(),
+      onTerrain: () => this.toggleOverlay(),
     });
     this.applySettings();
 
@@ -248,11 +255,14 @@ export class Game {
     this.setPhase('battle');
     this.paused = false;
     this.toolbar.update(this.paused, this.speed, false);
+    // 기존 테스트는 평평한 남쪽 들판에서 (중앙 언덕 효과 배제)
+    const ox = 55;
+    const oz = -92;
     if (kind === 'flank') {
       // 대기 진형 창병을 검병 2부대가 정면과 등 뒤에서 협공 → 측면/후방 보너스, 사기 하락, 패주
-      const enemy = this.addUnit('red', 'spear', 0, 12, Math.PI);
-      const front = this.addUnit(PLAYER, 'sword', 0, -6, 0);
-      const rear = this.addUnit(PLAYER, 'sword', 0, 34, Math.PI);
+      const enemy = this.addUnit('red', 'spear', ox, oz + 12, Math.PI);
+      const front = this.addUnit(PLAYER, 'sword', ox, oz - 6, 0);
+      const rear = this.addUnit(PLAYER, 'sword', ox, oz + 34, Math.PI);
       this.start0 = { blue: front.aliveCount + rear.aliveCount, red: enemy.aliveCount };
       this.setSelection([front, rear]);
       this.screens.scenarioBar('협공 테스트 · 검병 2 (정면+후방) vs 창병', {
@@ -262,13 +272,56 @@ export class Game {
         reset: () => this.startScenario(kind),
         menu: () => this.showMainMenu(),
       });
-      this.cam.target.set(0, 0, 12);
+      this.cam.target.set(ox, 0, oz + 12);
       this.cam.yaw = -Math.PI / 2 - 0.5;
       this.cam.setDistance(50);
       return;
     }
-    const enemy = this.addUnit('red', kind, 0, 12, Math.PI);
-    const cav = this.addUnit(PLAYER, 'cavalry', 0, -48, 0);
+    if (kind === 'high') {
+      // 같은 검병끼리: 적은 중앙 언덕 꼭대기에서 대기, 아군이 아래에서 올라가 공격
+      const enemy = this.addUnit('red', 'sword', 0, 2, Math.PI);
+      const mine = this.addUnit(PLAYER, 'sword', 0, -60, 0);
+      this.start0 = { blue: mine.aliveCount, red: enemy.aliveCount };
+      this.setSelection([mine]);
+      this.screens.scenarioBar('고지 테스트 · 검병(저지) vs 검병(고지) 동시 돌격 — 오르막·고지 보너스 확인', {
+        charge: () => {
+          // 양쪽 동시 돌격: 고지 쪽은 내리막 돌격력 + 고지 공·방 보너스, 저지 쪽은 오르막(느림·스태미나 소모)
+          if (mine.alive && enemy.alive) {
+            mine.orderAttack(enemy);
+            enemy.orderAttack(mine);
+          }
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(0, 3, -28);
+      this.cam.yaw = -Math.PI / 2 - 0.3;
+      this.cam.setDistance(80);
+      return;
+    }
+    if (kind === 'marsh') {
+      // 기병 2부대가 같은 검병에게 동시에 돌격: 왼쪽은 평지, 오른쪽은 습지 (돌격력 30%, 돌파 불가)
+      const eGrass = this.addUnit('red', 'sword', 34, 16, 0);
+      const eMarsh = this.addUnit('red', 'sword', 68, 14, 0);
+      const cGrass = this.addUnit(PLAYER, 'cavalry', 34, 74, Math.PI);
+      const cMarsh = this.addUnit(PLAYER, 'cavalry', 68, 74, Math.PI);
+      this.start0 = { blue: cGrass.aliveCount + cMarsh.aliveCount, red: eGrass.aliveCount + eMarsh.aliveCount };
+      this.setSelection([cGrass, cMarsh]);
+      this.screens.scenarioBar('습지 돌격 테스트 · 기병 돌격: 평지(왼쪽) vs 습지(오른쪽)', {
+        charge: () => {
+          if (cGrass.alive && eGrass.alive) cGrass.orderAttack(eGrass);
+          if (cMarsh.alive && eMarsh.alive) cMarsh.orderAttack(eMarsh);
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(51, 0, 36);
+      this.cam.yaw = 0.15;
+      this.cam.setDistance(85);
+      return;
+    }
+    const enemy = this.addUnit('red', kind, ox, oz + 12, Math.PI);
+    const cav = this.addUnit(PLAYER, 'cavalry', ox, oz - 48, 0);
     this.start0 = { blue: cav.aliveCount, red: enemy.aliveCount };
     this.setSelection([cav]);
     this.screens.scenarioBar(kind === 'sword' ? '돌파 테스트 · 기병 vs 검병' : '창벽 테스트 · 기병 vs 대기 창병', {
@@ -278,7 +331,7 @@ export class Game {
       reset: () => this.startScenario(kind),
       menu: () => this.showMainMenu(),
     });
-    this.cam.target.set(-14, 0, -10);
+    this.cam.target.set(ox - 14, 0, oz - 10);
     this.cam.yaw = -Math.PI / 2 - 0.35;
     this.cam.setDistance(46);
   }
@@ -515,7 +568,16 @@ export class Game {
     }
   }
 
+  /** 지형 오버레이 켜기/끄기 */
+  toggleOverlay(v = !this.overlay.visible) {
+    this.overlay.visible = v;
+    this.toolbar.setTerrain(v);
+    this.terrainTip.hide();
+  }
+
   private onTap(p: PointerInfo) {
+    // 길게 눌러 지형 툴팁을 본 직후의 탭은 명령으로 쓰지 않음
+    if (this.terrainTip.consumeTap()) return;
     const cam = this.cam.camera;
     const unit = this.battle.pickUnit(screenRay(cam, p.x, p.y));
     if (unit) {
@@ -802,6 +864,7 @@ export class Game {
     if (i.wasPressed('KeyX')) this.setMode(this.mode === 'move' ? null : 'move');
     if (i.wasPressed('KeyC')) this.setMode(this.mode === 'attack' ? null : 'attack');
     if (i.wasPressed('KeyR')) this.toggleRun();
+    if (i.wasPressed('KeyT')) this.toggleOverlay();
     if (i.wasPressed('Escape')) {
       if (this.mode) this.mode = null;
       else if (this.selected.length) this.setSelection([]);

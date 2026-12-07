@@ -3,6 +3,8 @@ import { CONFIG } from '../core/config';
 import {
   CELL,
   cellIndex,
+  cellSlope,
+  isImpassable,
   currentMap,
   getHeight,
   getNormal,
@@ -11,6 +13,7 @@ import {
   MAP_SIZE,
   streams,
   terrainAt,
+  cellType as cellTypeAt,
   terrainInfo,
   TT,
   valueNoise,
@@ -434,4 +437,54 @@ function treeMeshes(list: { x: number; z: number; s: number }[], rand: () => num
   if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true;
   group.add(trunks, leaves);
   return group;
+}
+
+/**
+ * 지형 오버레이 (T 키 / 버튼): 지형 종류를 진한 색으로, 이동 불가 칸은 빨강, 경사는 어둡게.
+ * 지면을 따라가는 저해상도 메쉬 + 칸 단위 DataTexture.
+ */
+export function buildTerrainOverlay(): THREE.Mesh {
+  const OV: Record<number, [number, number, number, number]> = {
+    [TT.Grass]: [120, 200, 90, 40],
+    [TT.Road]: [255, 220, 120, 170],
+    [TT.Forest]: [20, 120, 30, 190],
+    [TT.Mud]: [140, 80, 30, 200],
+    [TT.Ford]: [60, 200, 230, 210],
+    [TT.Rock]: [170, 170, 170, 200],
+    [TT.Sand]: [240, 210, 120, 170],
+  };
+  const data = new Uint8Array(GRID * GRID * 4);
+  for (let i = 0; i < GRID * GRID; i++) {
+    let c = OV[cellTypeAt(i)] ?? OV[TT.Grass];
+    if (isImpassable(i)) c = [230, 30, 30, 220];
+    // 경사: 어둡게 + 불투명하게 (가파를수록 오르기 힘듦)
+    const sl = Math.min(1, cellSlope(i) / 0.5);
+    const dark = 1 - sl * 0.45;
+    data[i * 4] = c[0] * dark;
+    data[i * 4 + 1] = c[1] * dark;
+    data[i * 4 + 2] = c[2] * dark;
+    data[i * 4 + 3] = Math.min(235, c[3] + sl * 90);
+  }
+  const tex = new THREE.DataTexture(data, GRID, GRID, THREE.RGBAFormat);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  const seg = 200;
+  const geo = new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE, seg, seg);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    pos.setY(i, getHeight(x, z) + 0.12);
+    // 텍스처 행 = z 칸 (cz * GRID + cx)
+    uv.setXY(i, (x + MAP_HALF) / MAP_SIZE, (z + MAP_HALF) / MAP_SIZE);
+  }
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 2;
+  mesh.visible = false;
+  mesh.name = 'terrain-overlay';
+  return mesh;
 }

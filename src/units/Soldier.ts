@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG, cavSpeedForRadius, cavTurnRadius, UnitTypeConfig } from '../core/config';
-import { cellIndex, cellSlope, cellType, getHeight, slopeAlong } from '../core/Terrain';
+import { cellIndex, cellSlope, cellSlopeAlong, cellType, getHeight, isImpassable, slopeAlong, terrainInfo } from '../core/Terrain';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
@@ -122,6 +122,18 @@ export class Soldier {
   terrainCell = -1;
   terrain = 0;
   slope = 0;
+  /** 현재 칸 지형 배율 (칸이 바뀔 때 갱신) */
+  tSpeed = 1;
+  tCharge = 1;
+  tDefense = 1;
+  tAccuracy = 1;
+  tStamina = 1;
+  private tTrip = 0;
+  /** 이동 방향 기준 오르막/내리막 경사 (이번 프레임) */
+  upSlope = 0;
+  downSlope = 0;
+  /** 돌진력 배율 = 지형 × 내리막 보너스 (모멘텀·돌격 충돌에 곱함) */
+  chargeMul = 1;
   /** 기병 개별 회전 상태: 0 따라가기 / 1 감속(타이밍 개인차) / 2 개별 회전 */
   cavState: 0 | 1 | 2 = 0;
   private cavT = 0;
@@ -300,6 +312,23 @@ export class Soldier {
     this.knockVZ += vz;
   }
 
+  /** 이동: 너무 가파른 칸(이동 불가)으로는 들어가지 않음 — 축 하나만이라도 되면 미끄러지듯 이동 */
+  private moveBy(dx: number, dz: number) {
+    const p = this.position;
+    const cur = this.terrainCell >= 0 ? this.terrainCell : cellIndex(p.x, p.z);
+    if (isImpassable(cur)) {
+      p.x += dx;
+      p.z += dz;
+      return;
+    }
+    if (!isImpassable(cellIndex(p.x + dx, p.z + dz))) {
+      p.x += dx;
+      p.z += dz;
+    } else if (!isImpassable(cellIndex(p.x + dx, p.z))) p.x += dx;
+    else if (!isImpassable(cellIndex(p.x, p.z + dz))) p.z += dz;
+    else this.speed *= 0.5;
+  }
+
   /** 지형 칸 갱신: 칸이 바뀔 때만 타입·경사 조회 */
   updateTerrainCell() {
     const ci = cellIndex(this.position.x, this.position.z);
@@ -307,6 +336,13 @@ export class Soldier {
     this.terrainCell = ci;
     this.terrain = cellType(ci);
     this.slope = cellSlope(ci);
+    const info = terrainInfo(this.terrain);
+    this.tSpeed = this.mounted ? (info.cavSpeed ?? info.speed) : info.speed;
+    this.tCharge = info.charge;
+    this.tDefense = info.defense ?? 1;
+    this.tAccuracy = info.accuracy ?? 1;
+    this.tStamina = info.stamina;
+    this.tTrip = this.mounted ? (info.tripChance ?? 0) : 0;
   }
 
   /** 개별 회전 시작 (가끔 짧은 말 동작) */
@@ -689,7 +725,7 @@ export class Soldier {
       if (this.action.advance(dt)) {
         if (this.actionKind === 'attack' && this.attackTarget) resolveHit(this, this.attackTarget, clip);
         else if (this.actionKind === 'shoot' && this.shootTarget && this.ammo > 0) {
-          world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1));
+          world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1) * Math.min(this.tAccuracy, this.shootTarget.tAccuracy));
           this.ammo--;
         } else if (this.actionKind === 'swap') {
           // 무기 교체 순간
@@ -712,6 +748,30 @@ export class Soldier {
         this.fidgetTimer = (inCombat ? 1.5 : 4) + Math.random() * (inCombat ? 3 : 8);
         this.action.play(pickFrom((inCombat ? COMBAT_FIDGETS : FIDGETS)[this.stance]), rate);
         this.actionKind = 'fidget';
+      }
+    }
+
+    // --- 지형·경사: 이동 속도 배율, 돌진력 ---
+    if (this.terrainCell < 0) this.updateTerrainCell();
+    {
+      const sc = CONFIG.terrain.slope;
+      const ml = Math.hypot(moveX, moveZ);
+      const along = desiredSpeed > 0 && ml > 1e-3 ? cellSlopeAlong(this.terrainCell, moveX / ml, moveZ / ml) : 0;
+      this.upSlope = Math.max(0, along);
+      this.downSlope = Math.max(0, -along);
+      if (desiredSpeed > 0) {
+        let mul = this.tSpeed;
+        if (along > 0) mul *= Math.max(0.45, 1 - along * sc.upSpeedLoss);
+        else mul *= 1 + Math.min(0.15, -along * sc.downSpeedGain);
+        desiredSpeed *= mul;
+      }
+      this.chargeMul = this.tCharge * (1 + Math.min(sc.downChargeMax, this.downSlope * sc.downChargeGain));
+      // 바위지대를 달리는 말: 가끔 발을 헛디뎌 휘청 (크게 감속, 약간 다침)
+      if (this.tTrip > 0 && !down && this.speed > this.type.walkSpeed * 1.3 && Math.random() < this.tTrip * dt) {
+        this.speed *= 0.25;
+        this.hp = Math.max(1, this.hp - 4 - Math.random() * 6);
+        this.turnMotion = 'rear';
+        this.turnMotionT = 0;
       }
     }
 
@@ -762,13 +822,8 @@ export class Soldier {
       moveZ = Math.cos(this.heading);
     }
     const step = this.speed * dt;
-    if (desiredSpeed > 0) {
-      this.position.x += moveX * step;
-      this.position.z += moveZ * step;
-    } else if (this.speed > 0) {
-      this.position.x += Math.sin(this.heading) * step;
-      this.position.z += Math.cos(this.heading) * step;
-    }
+    if (desiredSpeed > 0) this.moveBy(moveX * step, moveZ * step);
+    else if (this.speed > 0) this.moveBy(Math.sin(this.heading) * step, Math.cos(this.heading) * step);
     this.applyKnock(dt);
     this.position.y = getHeight(this.position.x, this.position.z);
     this.updateTerrainCell();

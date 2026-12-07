@@ -49,7 +49,8 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const c = CONFIG.combat;
   const m = CONFIG.momentum;
   const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.id] ?? 0.3);
-  let momK = kType * mom;
+  // 돌진력: 지형(숲·습지·여울에서 약해짐) × 내리막 보너스
+  let momK = kType * mom * att.chargeMul;
 
   // 창벽 반격: 대기 진형의 창병 정면으로 달려들면 공격자가 먼저 꿰뚫림
   if (mom >= m.braceMin && def.stance === 'spear' && att.stance !== 'spear' && def.unit.order === 'hold' && def.unit.formed && !def.downed) {
@@ -65,10 +66,16 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
 
   const atkEff = att.unit.efficiency;
   const defEff = def.unit.efficiency;
-  const attack = att.type.attack * atkEff * att.unit.moraleMul;
+  // 고지 우위: 상대보다 높은 곳에서 싸우면 공격/방어 +10%
+  const sc = CONFIG.terrain.slope;
+  const dh = att.position.y - def.position.y;
+  const attHigh = dh >= sc.meleeHighDiff || (dh > 0 && att.unit.highGround > 0) ? 1 + sc.highGroundBonus : 1;
+  const defHigh = -dh >= sc.meleeHighDiff || (dh < 0 && def.unit.highGround > 0) ? 1 + sc.highGroundBonus : 1;
+  const attack = att.type.attack * atkEff * att.unit.moraleMul * attHigh;
   // 상대가 공격 중이면 방어가 약해짐, 패주 중이면 거의 무방비
+  // 지형 방어 배율 (습지 -10%, 여울 -20%)
   const defense =
-    def.type.defense * defEff * def.unit.moraleMul * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
+    def.type.defense * defEff * def.unit.moraleMul * def.tDefense * defHigh * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
   // 측면/후방 보너스
   const side = attackSide(def, att.position.x, att.position.z);
   const fl = CONFIG.flank;

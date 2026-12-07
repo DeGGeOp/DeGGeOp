@@ -22,7 +22,7 @@ function stars(n: number, max = 3) {
   return `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(max - n)}</i></span>`;
 }
 
-export type ScenarioKind = 'sword' | 'spear' | 'flank';
+export type ScenarioKind = 'sword' | 'spear' | 'flank' | 'high' | 'marsh';
 
 export interface UnitResult {
   type: UnitTypeId;
@@ -105,6 +105,10 @@ export class Screens {
           </div>
           <div class="sc-row">
             <button class="sc-btn" data-sc="flank">협공 테스트 <small>검병 2 (정면+후방) vs 창병 · 사기/패주</small></button>
+          </div>
+          <div class="sc-row">
+            <button class="sc-btn" data-sc="high">고지 테스트 <small>검병: 저지 vs 고지 (동시 돌격)</small></button>
+            <button class="sc-btn" data-sc="marsh">습지 돌격 테스트 <small>기병 돌격: 평지 vs 습지</small></button>
           </div>
           <button class="sc-btn" data-a="settings">설정</button>
         </div>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG, moraleState, staminaStage } from '../core/config';
+import { terrainInfo } from '../core/Terrain';
 import { Unit } from '../units/Unit';
 import { unitIcon } from './Icons';
 
@@ -81,7 +82,8 @@ export class Flags {
     const h = window.innerHeight;
     for (const f of this.flags) {
       const u = f.unit;
-      if (!u.alive) {
+      // 숲에 숨은 적 부대는 깃발도 안 보임
+      if (!u.alive || (u.hidden && u.team !== 'blue')) {
         f.root.style.display = 'none';
         continue;
       }
@@ -102,6 +104,10 @@ export class Flags {
       // 아래 작은 정보 줄: 궁병 남은 화살, 디버그 스태미나 수치
       const parts: string[] = [];
       if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
+      // 지형: 평지가 아니면 아이콘, 고지면 ⛰
+      const ti = terrainInfo(u.terrainType);
+      const tparts = (u.terrainType !== 0 ? ti.icon : '') + (u.highGround > 0 ? '⛰' : '') + (u.hidden ? '👁' : '');
+      if (tparts) parts.push(tparts);
       if (u.routing) parts.push(u.shattered ? '붕괴' : '패주');
       if (CONFIG.debug.stamina) {
         parts.push(u.isCavalry ? `기${Math.round(u.stamina)} 말${Math.round(u.horseStamina)}` : `기${Math.round(u.stamina)}`);

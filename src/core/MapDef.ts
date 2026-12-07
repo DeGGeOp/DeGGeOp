@@ -48,6 +48,8 @@ export interface MapDef {
   roads: RoadDef[];
   /** 지형과 상관없이 흩어 심는 나무 수 (전장 밖) */
   scatterTrees: number;
+  /** AI 가 차지하려는 요충지 (고지) */
+  keyPoints: { x: number; z: number; r: number }[];
 }
 
 /** 1장 · 국경의 들판 */
@@ -127,4 +129,5 @@ export const MAP_BORDER_FIELD: MapDef = {
     },
   ],
   scatterTrees: 50,
+  keyPoints: [{ x: 0, z: 4, r: 14 }],
 };

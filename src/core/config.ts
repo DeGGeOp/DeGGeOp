@@ -249,6 +249,8 @@ export const CONFIG = {
     speedLossPerHit: 0.8,
     /** 공격 명령 시 이 거리 안에서 자동으로 달려 돌격, 접촉 후 이 시간 동안 돌격 속도 유지 */
     chargeDistance: 40,
+    /** 공격 명령 접근 속도 (걷기 배율, 구보): 돌격 거리 밖에서도 이 속도로 접근 */
+    approachCanter: 1.45,
     chargeSustain: 1.8,
     /** 창병 방진(대기 진형 완성 + 정면): 말이 받는 피해, 멈추는 비율 */
     braceDamage: 30,
@@ -458,6 +460,10 @@ export const CONFIG = {
   terrain: {
     /** 지형 타입 칸 크기 (m) */
     cell: 2,
+    /** 숲 은폐: 이 거리 안에 적 부대가 없으면 안 보임 (궁병 조준·적 AI·깃발) */
+    concealRange: 40,
+    /** 돌진력이 이 값 미만인 지형에선 기병 돌파 발동 불가 */
+    breakthroughMinCharge: 0.5,
     types: {
       grass: { name: '평지(초원)', icon: '🌾', color: 0x7da34c, speed: 1, stamina: 1, charge: 1 },
       road: { name: '도로', icon: '🛤', color: 0xb39a6e, speed: 1.1, stamina: 0.8, charge: 1 },
@@ -481,15 +487,35 @@ export const CONFIG = {
       impassable: 0.6,
       /** 고지 우위: 상대보다 이 높이(m) 이상 높으면 근접 공격·방어 +10% */
       highGroundDiff: 1.2,
+      /** 근접전: 맞붙은 두 병사 높이 차 이 이상이면 고지 우위 (1~2m 거리라 작게) */
+      meleeHighDiff: 0.3,
       highGroundBonus: 0.1,
       /** 궁병: 높은 곳에서 쏘면 사거리 +20%, 낮은 곳에서 위로 쏘면 -15% */
       archerHighRange: 0.2,
       archerLowRange: -0.15,
+      /** 고지: 사기 하락 -10%, 평온할 때 사기 회복 (/초) */
+      highGroundMorale: 0.1,
+      highGroundMoraleGain: 0.5,
     },
     /** 지형 메시: 청크 크기(m), 정점 간격(m) — 모바일/저품질은 lowResStep */
     chunk: 50,
     step: 1,
     lowResStep: 2,
+  },
+  /** 경로탐색 (지형 격자 A*) */
+  pathfind: {
+    /** 직선 경로의 최대 칸 비용이 출발·도착보다 이 배 이상이면 우회 경로 탐색 */
+    detourThreshold: 1.25,
+    /** A* 휴리스틱 계수 (가장 싼 지형 비용 이하 → 최단 보장) */
+    heuristic: 0.9,
+    maxNodes: 40000,
+    /** 웨이포인트 도착 판정 거리 (m) */
+    waypointReach: 6,
+    /** 공격 명령 경로 재계산 주기 (초) / 목표가 이만큼 움직이면 재계산 (m) */
+    replanInterval: 2,
+    replanMove: 10,
+    /** 목표가 이 거리 안이면 경로 없이 직진 (m) */
+    directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
   debug: { stamina: false, targets: false, cavPath: false },

@@ -18,6 +18,8 @@ const SHORTCUTS: [string, string][] = [
   ['우클릭 드래그', '진형(앞줄) 지정'],
   ['Z / X / C', '대기 / 이동 / 공격 명령'],
   ['R', '달리기 전환'],
+  ['T', '지형 오버레이 켜기/끄기'],
+  ['마우스 멈춤 / 길게 누르기', '지형 정보 툴팁'],
   ['P / Pause', '일시정지'],
   ['[ / ]', '게임 속도 낮춤 / 높임'],
   ['Esc', '명령 취소 → 선택 해제 → 메뉴'],
@@ -194,14 +196,16 @@ export class Toolbar {
   private root: HTMLDivElement;
   private pauseBtn: HTMLButtonElement;
   private speedBtn: HTMLButtonElement;
+  private terrainBtn: HTMLButtonElement;
   private pausedBanner: HTMLDivElement;
 
-  constructor(h: { onPause: () => void; onSpeed: () => void; onSettings: () => void }) {
+  constructor(h: { onPause: () => void; onSpeed: () => void; onSettings: () => void; onTerrain: () => void }) {
     this.root = document.createElement('div');
     this.root.id = 'toolbar';
     this.root.innerHTML = `
       <button class="tb-pause" title="일시정지 (P)">⏸<kbd>P</kbd></button>
       <button class="tb-speed" title="게임 속도 ([ / ])">1x</button>
+      <button class="tb-terrain" title="지형 오버레이 (T)">🗺<kbd>T</kbd></button>
       <button class="tb-settings" title="설정 (F10)">⚙<kbd>F10</kbd></button>`;
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.body.appendChild(this.root);
@@ -210,11 +214,17 @@ export class Toolbar {
     this.pauseBtn.addEventListener('click', h.onPause);
     this.speedBtn.addEventListener('click', h.onSpeed);
     this.root.querySelector('.tb-settings')!.addEventListener('click', h.onSettings);
+    this.terrainBtn = this.root.querySelector('.tb-terrain')!;
+    this.terrainBtn.addEventListener('click', h.onTerrain);
 
     this.pausedBanner = document.createElement('div');
     this.pausedBanner.id = 'paused-banner';
     this.pausedBanner.textContent = '일시정지';
     document.body.appendChild(this.pausedBanner);
+  }
+
+  setTerrain(on: boolean) {
+    this.terrainBtn.classList.toggle('on', on);
   }
 
   update(paused: boolean, speed: number, menuOpen: boolean) {
