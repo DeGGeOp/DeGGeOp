@@ -830,3 +830,4 @@ body.tactics .tac-bubble::after { display: none; }
   .tac-diagram { flex-basis: auto; width: 100%; }
 }
 .sc-result .sc-sub { text-align: center; }
+.tac-status{margin-top:6px;padding:4px 8px;border-radius:6px;background:rgba(255,200,60,.18);color:#ffd56a;font-weight:700;font-size:14px;text-align:center}

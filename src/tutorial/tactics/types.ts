@@ -43,6 +43,8 @@ export interface TacHint {
   when: (c: TacCtx) => boolean;
   /** 같은 힌트를 다시 보여줄 수 있음 (조건이 거짓이 됐다가 다시 참이 되면) */
   repeat?: boolean;
+  /** repeat 일 때 최대 표시 횟수 (기본 2) */
+  maxShows?: number;
   /** 표시 시간 (초, 기본 6) */
   duration?: number;
   /** 땅 위의 한 점을 화살표로 강조 (매 프레임 다시 계산) */
@@ -83,6 +85,12 @@ export interface TacticsChapter {
   lost?: (c: TacCtx) => boolean;
   /** 시뮬레이션 최대 시간 (초, 기본 600) */
   simLimit?: number;
+  /** 이 장에서만 쓰는 스태미나 배율 (일반 게임 CONFIG 는 그대로, 장이 끝나면 1로 복구) */
+  mods?: { staminaDrain?: number; staminaRecover?: number };
+  /** 시작 배속 (기본 1) */
+  speed?: number;
+  /** 목표창 아래 상태 줄 (예: '다음 적까지 10초'), 없으면 null */
+  status?: (c: TacCtx) => string | null;
 }
 
 /** 목록에 보이는 장 (준비 중인 장은 chapter 없음) */

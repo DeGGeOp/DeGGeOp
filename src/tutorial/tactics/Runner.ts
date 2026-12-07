@@ -7,6 +7,7 @@ import { getHeight } from '../../core/Terrain';
 import { formationFromCenter } from '../../units/Formation';
 import type { Team } from '../../units/Materials';
 import type { Unit } from '../../units/Unit';
+import { resetTutorialMods, tutorialMods } from '../mods';
 import { down, Placement, TacCtx, TacHint, TacticsChapter } from './types';
 
 export type AddUnitFn = (team: Team, type: UnitTypeId, x: number, z: number, facing: number, size: number) => Unit;
@@ -22,11 +23,15 @@ export class TacticsRunner {
   result: 'win' | 'lose' | null = null;
   /** 새로 켜진 힌트 (화면이 가져감) */
   readonly newHints: TacHint[] = [];
-  private shown = new Set<string>();
+  private shown = new Map<string, number>();
   private active = new Set<string>();
   private start = 0;
 
   constructor(readonly ch: TacticsChapter, add: AddUnitFn) {
+    // 장 전용 배율 (끝나면 Game/시뮬레이션이 resetTutorialMods 로 복구)
+    resetTutorialMods();
+    if (ch.mods?.staminaDrain) tutorialMods.staminaDrain = ch.mods.staminaDrain;
+    if (ch.mods?.staminaRecover) tutorialMods.staminaRecover = ch.mods.staminaRecover;
     const place = (team: Team, p: Placement) => {
       const u = add(team, p.type, p.x, p.z, p.facing, p.size);
       const cols = p.cols ?? u.baseCols;
@@ -47,8 +52,9 @@ export class TacticsRunner {
     this.ch.enemyAI(c, dt);
     for (const h of this.ch.hints) {
       const on = h.when(c);
-      if (on && !this.active.has(h.id) && (h.repeat || !this.shown.has(h.id))) {
-        this.shown.add(h.id);
+      const n = this.shown.get(h.id) ?? 0;
+      if (on && !this.active.has(h.id) && n < (h.repeat ? (h.maxShows ?? 2) : 1)) {
+        this.shown.set(h.id, n + 1);
         this.newHints.push(h);
       }
       if (on) this.active.add(h.id);

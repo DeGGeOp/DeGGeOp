@@ -35,7 +35,7 @@ export const STRATS: Record<string, Strategy[]> = {
     { name: '본대만 싸움 (별동대 대기)', good: false, act: () => {} },
   ],
   ch4: [
-    { name: '3부대 함께 가장 가까운 적부터 하나씩 (지치면 휴식)', good: true, act: concentrate },
+    { name: '3부대 뭉쳐서 다가오는 적 하나씩 맞받아침 (사이사이 휴식)', good: true, act: concentrate },
     { name: '3부대 흩어져 각자 공격', good: false, act: split },
   ],
 };
@@ -52,7 +52,7 @@ function flankAttack(c: TacCtx) {
   }
 }
 
-/** 올바른 전술: 셋 다 선택해 가장 가까운 적 하나를 함께 공격 → 다음 목표. 지쳤으면 (다가오는 적이 없을 때) 쉼 */
+/** 올바른 전술: 셋이 뭉쳐 쉬며 기다림 → 다가오는 적 하나를 셋이 함께 공격 → 무너지면 다시 쉬며 다음 적을 기다림 */
 function concentrate(c: TacCtx, dt: number) {
   c.mem.s_t = (c.mem.s_t ?? 0) - dt;
   if (c.mem.s_t > 0) return;
@@ -60,20 +60,9 @@ function concentrate(c: TacCtx, dt: number) {
   const live = c.player.filter((u) => !down(u));
   if (!live.length) return;
   const g = { x: live.reduce((a, u) => a + u.center.x, 0) / live.length, z: live.reduce((a, u) => a + u.center.z, 0) / live.length };
-  const fightingNow = live.some((u) => inMelee(u));
-  // 우리 쪽으로 오는 적이 있으면 그 적부터 (셋이 함께 맞받아침)
-  const incoming = nearestUnit(c.enemy, g, (e) => !down(e) && e.order !== 'hold' && dist(e.center, g) < 45);
   let tgt: Unit | null = c.mem.s_tgt && !down(c.mem.s_tgt) ? c.mem.s_tgt : null;
-  if (!tgt && !fightingNow && !incoming) {
-    const avgSt = live.reduce((a, u) => a + u.stamina, 0) / live.length;
-    if (c.mem.s_rest ? avgSt < 85 : avgSt < 55) {
-      if (!c.mem.s_rest) live.forEach((u) => hold(u, u.center.x, u.center.z, u.facing, u.baseCols));
-      c.mem.s_rest = true;
-      return;
-    }
-  }
-  c.mem.s_rest = false;
-  if (!tgt) tgt = incoming ?? nearestUnit(c.enemy, g);
+  // 이미 다가오는 적이 있으면 그 적부터
+  if (!tgt) tgt = nearestUnit(c.enemy, g, (e) => !down(e) && !!c.mem.active?.has(e) && dist(e.center, g) < 40);
   c.mem.s_tgt = tgt;
   if (!tgt) return;
   for (const u of live) if (u.order !== 'attack' || u.attackTarget !== tgt) u.orderAttack(tgt);

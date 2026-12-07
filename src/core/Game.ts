@@ -4,6 +4,7 @@ import { ignoreStats } from '../combat/Melee';
 import { Tutorial, TutorialHost } from '../tutorial/Tutorial';
 import { CHAPTERS, ChapterDef } from '../tutorial/data';
 import { loadTutorialDone, markTutorialDone } from '../tutorial/progress';
+import { resetTutorialMods } from '../tutorial/mods';
 import { TACTICS } from '../tutorial/tactics';
 import { TacticsRunner } from '../tutorial/tactics/Runner';
 import { loadTactics, recordTactics } from '../tutorial/tactics/progress';
@@ -335,7 +336,7 @@ export class Game {
     this.scenario = null;
     this.stage = null;
     this.paused = false;
-    this.speed = 1;
+    this.speed = ch.speed ?? 1;
     this.toolbar.update(this.paused, this.speed, false);
     this.cam.target.set(ch.camera.x, 0, ch.camera.z);
     this.cam.setDistance(ch.camera.distance);
@@ -362,6 +363,7 @@ export class Game {
     r.newHints.length = 0;
     const h = t.hud.currentHint;
     t.hud.update(simDt, h?.arrow ? h.arrow(r.ctx) : null, this.cam.camera, getHeight);
+    t.hud.setStatus(r.result ? null : (t.ch.status?.(r.ctx) ?? null));
     if (r.result && this.endT < 0) {
       this.endT = 2.5;
       t.hud.setResult(r.result === 'win');
@@ -462,6 +464,7 @@ export class Game {
     if (this.tac) {
       this.tac.hud.dispose();
       this.tac = null;
+      resetTutorialMods();
     }
     this.setSelection([]);
     this.battle.clear();

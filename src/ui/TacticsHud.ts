@@ -11,6 +11,8 @@ export class TacticsHud {
   private goals: HTMLDivElement;
   private bubble: HTMLDivElement;
   private arrow: HTMLDivElement;
+  private status: HTMLDivElement;
+  private statusText: string | null = null;
   private hint: TacHint | null = null;
   private hintT = 0;
   private readonly mobile = matchMedia('(pointer: coarse)').matches;
@@ -22,7 +24,9 @@ export class TacticsHud {
     this.goals.className = 'tut-goals tac-goals';
     this.goals.innerHTML = `<div class="tut-ch">전술 교본 · 제${ch.num}장 ${esc(ch.title)}</div>
       <ul><li class="cur"><i></i>${esc(ch.goal)}</li></ul>
-      <div class="tut-extra">핵심: ${esc(ch.lesson)}</div>`;
+      <div class="tut-extra">핵심: ${esc(ch.lesson)}</div>
+      <div class="tac-status" style="display:none"></div>`;
+    this.status = this.goals.querySelector('.tac-status')!;
     this.bubble = document.createElement('div');
     this.bubble.className = 'tut-bubble tac-bubble';
     this.bubble.style.display = 'none';
@@ -51,6 +55,14 @@ export class TacticsHud {
     this.bubble.classList.remove('pop');
     void this.bubble.offsetWidth;
     this.bubble.classList.add('pop');
+  }
+
+  /** 목표창 아래 상태 줄 (예: 다음 적까지 카운트다운), null 이면 숨김 */
+  setStatus(t: string | null) {
+    if (t === this.statusText) return;
+    this.statusText = t;
+    this.status.style.display = t ? '' : 'none';
+    this.status.textContent = t ?? '';
   }
 
   /** 목표 달성/실패 표시 */
