@@ -26,6 +26,27 @@ export interface Vec2 {
   z: number;
 }
 
+/**
+ * 병력에 맞춘 가로 열 수: 앞줄이 더 넓은 직사각형 (cols ≈ √(n × aspect)).
+ * 그 근처(±2)에서 마지막 줄 빈자리가 적은 열 수를 고름 (예: 24명 → 11+11+2 대신 12×2). 항상 열 ≥ 줄.
+ */
+export function autoCols(n: number, aspect: number) {
+  n = Math.max(1, n);
+  const base = Math.sqrt(n * aspect);
+  let best = Math.max(1, Math.min(n, Math.round(base)));
+  let bestScore = Infinity;
+  for (let c = Math.max(1, Math.floor(base) - 2); c <= Math.min(n, Math.ceil(base) + 2); c++) {
+    const rows = Math.ceil(n / c);
+    if (c < rows) continue;
+    const score = rows * c - n + Math.abs(c - base) * 0.8;
+    if (score < bestScore - 1e-6) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
+}
+
 export function formationRows(count: number, cols: number) {
   return Math.max(1, Math.ceil(count / Math.max(1, cols)));
 }

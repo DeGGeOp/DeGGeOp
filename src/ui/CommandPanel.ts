@@ -71,7 +71,7 @@ export class CommandPanel {
     const first = live[0];
     const allRun = live.every((u) => u.running);
     const count = live.reduce((a, u) => a + u.aliveCount, 0);
-    const max = live.reduce((a, u) => a + u.type.unitSize, 0);
+    const max = live.reduce((a, u) => a + u.size, 0);
     const hp = live.reduce((a, u) => a + u.hpRatio(), 0) / live.length;
     const stam = live.reduce((a, u) => a + u.stamina, 0) / live.length;
     const st = staminaStage(stam);
@@ -82,7 +82,7 @@ export class CommandPanel {
     const act = live.length === 1 ? ACT[first.activity] : '';
     const rangedU = live.filter((u) => u.type.ranged);
     const ammo = rangedU.reduce((a, u) => a + u.ammoLeft, 0);
-    const ammoMax = rangedU.reduce((a, u) => a + u.type.unitSize * u.type.ranged!.ammo, 0);
+    const ammoMax = rangedU.reduce((a, u) => a + u.size * u.type.ranged!.ammo, 0);
     const firing = rangedU.some((u) => u.fireUnit);
     const orders = new Set(live.map((u) => u.order));
     const morale = live.reduce((a, u) => a + u.morale, 0) / live.length;

@@ -361,7 +361,8 @@ class SoundSystem {
     w.n++;
     if (w.shots.length < 16) w.shots.push({ x: s.position.x, y: s.position.y + 1.4, z: s.position.z });
     // 기준 인원에 닿는 순간 바로 일제 사격 소리 (창이 끝날 때까지 기다리지 않음)
-    if (!w.done && w.n >= CONFIG.sounds.arrows.volleyMin) {
+    const ar = CONFIG.sounds.arrows;
+    if (!w.done && w.n >= Math.max(2, Math.min(ar.volleyMin, Math.ceil(s.unit.size * ar.volleyRatio)))) {
       w.done = true;
       const c = s.unit.center;
       if (this.play('arrow_volley', c.x, c.y + 1.5, c.z, { vol: Math.min(1.3, 0.75 + w.n / 60), force: true })) this.stats.volleys++;
@@ -493,7 +494,7 @@ class SoundSystem {
     const t = u.attackTarget;
     // 공격 명령으로 적에게 달려들기 시작 (가까이 접근) → 함성 한 번
     const charging = u.order === 'attack' && !!t && t.alive && !u.routing && u.activity !== 'idle' && Math.hypot(t.center.x - u.center.x, t.center.z - u.center.z) < 28;
-    if (charging && !st.shouted && st.shoutCd <= 0 && u.aliveCount >= s.shoutMinSoldiers && d < s.maxDistance && !u.type.ranged) {
+    if (charging && !st.shouted && st.shoutCd <= 0 && u.aliveCount >= Math.min(s.shoutMinSoldiers, Math.ceil(u.size * 0.4)) && d < s.maxDistance && !u.type.ranged) {
       if (this.play('charge_shout', u.center.x, u.center.y + 1.5, u.center.z, { vol: Math.min(1.2, 0.5 + u.aliveCount / 60), force: true })) {
         this.stats.shouts++;
         st.shoutCd = s.shoutCooldown;

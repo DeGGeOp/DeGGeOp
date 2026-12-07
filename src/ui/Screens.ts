@@ -1,5 +1,5 @@
-import { UNIT_TYPES, UnitTypeId } from '../core/config';
-import { CampaignSave, StageDef } from '../campaign/Campaign';
+import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
+import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 
 /**
@@ -142,16 +142,16 @@ export class Screens {
   }
 
   stageIntro(stage: StageDef, h: { next: () => void; back: () => void }) {
-    const counts = new Map<UnitTypeId, number>();
-    for (const e of stage.enemies) counts.set(e.type, (counts.get(e.type) ?? 0) + 1);
+    const total = stage.enemies.reduce((a, e) => a + (e.size ?? UNIT_TYPES[e.type].unitSize), 0);
     this.show(`
       <div class="sc-panel">
         <h2>${esc(stage.title)}</h2>
         <p class="sc-sub">${esc(stage.subtitle)}</p>
         <div class="sc-story">${stage.story.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
-        <h3>적 병력</h3>
-        <div class="sc-enemy">${TYPE_ORDER.filter((t) => counts.has(t))
-          .map((t) => `<span class="sc-chip red">${unitIcon(t, 20)} ${UNIT_TYPES[t].name} × ${counts.get(t)}</span>`)
+        <h3>적 병력 <small>${stage.enemies.length}부대 · ${total}명</small></h3>
+        <div class="sc-enemy">${[...stage.enemies]
+          .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))
+          .map((e) => `<span class="sc-chip red">${unitIcon(e.type, 20)} ${UNIT_TYPES[e.type].name} <b>${e.size ?? UNIT_TYPES[e.type].unitSize}명</b></span>`)
           .join('')}</div>
         <h3>승리 조건</h3>
         <ul class="sc-rules">
@@ -168,37 +168,111 @@ export class Screens {
     this.on('[data-a=next]', h.next);
   }
 
-  recruit(stage: StageDef, initial: UnitTypeId[], h: { done: (army: UnitTypeId[]) => void; back: () => void }) {
-    const army = [...initial];
+  recruit(stage: StageDef, initial: ArmyEntry[], h: { done: (army: ArmyEntry[]) => void; back: () => void }) {
+    const army = initial.map((a) => ({ ...a }));
+    /** 인원을 고치는 중인 부대 (내 군대 목록 번호) */
+    let sel = army.length ? army.length - 1 : -1;
+    const spent = () => army.reduce((a, u) => a + unitCost(UNIT_TYPES[u.type], u.size), 0);
+    /** 이 부대를 n명으로 바꿨을 때 남는 금화 */
+    const leftIf = (k: number, n: number) => stage.budget - spent() + unitCost(UNIT_TYPES[army[k].type], army[k].size) - unitCost(UNIT_TYPES[army[k].type], n);
+    /** 금화 안에서 늘릴 수 있는 최대 인원 */
+    const maxAfford = (k: number) => {
+      const t = UNIT_TYPES[army[k].type];
+      let n = t.maxSize;
+      while (n > army[k].size && leftIf(k, n) < 0) n--;
+      return n;
+    };
+    const enemyTotal = stage.enemies.reduce((a, e) => a + (e.size ?? UNIT_TYPES[e.type].unitSize), 0);
+
+    // 슬라이더를 끄는 동안엔 화면 전체를 다시 그리지 않고 숫자만 갱신
+    const refresh = () => {
+      const left = stage.budget - spent();
+      const q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s);
+      q('.sc-left')!.textContent = String(left);
+      q('.sc-men')!.textContent = String(army.reduce((a, u) => a + u.size, 0));
+      if (sel < 0) return;
+      const u = army[sel];
+      const t = UNIT_TYPES[u.type];
+      const top = maxAfford(sel);
+      q('.sc-ed-n')!.textContent = String(u.size);
+      q('.sc-ed-cost')!.textContent = String(unitCost(t, u.size));
+      q(`[data-i="${sel}"] .sc-u-n`)!.textContent = `${u.size}명`;
+      q(`[data-i="${sel}"] .gold`)!.textContent = String(unitCost(t, u.size));
+      q<HTMLInputElement>('.sc-ed-range')!.style.setProperty('--afford', `${((top - t.minSize) / Math.max(1, t.maxSize - t.minSize)) * 100}%`);
+      this.root.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => {
+        const d = Number(b.dataset.step);
+        b.disabled = d < 0 ? u.size <= t.minSize : u.size >= top;
+      });
+      q('.sc-ed-note')!.textContent = u.size >= t.maxSize ? `최대 ${t.maxSize}명` : u.size >= top ? '금화가 모자라 더 늘릴 수 없음' : `${t.minSize}~${t.maxSize}명`;
+    };
+    const setSize = (n: number) => {
+      if (sel < 0) return;
+      const t = UNIT_TYPES[army[sel].type];
+      army[sel].size = Math.max(t.minSize, Math.min(maxAfford(sel), Math.round(n)));
+      refresh();
+    };
+
+    /** 부대를 고르거나 추가하면 인원 조절 칸이 보이게 스크롤 (모바일) */
+    let focusEd = false;
     const render = () => {
-      const spent = army.reduce((a, t) => a + UNIT_TYPES[t].cost, 0);
-      const left = stage.budget - spent;
+      const scroll = this.root.scrollTop;
+      const left = stage.budget - spent();
       const full = army.length >= stage.maxUnits;
+      const u = sel >= 0 ? army[sel] : null;
+      const ut = u ? UNIT_TYPES[u.type] : null;
       this.show(`
         <div class="sc-panel sc-recruit">
           <h2>모병 <small>${esc(stage.title)}</small></h2>
           <div class="sc-budget">
-            <span>남은 금화 <b class="gold">${left}</b> / ${stage.budget}</span>
+            <span>남은 금화 <b class="gold sc-left">${left}</b> / ${stage.budget}</span>
             <span>부대 <b>${army.length}</b> / ${stage.maxUnits}</span>
+            <span>병력 <b class="sc-men">${army.reduce((a, x) => a + x.size, 0)}</b>명</span>
           </div>
           <div class="sc-cards">${TYPE_ORDER.map((t) => {
             const c = UNIT_TYPES[t];
-            const can = !full && c.cost <= left;
+            // 기본 인원이 안 되면 살 수 있는 만큼 (최소 인원 이상)
+            const can = !full && unitCost(c, c.minSize) <= left;
             return `<button class="sc-card" data-add="${t}" ${can ? '' : 'disabled'}>
-              <div class="sc-card-h">${unitIcon(t, 30)}<b>${c.name}</b><span class="gold">${c.cost}</span></div>
+              <div class="sc-card-h">${unitIcon(t, 30)}<b>${c.name}</b><span class="gold">${unitCost(c, c.unitSize)}</span></div>
               <div class="sc-stats">
                 <span>체력 ${c.hp}</span><span>공격 ${c.attack}</span><span>방어 ${c.defense}</span><span>속도 ${c.walkSpeed}</span>
               </div>
               <p>${DESC[t]}</p>
-              <em>+ ${c.unitSize}명 모집</em>
+              <em>+ 부대 추가 (기본 ${c.unitSize}명 · ${c.minSize}~${c.maxSize}명)</em>
             </button>`;
           }).join('')}</div>
-          <h3>내 군대 <small>탭하면 해산 (금화 환불)</small></h3>
+          <h3>내 군대 <small>부대를 눌러 인원 조절 · ✕ 해산(금화 환불)</small></h3>
           <div class="sc-army">${
             army.length
-              ? army.map((t, i) => `<button class="sc-chip blue" data-rm="${i}">${unitIcon(t, 18)} ${UNIT_TYPES[t].name} <i>✕</i></button>`).join('')
+              ? army
+                  .map(
+                    (a, i) => `<div class="sc-unit ${i === sel ? 'sel' : ''}" data-i="${i}" role="button">
+                      ${unitIcon(a.type, 22)}<span class="sc-u-t"><b>${UNIT_TYPES[a.type].name}</b><span class="sc-u-n">${a.size}명</span></span>
+                      <span class="gold">${unitCost(UNIT_TYPES[a.type], a.size)}</span>
+                      <button class="sc-u-rm" data-rm="${i}" title="해산">✕</button></div>`,
+                  )
+                  .join('')
               : '<span class="sc-empty">아직 모집한 부대가 없습니다</span>'
           }</div>
+          ${
+            u && ut
+              ? `<div class="sc-editor">
+              <div class="sc-ed-h">${unitIcon(u.type, 24)} <b>${ut.name} 부대</b> <span class="sc-ed-big"><b class="sc-ed-n">${u.size}</b>명</span>
+                <span class="sc-ed-c">비용 <b class="gold sc-ed-cost">${unitCost(ut, u.size)}</b> <small>(1명 ${(ut.cost / ut.unitSize).toFixed(1)} + 고정 ${CONFIG.recruit.fixedCost})</small></span></div>
+              <div class="sc-ed-row">
+                <button class="sc-step" data-step="-5">-5</button><button class="sc-step" data-step="-1">-1</button>
+                <input class="sc-ed-range" type="range" min="${ut.minSize}" max="${ut.maxSize}" step="1" value="${u.size}">
+                <button class="sc-step" data-step="1">+1</button><button class="sc-step" data-step="5">+5</button>
+              </div>
+              <div class="sc-ed-note"></div>
+            </div>`
+              : ''
+          }
+          <h3>적 군대 <small>${stage.enemies.length}부대 · ${enemyTotal}명</small></h3>
+          <div class="sc-enemy">${[...stage.enemies]
+            .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))
+            .map((e) => `<span class="sc-chip red">${unitIcon(e.type, 18)} ${UNIT_TYPES[e.type].name} <b>${e.size ?? UNIT_TYPES[e.type].unitSize}명</b></span>`)
+            .join('')}</div>
           <div class="sc-actions">
             <button class="sc-btn" data-a="back">뒤로</button>
             <button class="sc-btn" data-a="clear" ${army.length ? '' : 'disabled'}>모두 해산</button>
@@ -206,19 +280,45 @@ export class Screens {
           </div>
         </div>`);
       this.on('[data-add]', (el) => {
-        army.push(el.dataset.add as UnitTypeId);
+        const t = UNIT_TYPES[el.dataset.add as UnitTypeId];
+        let n = t.unitSize;
+        while (n > t.minSize && unitCost(t, n) > stage.budget - spent()) n--;
+        army.push({ type: t.id, size: n });
+        sel = army.length - 1;
+        focusEd = true;
         render();
       });
-      this.on('[data-rm]', (el) => {
-        army.splice(Number(el.dataset.rm), 1);
+      this.root.querySelectorAll<HTMLElement>('[data-rm]').forEach((el) =>
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const k = Number(el.dataset.rm);
+          army.splice(k, 1);
+          sel = sel === k ? army.length - 1 : sel > k ? sel - 1 : sel;
+          render();
+        }),
+      );
+      this.on('.sc-unit', (el) => {
+        sel = Number(el.dataset.i);
+        focusEd = true;
         render();
+      });
+      this.on('[data-step]', (el) => setSize(army[sel].size + Number(el.dataset.step)));
+      const range = this.root.querySelector<HTMLInputElement>('.sc-ed-range');
+      range?.addEventListener('input', () => {
+        setSize(Number(range.value));
+        range.value = String(army[sel].size); // 금화가 모자라면 손잡이가 넘어가지 않게
       });
       this.on('[data-a=clear]', () => {
         army.length = 0;
+        sel = -1;
         render();
       });
       this.on('[data-a=back]', h.back);
       this.on('[data-a=done]', () => h.done(army));
+      if (sel >= 0) refresh();
+      this.root.scrollTop = scroll;
+      if (focusEd) this.root.querySelector('.sc-editor')?.scrollIntoView({ block: 'nearest' });
+      focusEd = false;
     };
     render();
   }

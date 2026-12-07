@@ -109,8 +109,8 @@ export class Battle implements UnitWorld, SoldierWorld {
     for (let i = this.heads.length - 1; i >= 0; i--) if (!this.heads[i].owner.visible) this.heads.splice(i, 1);
   }
 
-  addUnit(team: Team, type: UnitTypeId, x: number, z: number, facing: number): Unit {
-    const u = new Unit(team, type, x, z, facing);
+  addUnit(team: Team, type: UnitTypeId, x: number, z: number, facing: number, size?: number): Unit {
+    const u = new Unit(team, type, x, z, facing, size);
     this.units.push(u);
     this.soldiers.push(...u.soldiers);
     return u;

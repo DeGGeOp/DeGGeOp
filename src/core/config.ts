@@ -9,10 +9,13 @@ export interface UnitTypeConfig {
   id: UnitTypeId;
   name: string;
   weapon: WeaponType;
-  /** 1부대 병력 */
+  /** 1부대 기본 병력 (모병 기본값, 비용 기준) */
   unitSize: number;
-  /** 기본 대형 가로 열 수 */
-  cols: number;
+  /** 모병 시 정할 수 있는 병력 범위 */
+  minSize: number;
+  maxSize: number;
+  /** 대형 모양: 가로 열 수 ≈ √(병력 × formAspect) (클수록 앞줄이 넓은 직사각형) */
+  formAspect: number;
   hp: number;
   /** 근접 공격 기술 (명중률에 영향) */
   attack: number;
@@ -62,7 +65,9 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     name: '창병',
     weapon: 'spear',
     unitSize: 30,
-    cols: 10,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
     hp: 100,
     attack: 30,
     defense: 50,
@@ -80,7 +85,9 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     name: '검병',
     weapon: 'sword',
     unitSize: 30,
-    cols: 10,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
     hp: 100,
     attack: 46,
     defense: 32,
@@ -98,7 +105,9 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     name: '궁병',
     weapon: 'bow',
     unitSize: 30,
-    cols: 10,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
     hp: 80,
     attack: 18,
     defense: 15,
@@ -117,7 +126,9 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     name: '기병',
     weapon: 'lance',
     unitSize: 20,
-    cols: 10,
+    minSize: 5,
+    maxSize: 25,
+    formAspect: 5,
     hp: 130,
     attack: 32,
     defense: 22,
@@ -482,7 +493,10 @@ export const CONFIG = {
    * 회복: 적과 떨어져 있을 때 천천히 (최대치는 손실 비율만큼 낮아짐).
    */
   morale: {
-    /** 병사 1명 사망당 하락, 최근 손실 1명당 추가 비율 (최근 손실은 recentHalfLife 초마다 절반) */
+    /**
+     * 병사 1명 사망당 하락, 최근 손실 1명당 추가 비율 (최근 손실은 recentHalfLife 초마다 절반).
+     * 병과 기본 인원(unitSize) 부대 기준 값 → 실제로는 손실률(%) 기준이 되도록 '기본 인원 ÷ 부대 인원' 배 (작은 부대는 1명 손실이 더 큼)
+     */
     perDeath: 2.6,
     recentMul: 0.15,
     recentHalfLife: 8,
@@ -638,6 +652,10 @@ export const CONFIG = {
     directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
+  /** 모병: 부대 비용 = (병과 기본 비용 ÷ 기본 인원) × 인원 + fixedCost (작은 부대 여러 개가 무조건 이득이 되지 않게) */
+  recruit: {
+    fixedCost: 50,
+  },
   /**
    * 방어 무시 (근접 공격만, 화살 제외): 맞는 병사가
    *  1) 교전 자세가 아니면서 이동 중 (이동·진형 자리 찾기·회전·재집결·패주…) — 근접전 중 작은 발걸음·옆걸음은 제외
@@ -716,8 +734,9 @@ export const CONFIG = {
     arrows: {
       /** 이 시간(초) 동안 한 부대에서 쏜 화살 수를 모아 판단 */
       window: 0.5,
-      /** 이 수 이상이면 낱개 대신 일제 사격 소리 한 번 */
+      /** 이 수 이상(단, 부대 병력 × volleyRatio 가 더 작으면 그 수)이면 낱개 대신 일제 사격 소리 한 번 */
       volleyMin: 10,
+      volleyRatio: 0.33,
     },
     horse: {
       /** 대기 중인 말: 콧김 간격(초) */
@@ -808,4 +827,14 @@ export function cavSpeedForRadius(r: number, walk: number, vmax: number): number
   if (r >= c.turnRadiusFull) return vmax;
   if (r >= c.turnRadiusWalk) return walk + ((r - c.turnRadiusWalk) / (c.turnRadiusFull - c.turnRadiusWalk)) * (vmax - walk);
   return c.pivotSpeed + (Math.max(0, r) / c.turnRadiusWalk) * (walk - c.pivotSpeed);
+}
+
+/** 모병 병력을 병과 범위(minSize~maxSize)로 제한 */
+export function clampSize(t: UnitTypeConfig, n: number) {
+  return Math.max(t.minSize, Math.min(t.maxSize, Math.round(n)));
+}
+
+/** 부대 비용 = (기본 비용 ÷ 기본 인원) × 인원 + 부대 고정비 */
+export function unitCost(t: UnitTypeConfig, n: number) {
+  return Math.round((t.cost / t.unitSize) * clampSize(t, n)) + CONFIG.recruit.fixedCost;
 }

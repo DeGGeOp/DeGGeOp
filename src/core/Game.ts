@@ -16,7 +16,7 @@ import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
 import { Formation, formationCenter, formationFromCenter, computeSlots } from '../units/Formation';
 import { EnemyAI } from '../ai/EnemyAI';
-import { CampaignSave, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
+import { ArmyEntry, CampaignSave, entry, EnemyPlacement, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
 import { DeployZone } from '../render/DeployZone';
 import { BattleResult, ScenarioKind, Screens, UnitResult } from '../ui/Screens';
 import { Team } from '../units/Materials';
@@ -42,7 +42,7 @@ type Zone = StageDef['deployZone'];
 
 /** 자유 전투 배치 */
 const FREE_ZONE: Zone = { x0: -55, x1: 55, z0: -62, z1: -14 };
-const FREE_ENEMY: { type: UnitTypeId; x: number; z: number }[] = [
+const FREE_ENEMY: EnemyPlacement[] = [
   { type: 'sword', x: -21, z: 22 },
   { type: 'spear', x: -7, z: 22 },
   { type: 'spear', x: 7, z: 22 },
@@ -50,7 +50,7 @@ const FREE_ENEMY: { type: UnitTypeId; x: number; z: number }[] = [
   { type: 'archer', x: 0, z: 36 },
   { type: 'cavalry', x: 42, z: 30 },
 ];
-const FREE_ARMY: UnitTypeId[] = ['spear', 'sword', 'sword', 'spear', 'archer', 'cavalry'];
+const FREE_ARMY: ArmyEntry[] = (['spear', 'sword', 'sword', 'spear', 'archer', 'cavalry'] as UnitTypeId[]).map((t) => entry(t));
 
 /** 게임 전체를 묶는 최상위 객체: 루프, 씬, 입력, 카메라, 명령 */
 export class Game {
@@ -94,7 +94,7 @@ export class Game {
   private screens = new Screens();
   private save: CampaignSave = loadSave();
   private stage: StageDef | null = null;
-  private army: UnitTypeId[] = [];
+  private army: ArmyEntry[] = [];
   private zone: Zone = FREE_ZONE;
   private zoneMesh: DeployZone;
   private ai: EnemyAI | null = null;
@@ -246,7 +246,7 @@ export class Game {
     this.screens.recruit(stage, prev, {
       back: () => this.showIntro(stage),
       done: (army) => {
-        this.save.pending = { stage: stage.id, army: [...army] };
+        this.save.pending = { stage: stage.id, army: army.map((a) => ({ ...a })) };
         writeSave(this.save);
         this.startDeploy(stage, army);
       },
@@ -263,8 +263,8 @@ export class Game {
     this.markers.hidePreview();
   }
 
-  private addUnit(team: Team, type: UnitTypeId, x: number, z: number, facing: number) {
-    const u = this.battle.addUnit(team, type, x, z, facing);
+  private addUnit(team: Team, type: UnitTypeId, x: number, z: number, facing: number, size?: number) {
+    const u = this.battle.addUnit(team, type, x, z, facing, size);
     this.flags.add(u);
     return u;
   }
@@ -470,16 +470,16 @@ export class Game {
   }
 
   /** stage 가 null 이면 자유 전투 */
-  private startDeploy(stage: StageDef | null, army: UnitTypeId[]) {
+  private startDeploy(stage: StageDef | null, army: ArmyEntry[]) {
     this.screens.hide();
     this.clearBattle();
     this.scenario = null;
     this.stage = stage;
-    this.army = [...army];
+    this.army = army.map((a) => ({ ...a }));
     this.zone = stage ? stage.deployZone : FREE_ZONE;
     this.setPhase('deploy');
-    for (const e of stage ? stage.enemies : FREE_ENEMY) this.addUnit('red', e.type, e.x, e.z, Math.PI);
-    for (const t of army) this.addUnit(PLAYER, t, 0, this.zone.z0 + 5, 0);
+    for (const e of stage ? stage.enemies : FREE_ENEMY) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
+    for (const a of army) this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
     this.autoDeploy();
     this.battle.peaceful = true;
     this.zoneMesh.show(this.zone);
@@ -503,8 +503,8 @@ export class Game {
     const z = this.zone;
     const W = z.x1 - z.x0 - 4;
     const gap = 3;
-    const width = (u: Unit) => (u.type.cols - 1) * (u.type.spacingX ?? CONFIG.formation.spacingX);
-    const depth = (u: Unit) => (Math.ceil(u.aliveCount / u.type.cols) - 1) * (u.type.spacingZ ?? CONFIG.formation.spacingZ);
+    const width = (u: Unit) => (u.baseCols - 1) * (u.type.spacingX ?? CONFIG.formation.spacingX);
+    const depth = (u: Unit) => (Math.ceil(u.aliveCount / u.baseCols) - 1) * (u.type.spacingZ ?? CONFIG.formation.spacingZ);
     let front = z.z1 - 3;
     // 한 줄에 들어가는 만큼씩 가운데 정렬로 배치, 넘치면 다음 줄
     const placeRows = (list: Unit[]) => {
@@ -520,7 +520,7 @@ export class Game {
         let d = 0;
         for (const u of row) {
           const cx = x + width(u) / 2;
-          this.holdUnit(u, formationFromCenter(cx, front - depth(u) / 2, 0, u.type.cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
+          this.holdUnit(u, formationFromCenter(cx, front - depth(u) / 2, 0, u.baseCols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
           x += width(u) + gap;
           d = Math.max(d, depth(u));
         }
@@ -539,7 +539,7 @@ export class Game {
       const lane = Math.floor(k / 2);
       const cx = side * (z.x1 - z.x0) * 0.5 - side * (width(u) / 2 + 2 + lane * 0);
       const cz = cavFront - depth(u) / 2 - lane * (depth(u) + 4);
-      this.holdUnit(u, formationFromCenter(cx, cz, 0, u.type.cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
+      this.holdUnit(u, formationFromCenter(cx, cz, 0, u.baseCols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
     });
     placeRows(arch);
   }
@@ -626,7 +626,7 @@ export class Game {
       this.battle.unitsOf(team).map((u) => ({
         type: u.type.id,
         alive: u.aliveCount,
-        size: u.type.unitSize,
+        size: u.size,
         kills: u.kills,
         status: !u.alive ? (u.fled > 0 ? '이탈' : '전멸') : u.shattered ? '붕괴' : u.routing ? '패주' : u.rallies > 0 ? '재집결' : '',
       }));
@@ -913,8 +913,8 @@ export class Game {
   }
 
   /** 디버그/테스트: 장(0부터, -1 = 자유 전투)을 지정 병력으로 바로 배치 */
-  debugDeploy(stageIndex: number, army: UnitTypeId[]) {
-    this.startDeploy(stageIndex < 0 ? null : STAGES[stageIndex], army);
+  debugDeploy(stageIndex: number, army: (UnitTypeId | ArmyEntry)[]) {
+    this.startDeploy(stageIndex < 0 ? null : STAGES[stageIndex], army.map((a) => (typeof a === 'string' ? entry(a) : a)));
   }
 
   /** 디버그/테스트: 아군도 AI 가 지휘 */

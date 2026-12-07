@@ -506,6 +506,41 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
 .sc-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .sc-budget { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0; font-size: 15px; justify-content: center; }
 .sc-budget b { font-size: 18px; }
+/* 모병: 내 군대 부대 카드 + 인원 조절 */
+.sc-unit {
+  display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; min-height: 44px;
+  border-radius: 10px; background: #2f6fd944; border: 2px solid transparent; cursor: pointer; user-select: none;
+}
+.sc-unit:hover { background: #2f6fd966; }
+.sc-unit.sel { border-color: #8cbcff; background: #2f6fd977; }
+.sc-u-t { display: flex; flex-direction: column; line-height: 1.15; }
+.sc-u-n { font-size: 12px; opacity: 0.85; }
+.sc-unit .gold { font-weight: bold; font-size: 13px; }
+.sc-u-rm {
+  width: 34px; height: 34px; border-radius: 8px; border: none; background: #ffffff14; color: #fff;
+  font-size: 15px; cursor: pointer; flex-shrink: 0;
+}
+.sc-u-rm:hover { background: #c2413b; }
+.sc-editor { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #ffffff0d; border: 1px solid #8cbcff55; }
+.sc-ed-h { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.sc-ed-big { font-size: 15px; }
+.sc-ed-big b { font-size: 24px; color: #9fd0ff; font-variant-numeric: tabular-nums; }
+.sc-ed-c { margin-left: auto; }
+.sc-ed-c small { opacity: 0.6; }
+.sc-ed-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.sc-step {
+  min-width: 48px; height: 44px; border-radius: 10px; border: 1px solid #ffffff33; background: #2a3240; color: #fff;
+  font-size: 16px; font-weight: bold; cursor: pointer; touch-action: manipulation;
+}
+.sc-step:hover:not(:disabled) { background: #3a4660; }
+.sc-step:disabled { opacity: 0.35; cursor: default; }
+.sc-ed-range {
+  flex: 1; min-width: 80px; height: 44px; margin: 0 4px; accent-color: #5aa0ff; cursor: pointer;
+  --afford: 100%;
+  background: linear-gradient(90deg, transparent var(--afford), #c2413b44 var(--afford)) center / 100% 8px no-repeat;
+}
+.sc-ed-note { margin-top: 4px; font-size: 12px; opacity: 0.75; }
+.sc-chip b { margin-left: 2px; }
 .sc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
 .sc-card {
   font: inherit; color: inherit; text-align: left; cursor: pointer;

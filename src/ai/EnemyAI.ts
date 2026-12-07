@@ -272,7 +272,7 @@ export class EnemyAI {
     if (u.fightingCount > 0) {
       memo.stuckT += step;
       const vsSpear = u.attackTarget?.type.id === 'spear' || spears.some((s) => dist(s, u) < 8);
-      if ((memo.stuckT > 9 || vsSpear) && u.horseStamina > 30 && u.aliveCount > 6) {
+      if ((memo.stuckT > 9 || vsSpear) && u.horseStamina > 30 && u.aliveCount > Math.max(2, u.size * 0.3)) {
         memo.stuckT = 0;
         this.withdraw(u, foes);
       }

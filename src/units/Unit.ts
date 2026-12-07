@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { CONFIG, cavTurnRadius, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
+import { CONFIG, cavTurnRadius, clampSize, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
 import { getHeight, MAP_HALF, TERRAIN_COUNT, terrainInfo, terrainMix } from '../core/Terrain';
 import { findPath, needsPath } from '../core/Pathfind';
 import {
   assignSlots,
+  autoCols,
   computeSlots,
   Formation,
   formationCenter,
@@ -233,16 +234,24 @@ export class Unit {
   private prevCX = NaN;
   private prevCZ = 0;
 
+  /** 처음 병력 (모병 때 정한 인원) */
+  readonly size: number;
+  /** 처음 병력에 맞춘 기본 가로 열 수 */
+  readonly baseCols: number;
+
   constructor(
     readonly team: Team,
     typeId: UnitTypeId,
     cx: number,
     cz: number,
     facing: number,
+    size?: number,
   ) {
     this.type = UNIT_TYPES[typeId];
-    const n = this.type.unitSize;
-    this.formation = formationFromCenter(cx, cz, facing, this.type.cols, n, this.type.spacingX, this.type.spacingZ);
+    const n = clampSize(this.type, size ?? this.type.unitSize);
+    this.size = n;
+    this.baseCols = autoCols(n, this.type.formAspect);
+    this.formation = formationFromCenter(cx, cz, facing, this.baseCols, n, this.type.spacingX, this.type.spacingZ);
     computeSlots(this.formation, n, this.slots);
     for (let i = 0; i < n; i++) {
       const s = new Soldier(this, team, this.type);
@@ -273,7 +282,7 @@ export class Unit {
   hpRatio(): number {
     let hp = 0;
     for (const s of this.soldiers) if (s.alive) hp += s.hp;
-    return hp / (this.type.hp * this.type.unitSize);
+    return hp / (this.type.hp * this.size);
   }
 
   onSoldierDied(_s: Soldier) {
@@ -281,8 +290,10 @@ export class Unit {
     this.version++;
     this.reformDirty = true;
     const m = CONFIG.morale;
-    this.recentLoss += 1;
-    this.loseMorale(m.perDeath * (1 + this.recentLoss * m.recentMul));
+    // 손실률 기준: 기본 인원보다 작은 부대는 1명 손실이 사기에 더 크게 (큰 부대는 작게)
+    const k = this.type.unitSize / this.size;
+    this.recentLoss += k;
+    this.loseMorale(m.perDeath * k * (1 + this.recentLoss * m.recentMul));
     if (this.aliveCount <= 0) Unit.onEvent?.(this, 'destroyed');
   }
 
@@ -313,7 +324,7 @@ export class Unit {
 
   /** 손실 비율만큼 낮아지는 사기 상한 */
   get moraleCap() {
-    const lost = (this.type.unitSize - this.aliveCount - this.fled) / this.type.unitSize;
+    const lost = (this.size - this.aliveCount - this.fled) / this.size;
     return Math.max(0, 100 - lost * CONFIG.morale.capLoss);
   }
 
@@ -468,7 +479,7 @@ export class Unit {
   private beginRout() {
     if (this.routing || !this.alive) return;
     this.routing = true;
-    this.shattered = this.rallies >= CONFIG.rout.maxRallies || this.aliveCount < this.type.unitSize * CONFIG.rout.minRallyRatio;
+    this.shattered = this.rallies >= CONFIG.rout.maxRallies || this.aliveCount < this.size * CONFIG.rout.minRallyRatio;
     this.morale = 0;
     this.routT = 0;
     this.safeT = 0;
