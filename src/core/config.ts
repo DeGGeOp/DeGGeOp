@@ -638,7 +638,22 @@ export const CONFIG = {
     directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false },
+  /**
+   * 방어 무시 (근접 공격만, 화살 제외): 맞는 병사가
+   *  1) 교전 자세가 아니면서 이동 중 (이동·진형 자리 찾기·회전·재집결·패주…) — 근접전 중 작은 발걸음·옆걸음은 제외
+   *  2) 등을 보임: 공격이 바라보는 방향에서 rearAngle(도) 바깥(뒤쪽 120° 범위)에서 들어옴
+   * 이면 방어력·막기 확률·막기 모션 모두 0 → 무조건 명중, 막는 모션 없이 바로 피격. 측면·후방 피해 보너스는 따로 그대로.
+   */
+  defenseIgnore: {
+    rearAngle: 120,
+    /** 이 속도(m/s) 이상으로 움직이면 이동 중 (근접전 옆걸음 0.7) */
+    moveSpeed: 1.2,
+    /** 적이 이 거리(공격 사거리 + m) 안이면 교전 자세로 봄 (붙는 중 포함) */
+    engageMargin: 1.5,
+    /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
+    engageGrace: 0.6,
+  },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

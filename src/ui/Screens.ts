@@ -291,10 +291,11 @@ export class Screens {
   }
 
   /** 테스트 화면: 양측 손실 (이름 손실/시작 병력) */
-  updateScenarioLoss(names: { blue: string; red: string }, blue: number, red: number, blue0: number, red0: number, time: number) {
+  updateScenarioLoss(names: { blue: string; red: string }, blue: number, red: number, blue0: number, red0: number, time: number, extra = '') {
     const el = this.bar.querySelector<HTMLElement>('.pb-loss');
     if (!el) return;
-    const txt = `손실 — 아군 ${names.blue} ${blue0 - blue}/${blue0} · 적 ${names.red} ${red0 - red}/${red0} · ${time.toFixed(0)}초`;
+    const n = (s: string) => (s ? ` ${s}` : '');
+    const txt = `손실 — 아군${n(names.blue)} ${blue0 - blue}/${blue0} · 적${n(names.red)} ${red0 - red}/${red0} · ${time.toFixed(0)}초${extra}`;
     if (el.textContent !== txt) el.textContent = txt;
   }
 

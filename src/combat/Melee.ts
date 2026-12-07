@@ -29,6 +29,21 @@ export function attackSide(def: Soldier, ax: number, az: number): 'front' | 'fla
   return 'flank';
 }
 
+/** 방어 무시로 들어간 타격 (디버그 표시용, 렌더러가 비움) */
+export const ignoreHits: { x: number; y: number; z: number }[] = [];
+export const ignoreStats = { moving: 0, back: 0, total: 0 };
+
+/** 근접 공격이 방어를 무시하는지: 교전 자세 아닌 이동 중, 또는 등 뒤 120° 에서 들어옴 */
+export function defenseIgnored(def: Soldier, ax: number, az: number): 'moving' | 'back' | null {
+  const dx = ax - def.position.x;
+  const dz = az - def.position.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const cos = (dx * Math.sin(def.heading) + dz * Math.cos(def.heading)) / d;
+  if (cos <= Math.cos((CONFIG.defenseIgnore.rearAngle * Math.PI) / 180)) return 'back';
+  if (def.exposedMoving) return 'moving';
+  return null;
+}
+
 /**
  * 근접 타격 판정 (공격 클립의 hitTime 순간 호출).
  * 명중률 = 기본 + (공격 기술 - 방어 기술)/100, 범위 제한.
@@ -84,7 +99,14 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   );
   // 누워 있는 적은 막지 못함 (일어나는 중에도 맞음)
   const lying = def.lieAmount > 0.3;
-  if (!lying && Math.random() > chance) {
+  // 방어 무시: 이동 중이거나 등을 보이면 방어력·막기 확률·막기 모션 모두 0 → 무조건 명중
+  const ign = lying ? null : defenseIgnored(def, att.position.x, att.position.z);
+  if (ign) {
+    ignoreStats[ign]++;
+    ignoreStats.total++;
+    if (CONFIG.debug.defenseIgnore && ignoreHits.length < 200) ignoreHits.push({ x: def.position.x, y: def.position.y + def.bodyHeight * 0.6, z: def.position.z });
+  }
+  if (!lying && !ign && Math.random() > chance) {
     def.onDefended(att);
     return;
   }

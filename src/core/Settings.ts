@@ -27,6 +27,8 @@ export interface GameSettings {
   debugSounds: boolean;
   /** 디버그: 창병 창벽 유효 방향 */
   debugSpearWall: boolean;
+  /** 디버그: 방어 무시 타격 위치 */
+  debugDefenseIgnore: boolean;
   /** 효과음 볼륨 (0~100) */
   soundVolume: number;
 }
@@ -60,6 +62,7 @@ export function defaultSettings(): GameSettings {
     debugColliders: false,
     debugSounds: false,
     debugSpearWall: false,
+    debugDefenseIgnore: false,
     soundVolume: 80,
   };
 }
@@ -96,4 +99,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.colliders = !!s.debugColliders;
   CONFIG.debug.sounds = !!s.debugSounds;
   CONFIG.debug.spearWall = !!s.debugSpearWall;
+  CONFIG.debug.defenseIgnore = !!s.debugDefenseIgnore;
 }

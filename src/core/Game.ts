@@ -1,4 +1,6 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
+import { DefenseIgnoreDebug } from '../render/DefenseIgnoreDebug';
+import { ignoreStats } from '../combat/Melee';
 import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
@@ -59,6 +61,7 @@ export class Game {
   private overlay!: THREE.Mesh;
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
+  private readonly ignoreDebug = new DefenseIgnoreDebug();
   private terrainTip!: TerrainTip;
   private timer = new THREE.Timer();
   readonly battle: Battle;
@@ -100,7 +103,7 @@ export class Game {
   private victory = false;
   private start0 = { blue: 0, red: 0 };
   /** 테스트 화면의 양측 손실 표시용 이름 */
-  private sideNames = { blue: '아군', red: '적' };
+  private sideNames = { blue: '', red: '' };
   /** 테스트 시나리오 진행 중 (결과 화면 없음) */
   private scenario: ScenarioKind | null = null;
 
@@ -123,6 +126,7 @@ export class Game {
     this.colliderDebug = buildColliderDebug();
     scene.add(this.colliderDebug);
     scene.add(this.spearWallDebug.group);
+    scene.add(this.ignoreDebug.mesh);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
@@ -270,11 +274,12 @@ export class Game {
    * 적은 제자리 대기(AI 없음), 아군 기병이 선택된 상태로 바로 시작.
    */
   private startScenario(kind: ScenarioKind) {
+    ignoreStats.moving = ignoreStats.back = ignoreStats.total = 0;
     this.screens.hide();
     this.clearBattle();
     this.stage = null;
     this.scenario = kind;
-    this.sideNames = { blue: '아군', red: '적' };
+    this.sideNames = { blue: '', red: '' };
     this.setPhase('battle');
     this.paused = false;
     this.toolbar.update(this.paused, this.speed, false);
@@ -1042,7 +1047,11 @@ export class Game {
     if (this.phase === 'battle') {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);
       this.screens.updateBattleBar(cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
-      if (this.scenario) this.screens.updateScenarioLoss(this.sideNames, cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
+      if (this.scenario) {
+        const rout = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && u.routing).length;
+        const extra = CONFIG.debug.defenseIgnore ? ` · 방어 무시 ${ignoreStats.total} (이동 ${ignoreStats.moving} · 등 ${ignoreStats.back}) · 패주 부대 아군 ${rout(PLAYER)} 적 ${rout('red')}` : '';
+        this.screens.updateScenarioLoss(this.sideNames, cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time, extra);
+      }
     }
     sfx.setSuspended(this.paused || this.settingsMenu.open || document.hidden);
     sfx.update(dt, this.cam.camera, this.battle.units, this.cam.distance);
@@ -1053,6 +1062,7 @@ export class Game {
     this.flags.update(this.cam.camera);
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
+    this.ignoreDebug.update(dt);
     this.panel.update(this.selected, this.mode);
 
     this.renderer.updateShadowFocus(this.cam.target, this.cam.distance);

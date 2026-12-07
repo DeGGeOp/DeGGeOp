@@ -420,6 +420,16 @@ export class Soldier {
     return this.type.walkSpeed * (this.type.runMultiplier ?? CONFIG.movement.runMultiplier);
   }
 
+  /** 마지막으로 교전 자세였던 뒤 지난 시간 (방어 무시 '이동 중' 판정) */
+  engageT = 99;
+
+  /** 교전 자세가 아니면서 움직이는 중 → 근접 방어 무시 (창벽진은 이동 불가라 해당 없음) */
+  get exposedMoving() {
+    const di = CONFIG.defenseIgnore;
+    if (this.unit.immobile) return false;
+    return this.speed >= di.moveSpeed && this.engageT > di.engageGrace && !this.attacking;
+  }
+
   get attacking() {
     return this.actionKind === 'attack' && this.action.playing;
   }
@@ -568,6 +578,7 @@ export class Soldier {
 
   update(dt: number, resolveHit: HitResolver, world: SoldierWorld) {
     this.time += dt;
+    this.engageT += dt;
     this.frame++;
     const poseNow = this.frame % this.lodStride === 0;
 
@@ -641,6 +652,8 @@ export class Soldier {
       // 창병 2열: 앞에 아군이 막고 있으면 그 어깨 너머로 찌른다
       this.pokeBonus = 0;
       const reach = this.reachTo(t);
+      // 공격 사거리 근처(붙는 중 포함)면 교전 자세
+      if (d <= reach + this.pokeBonus + CONFIG.defenseIgnore.engageMargin) this.engageT = 0;
       if (this.stance === 'spear' && d > reach * 0.9 && d <= reach + CONFIG.combat.spearSecondRankReach) {
         this.blockCheckT -= dt;
         if (this.blockCheckT <= 0) {
