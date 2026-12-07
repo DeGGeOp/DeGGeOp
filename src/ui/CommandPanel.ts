@@ -71,10 +71,19 @@ export class CommandPanel {
     const hp = live.reduce((a, u) => a + u.hpRatio(), 0) / live.length;
     const stam = live.reduce((a, u) => a + u.stamina, 0) / live.length;
     const st = staminaStage(stam);
+    const cav = live.filter((u) => u.isCavalry);
+    const horse = cav.length ? cav.reduce((a, u) => a + u.horseStamina, 0) / cav.length : -1;
+    const hst = staminaStage(Math.max(0, horse));
+    const ACT: Record<string, string> = { idle: '휴식 (회복)', moving: '이동 (회복 50%)', running: '달리기 (소모 큼)', combat: '전투 (회복 없음)' };
+    const act = live.length === 1 ? ACT[first.activity] : '';
+    const rangedU = live.filter((u) => u.type.ranged);
+    const ammo = rangedU.reduce((a, u) => a + u.ammoLeft, 0);
+    const ammoMax = rangedU.reduce((a, u) => a + u.type.size * u.type.ranged!.ammo, 0);
+    const firing = rangedU.some((u) => u.fireUnit);
     const orders = new Set(live.map((u) => u.order));
     const formedTxt =
       first.order === 'hold' ? (live.every((u) => u.formed) ? '진형 완성' : '진형 갖추는 중') : first.engaged ? '교전 중' : '';
-    const key = [live.map((u) => u.id).join(','), count, Math.round(hp * 100), Math.round(stam), mode, allRun, [...orders].join(), formedTxt].join('|');
+    const key = [live.map((u) => u.id).join(','), count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
     if (key === this.key) return;
     this.key = key;
     this.root.classList.add('open');
@@ -85,10 +94,13 @@ export class CommandPanel {
       <div class="cp-title"><span class="cp-icons">${icons}</span><span>${title}</span></div>
       <div class="cp-stats">
         <div><label>병력</label><b>${count}</b>/${max}</div>
-        <div><label>상태</label><b>${orders.size === 1 ? ORDER_NAMES[first.order] : '혼합'}</b> ${formedTxt}</div>
+        <div><label>상태</label><b>${orders.size === 1 ? ORDER_NAMES[first.order] : '혼합'}</b> ${firing ? '사격 중' : formedTxt}</div>
+        ${rangedU.length ? `<div><label>화살</label><b>${ammo}</b>/${ammoMax}</div><div></div>` : ''}
         <div class="bar"><label>체력</label><i style="--v:${(hp * 100).toFixed(0)}%;--c:#e25555"></i></div>
         <div class="bar"><label>사기</label><i style="--v:100%;--c:#5aa0ff"></i></div>
-        <div class="bar"><label>스태미나</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
+        <div class="bar" title="${act} · 효율 ${Math.round(st.efficiency * 100)}%"><label>${cav.length === live.length ? '기수' : '스태미나'}</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
+        ${horse >= 0 ? `<div class="bar" title="말 스태미나: 이동 속도·돌격력"><label>말</label><i style="--v:${horse.toFixed(0)}%;--c:${hst.color}"></i><em style="color:${hst.color}">${hst.name}</em></div>` : ''}
+        ${act ? `<div class="cp-act">${act} · 효율 ${Math.round(st.efficiency * 100)}%</div>` : ''}
       </div>`;
 
     for (const m of ['hold', 'move', 'attack'] as CommandMode[]) {

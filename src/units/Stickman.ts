@@ -263,6 +263,11 @@ export class Stickman {
     this.footR.rotation.x = p.hipR - p.kneeR;
 
     if (ik && this.weapon === 'spear' && this.weaponObjs[0]) this.solveLeftArmTo(this.weaponObjs[0], Stickman.SPEAR_GRIP);
+    // 활: 팔을 내리면 세워 들고, 앞으로 뻗으면 팔과 수직(조준) → 팔 각도에 맞춰 손목 회전
+    if (this.weapon === 'bow' && this.weaponObjs[0]) {
+      const arm = p.shoulderL + p.elbowL - p.torsoPitch;
+      this.weaponObjs[0].rotation.x = Math.min(Math.PI / 2, Math.max(0.6, arm));
+    }
   }
 
   /** 왼팔 2본 IK: 왼손이 obj 로컬 좌표 point에 닿도록 어깨/팔꿈치 회전 설정 */

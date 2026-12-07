@@ -109,6 +109,29 @@ const bowSwing = defineClip({
   ],
 });
 
+/**
+ * 활 쏘기: 활을 들어 화살을 걸고(nock) → 시위를 끝까지 당겨 잠깐 조준 → 놓음(hitTime = 발사) → 내림.
+ * 조준 각도(위로 들기)는 Soldier가 발사 거리에 맞춰 가산한다.
+ */
+export const bowShoot = defineClip({
+  name: 'bow-shoot',
+  hitTime: 1.12,
+  blendIn: 0.15,
+  blendOut: 0.3,
+  keys: [
+    { t: 0, pose: { shoulderL: 0.25, elbowL: 0.35, shoulderAbdL: 0.1, shoulderR: 0, elbowR: 0.15, shoulderAbdR: 0.1, torsoYaw: 0, torsoPitch: 0.03, headPitch: 0, hipL: 0.04, kneeL: 0.08, hipR: -0.02 } },
+    // 활을 앞으로 들고 화살을 걸기
+    { t: 0.4, ease: 'inOut', pose: { shoulderL: 1.5, elbowL: 0.08, shoulderAbdL: 0.02, shoulderR: 1.25, elbowR: 1.5, shoulderAbdR: 0.15, torsoYaw: -0.15, torsoPitch: 0.04, hipL: 0.25, kneeL: 0.22, hipR: -0.15 } },
+    // 끝까지 당김 (오른손이 뺨 옆으로)
+    { t: 0.9, ease: 'inOut', pose: { shoulderR: 1.5, elbowR: 2.55, shoulderAbdR: 0.6, torsoYaw: -0.3, headYaw: 0.15, headPitch: -0.05, torsoPitch: -0.03 } },
+    { t: 1.08, ease: 'inOut', pose: { shoulderR: 1.52, elbowR: 2.6, shoulderAbdR: 0.62 } },
+    // 놓음: 오른손이 뒤로 튐
+    { t: 1.14, ease: 'snap', pose: { shoulderR: 1.35, elbowR: 2.7, shoulderAbdR: 1.0, torsoYaw: -0.34 } },
+    { t: 1.45, ease: 'out', pose: { shoulderR: 1.2, elbowR: 2.2, shoulderAbdR: 0.8, shoulderL: 1.4 } },
+    { t: 1.9, ease: 'inOut', pose: { shoulderL: 0.25, elbowL: 0.35, shoulderAbdL: 0.1, shoulderR: 0, elbowR: 0.15, shoulderAbdR: 0.1, torsoYaw: 0, headYaw: 0, torsoPitch: 0.03, hipL: 0.04, kneeL: 0.08, hipR: -0.02 } },
+  ],
+});
+
 export const ATTACKS: Record<WeaponStance, Clip[]> = {
   sword: [swordChop, swordSlash, swordThrust],
   spear: [spearThrust, spearThrust, spearDownStrike, spearShove], // 찌르기가 가장 흔함

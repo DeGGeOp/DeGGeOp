@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
+import { CONFIG, staminaStage, StaminaStage, UNIT_TYPES, UnitTypeConfig, UnitTypeId } from '../core/config';
 import { getHeight } from '../core/Terrain';
 import {
   assignSlots,
@@ -23,6 +23,8 @@ export interface UnitWorld {
   findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null;
   /** findTarget과 같은 기준의 점수 (낮을수록 좋음) */
   targetScore(s: Soldier, t: Soldier): number;
+  /** team 의 적 부대 목록 (살아있는 것만) */
+  enemyUnits(team: Team): Unit[];
 }
 
 let nextId = 1;
@@ -54,8 +56,29 @@ export class Unit {
 
   running = false;
   selected = false;
-  /** 0~100 (3단계에서 소모/회복 구현) */
+  /** 0~100. 기병은 기수 스태미나 */
   stamina = 100;
+  /** 기병의 말 스태미나 (이동 속도·돌격력에 반영) */
+  horseStamina = 100;
+  /** 현재 행동 (스태미나 계산/UI 용) */
+  activity: 'idle' | 'moving' | 'running' | 'combat' = 'idle';
+  private stageKey = '';
+
+  // --- 기병 돌격 ---
+  /** 돌격 속도를 유지하는 남은 시간 */
+  private chargeTimer = 0;
+
+  /** 돌격 중 (공격 명령으로 목표에 가까워짐 → 자동 달리기) */
+  get charging() {
+    return this.chargeTimer > 0;
+  }
+
+  // --- 원거리 ---
+  /** 현재 사격 대상 부대 */
+  fireUnit: Unit | null = null;
+  private fireCheckT = 0;
+  /** 공격 명령 중 사거리 안에 들어와 사격 위치를 잡았는지 */
+  private firePositioned = false;
 
   readonly center = new THREE.Vector3();
   /** 이번 프레임에 목표를 잡고 싸우는 병사 수 */
@@ -74,7 +97,7 @@ export class Unit {
   ) {
     this.type = UNIT_TYPES[typeId];
     const n = this.type.size;
-    this.formation = formationFromCenter(cx, cz, facing, this.type.cols, n);
+    this.formation = formationFromCenter(cx, cz, facing, this.type.cols, n, this.type.spacingX, this.type.spacingZ);
     computeSlots(this.formation, n, this.slots);
     for (let i = 0; i < n; i++) {
       const s = new Soldier(this, team, this.type);
@@ -135,7 +158,7 @@ export class Unit {
     this.order = 'move';
     this.attackTarget = null;
     this.engaged = false;
-    this.setFormation(formationFromCenter(cx, cz, facing, this.formation.cols, this.aliveCount));
+    this.setFormation(this.fromCenter(cx, cz, facing));
   }
 
   /** 공격: 대상 부대를 향해 진격 */
@@ -145,6 +168,8 @@ export class Unit {
     this.attackTarget = target;
     this.engaged = false;
     this.attackRetarget = 0;
+    this.firePositioned = false;
+    this.fireCheckT = 0;
   }
 
   setRunning(on: boolean) {
@@ -152,17 +177,92 @@ export class Unit {
     this.updateTravelSpeeds();
   }
 
-  /** 전투 효율 배율 (스태미나 단계에서 1 → 0.33 범위로 변화) */
-  get efficiency() {
-    return 1;
+  get isCavalry() {
+    return this.type.id === 'cavalry';
   }
 
-  /** 기본 이동 속도 (달리기 포함) */
+  get staminaStage(): StaminaStage {
+    return staminaStage(this.stamina);
+  }
+
+  get horseStage(): StaminaStage {
+    return staminaStage(this.horseStamina);
+  }
+
+  /** 전투 효율 배율: 스태미나 단계에 따라 1 → 0.33 (공격·방어·피해·명중) */
+  /** 말 효율 (기병 아니면 병사 효율) */
+  get horseEfficiency() {
+    return this.isCavalry ? this.horseStage.efficiency : this.efficiency;
+  }
+
+  get efficiency() {
+    return this.staminaStage.efficiency;
+  }
+
+  /** 기본 이동 속도 (달리기 포함, 지치면 느려짐. 기병은 말 스태미나 기준) */
   get moveSpeed() {
-    return this.type.walkSpeed * (this.running ? CONFIG.movement.runMultiplier : 1);
+    const eff = this.isCavalry ? this.horseStage.efficiency : this.efficiency;
+    const k = 1 - (1 - eff) * CONFIG.stamina.speedInfluence;
+    return this.type.walkSpeed * (this.running || this.charging ? this.runMultiplier : 1) * k;
+  }
+
+  get runMultiplier() {
+    return this.type.runMultiplier ?? CONFIG.movement.runMultiplier;
+  }
+
+  /** 스태미나 소모/회복. 전투 중엔 회복 없음, 이동 중 50%, 대기 100% */
+  private updateStamina(dt: number) {
+    const c = CONFIG.stamina;
+    let moving = 0;
+    for (const s of this.soldiers) if (s.alive && s.speed > c.movingSpeed) moving++;
+    const isMoving = moving > this.aliveCount * c.movingRatio;
+    const combat = this.fightingCount > 0;
+    const running = isMoving && (this.running || this.charging);
+    this.activity = combat ? 'combat' : running ? 'running' : isMoving ? 'moving' : 'idle';
+
+    const w = this.type.weight;
+    let d = 0;
+    if (combat) d -= c.combatDrain * w;
+    if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
+    if (!combat) d += c.recoverIdle * (isMoving ? c.recoverMovingRatio : 1);
+    this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, 100);
+
+    if (this.isCavalry) {
+      const h = c.horse;
+      let hd = 0;
+      if (combat) hd -= h.combatDrain;
+      if (isMoving) hd -= running ? h.runDrain : h.walkDrain;
+      if (!combat) hd += h.recoverIdle * (isMoving ? c.recoverMovingRatio : 1);
+      this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, 100);
+    }
+
+    // 단계가 바뀌면 병사 애니메이션 속도·이동 속도 갱신
+    const st = this.staminaStage;
+    const key = st.name + (this.isCavalry ? this.horseStage.name : '');
+    if (key !== this.stageKey) {
+      this.stageKey = key;
+      const fatigue = (1 - st.efficiency) / (1 - 0.33);
+      for (const s of this.soldiers) {
+        s.animRate = st.animRate;
+        s.fatigue = fatigue * CONFIG.stamina.fatigueLook;
+      }
+      this.updateTravelSpeeds();
+    }
+  }
+
+  /** 돌격 충돌 등으로 말이 추가로 지침 */
+  drainHorse(amount: number) {
+    this.horseStamina = Math.max(0, this.horseStamina - amount);
+  }
+
+  /** 이 부대의 간격으로 중심 기준 대형 생성 */
+  private fromCenter(cx: number, cz: number, facing: number, cols = this.formation.cols) {
+    return formationFromCenter(cx, cz, facing, cols, this.aliveCount, this.type.spacingX, this.type.spacingZ);
   }
 
   private setFormation(f: Formation) {
+    if (f.sx === undefined) f.sx = this.type.spacingX;
+    if (f.sz === undefined) f.sz = this.type.spacingZ;
     this.formation = f;
     this.reassign();
   }
@@ -244,11 +344,63 @@ export class Unit {
     this.fighters.length = 0;
     for (const s of this.soldiers) if (s.alive && s.target && s.target.alive) this.fighters.push(s);
     this.fightingCount = this.fighters.length;
+    this.updateStamina(dt);
 
     if (this.order === 'attack') this.updateAttackOrder(dt);
+    if (this.isCavalry) this.updateCharge(dt);
 
     if (this.order === 'hold') this.updateHold(dt, world);
     else this.updateEngageable(dt, world);
+    if (this.type.ranged) this.updateRanged(dt, world);
+  }
+
+  /** 기병: 공격 명령 목표가 돌격 거리 안이면 자동으로 달려 돌격. 접촉 후 잠시 속도 유지 */
+  private updateCharge(dt: number) {
+    const c = CONFIG.cavalry;
+    const tgt = this.attackTarget;
+    const wasCharging = this.charging;
+    if (this.order === 'attack' && tgt && tgt.alive && !this.engaged && distXZ(tgt.center, this.center) < c.chargeDistance) {
+      this.chargeTimer = c.chargeSustain;
+    } else this.chargeTimer = Math.max(0, this.chargeTimer - dt);
+    if (wasCharging !== this.charging) this.updateTravelSpeeds();
+  }
+
+  /** 남은 화살 수 (살아있는 병사 합) */
+  get ammoLeft() {
+    let n = 0;
+    for (const s of this.soldiers) if (s.alive) n += s.ammo;
+    return n;
+  }
+
+  /**
+   * 궁병 사격 대상 결정 (0.5초마다).
+   * 공격 명령의 목표가 사거리 안이면 그 부대, 아니면 사거리 안 가장 가까운 적 부대 (자유 사격).
+   * 근접전에 휘말렸거나 화살이 없거나, 대기 진형을 아직 못 갖췄으면 쏘지 않음.
+   */
+  private updateRanged(dt: number, world: UnitWorld) {
+    this.fireCheckT -= dt;
+    if (this.fireCheckT <= 0) {
+      this.fireCheckT = 0.5;
+      const range = this.type.ranged!.range;
+      const busy = this.fightingCount > this.aliveCount * 0.25;
+      let best: Unit | null = null;
+      if (!busy && this.ammoLeft > 0 && (this.order !== 'hold' || this.formed)) {
+        const tgt = this.attackTarget;
+        if (this.order === 'attack' && tgt && tgt.alive && distXZ(tgt.center, this.center) <= range) best = tgt;
+        else {
+          let bestD = range;
+          for (const e of world.enemyUnits(this.team)) {
+            const d = distXZ(e.center, this.center);
+            if (d <= bestD) {
+              bestD = d;
+              best = e;
+            }
+          }
+        }
+      }
+      this.fireUnit = best;
+    }
+    for (const s of this.soldiers) if (s.alive) s.shootUnit = this.fireUnit;
   }
 
   private updateAttackOrder(dt: number) {
@@ -260,7 +412,7 @@ export class Unit {
       this.engaged = false;
       this.formed = false;
       this.setFormation(
-        formationFromCenter(this.center.x, this.center.z, this.facing, this.formation.cols, this.aliveCount),
+        this.fromCenter(this.center.x, this.center.z, this.facing),
       );
       return;
     }
@@ -273,6 +425,23 @@ export class Unit {
     const dz = tgt.center.z - this.center.z;
     const d = Math.hypot(dx, dz) || 1;
     const facing = Math.atan2(dx, dz);
+    // 궁병: 사거리 안에 들어오면 멈춰서 사격, 밖이면 사거리 80% 지점까지 접근 (화살이 없으면 근접 돌격)
+    if (this.type.ranged && this.ammoLeft > 0) {
+      const range = this.type.ranged.range;
+      if (d <= range * (this.firePositioned ? 1.05 : 0.9)) {
+        if (!this.firePositioned) {
+          this.firePositioned = true;
+          this.setFormation(this.fromCenter(this.center.x, this.center.z, facing));
+        }
+        return;
+      }
+      this.firePositioned = false;
+      const stand = range * 0.8;
+      this.setFormation(
+        this.fromCenter(tgt.center.x - (dx / d) * stand, tgt.center.z - (dz / d) * stand, facing),
+      );
+      return;
+    }
     const reach = Math.min(d, 1.0);
     this.setFormation({
       frontX: tgt.center.x - (dx / d) * reach,

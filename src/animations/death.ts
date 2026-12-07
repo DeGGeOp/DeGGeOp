@@ -257,6 +257,8 @@ export class DeathMotion {
     readonly ragdoll: boolean,
     /** 사전 동작 생략 (처형 연출이 이미 그 역할을 한 경우) */
     skipPre = false,
+    /** 'launched' 를 이 높이에서 시작 (말에서 떨어지는 기수) */
+    startAir = 0,
   ) {
     copyPose(startPose, this.start);
     copyPose(startPose, this.cur);
@@ -293,11 +295,21 @@ export class DeathMotion {
     lyingPose(this.target, this.lying, rnd);
 
     if (kind === 'launched') {
-      const power = 3.5 + rnd() * 2;
-      this.vx = pushX * power;
-      this.vz = pushZ * power;
-      this.vy = 3.5 + rnd() * 2.5;
-      this.spin = (lz < 0 ? -1 : 1) * (6 + rnd() * 6);
+      if (startAir > 0) {
+        // 말 위에서 떨어짐: 높이는 이미 있으니 살짝 튕겨 나가며 반 바퀴 정도 돔
+        const power = 1.0 + rnd() * 1.6;
+        this.vx = pushX * power;
+        this.vz = pushZ * power;
+        this.air = startAir;
+        this.vy = 0.8 + rnd() * 1.6;
+        this.spin = (lz < 0 ? -1 : 1) * (2.5 + rnd() * 3);
+      } else {
+        const power = 3.5 + rnd() * 2;
+        this.vx = pushX * power;
+        this.vz = pushZ * power;
+        this.vy = 3.5 + rnd() * 2.5;
+        this.spin = (lz < 0 ? -1 : 1) * (6 + rnd() * 6);
+      }
     }
   }
 

@@ -8,7 +8,7 @@ function tryExecution(att: Soldier, def: Soldier): boolean {
   const x = CONFIG.combat.execution;
   if (!CONFIG.effects.executions || executionStats.active >= x.maxActive) return false;
   // 카메라에서 너무 먼 곳(애니메이션 LOD 최하)은 연출 생략
-  if (att.lodStride > 2 || att.exec || def.exec) return false;
+  if (att.lodStride > 2 || att.exec || def.exec || att.mounted || def.mounted) return false;
   if (Math.random() > x.chance) return false;
   const ed = pickExecution(att.stance, CONFIG.effects.decapitation);
   if (!ed) return false;
@@ -26,7 +26,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   if (!att.alive || !def.alive || att.exec || def.exec) return;
   const dx = def.position.x - att.position.x;
   const dz = def.position.z - att.position.z;
-  const reach = att.reachDist * (clip.meta.reachMul ?? 1) + att.pokeBonus + 0.5;
+  const reach = att.reachTo(def) * (clip.meta.reachMul ?? 1) + att.pokeBonus + 0.5;
   // 휘두르는 사이 상대가 멀어졌으면 허공을 가름
   if (dx * dx + dz * dz > reach * reach) return;
 

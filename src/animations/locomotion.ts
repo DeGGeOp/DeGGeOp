@@ -48,6 +48,26 @@ function applyStance(p: Pose, stance: WeaponStance, armSwing: number) {
   }
 }
 
+/**
+ * 기승 자세: 다리를 벌려 말 옆구리를 감싸고 무릎을 굽힘. 상체 포즈 위에 덮어쓴다.
+ * gallop 0→1 일수록 상체를 앞으로 숙임.
+ */
+export function seatPose(out: Pose, gallop: number, time: number, seed: number) {
+  out.pelvisY = 0;
+  out.bodyPitch = 0;
+  out.bodyRoll = 0;
+  out.bodyLift = 0;
+  out.hipL = 1.35;
+  out.hipR = 1.35;
+  out.hipAbdL = 0.62;
+  out.hipAbdR = 0.62;
+  out.kneeL = 1.5;
+  out.kneeR = 1.5;
+  out.torsoPitch += gallop * 0.22;
+  out.torsoRoll += Math.sin(time * 0.7 + seed * 5) * 0.02;
+  out.headPitch -= gallop * 0.15;
+}
+
 export function idlePose(out: Pose, time: number, stance: WeaponStance): Pose {
   out.headYaw = 0;
   out.bodyLift = 0;

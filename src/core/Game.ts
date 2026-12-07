@@ -127,11 +127,15 @@ export class Game {
     add(b.addUnit('blue', 'sword', -7, -22, 0));
     add(b.addUnit('blue', 'sword', 7, -22, 0));
     add(b.addUnit('blue', 'spear', 21, -22, 0));
+    add(b.addUnit('blue', 'archer', 0, -34, 0));
+    add(b.addUnit('blue', 'cavalry', -40, -28, 0));
     // 적: 북쪽에서 남쪽을 바라봄
     add(b.addUnit('red', 'sword', -21, 22, Math.PI));
     add(b.addUnit('red', 'spear', -7, 22, Math.PI));
     add(b.addUnit('red', 'spear', 7, 22, Math.PI));
     add(b.addUnit('red', 'sword', 21, 22, Math.PI));
+    add(b.addUnit('red', 'archer', 0, 34, Math.PI));
+    add(b.addUnit('red', 'cavalry', 40, 28, Math.PI));
 
     this.cam.target.set(0, 0, -8);
     this.cam.yaw = Math.PI; // 남쪽에서 북쪽을 바라봄
@@ -225,7 +229,7 @@ export class Game {
     // 부대들을 앞줄 방향(오른쪽 벡터)으로 나란히 배치
     const rx = -Math.cos(facing);
     const rz = Math.sin(facing);
-    const widths = this.selected.map((u) => (Math.min(u.formation.cols, u.aliveCount) - 1) * CONFIG.formation.spacingX);
+    const widths = this.selected.map((u) => (Math.min(u.formation.cols, u.aliveCount) - 1) * (u.type.spacingX ?? CONFIG.formation.spacingX));
     const gap = 3;
     const total = widths.reduce((a, w) => a + w, 0) + gap * (widths.length - 1);
     const sorted = this.sortAlong(this.selected, rx, rz);
@@ -233,7 +237,7 @@ export class Game {
     for (const u of sorted) {
       const w = widths[this.selected.indexOf(u)];
       const mid = off + w / 2;
-      u.orderHold(formationFromCenter(g.x + rx * mid, g.z + rz * mid, facing, u.formation.cols, u.aliveCount));
+      u.orderHold(formationFromCenter(g.x + rx * mid, g.z + rz * mid, facing, u.formation.cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
       off += w + gap;
     }
   }
@@ -260,17 +264,18 @@ export class Game {
     const ux = dx / len;
     const uz = dz / len;
     const facing = Math.atan2(uz, -ux); // facing 벡터 = (uz, -ux)
-    const { spacingX, minCols } = CONFIG.formation;
+    const { minCols } = CONFIG.formation;
     const n = this.selected.length;
     const gap = n > 1 ? 2.5 : 0;
     const seg = (len - gap * (n - 1)) / n;
     const sorted = this.sortAlong(this.selected, ux, uz);
     const out: { unit: Unit; f: Formation }[] = [];
     sorted.forEach((u, i) => {
+      const spacingX = u.type.spacingX ?? CONFIG.formation.spacingX;
       const cols = Math.max(Math.min(minCols, u.aliveCount), Math.min(u.aliveCount, Math.round(seg / spacingX) + 1));
       const start = i * (seg + gap);
       const mid = start + seg / 2;
-      out.push({ unit: u, f: { frontX: a.x + ux * mid, frontZ: a.z + uz * mid, facing, cols } });
+      out.push({ unit: u, f: { frontX: a.x + ux * mid, frontZ: a.z + uz * mid, facing, cols, sx: u.type.spacingX, sz: u.type.spacingZ } });
     });
     return out;
   }

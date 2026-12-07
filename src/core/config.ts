@@ -26,10 +26,32 @@ export interface UnitTypeConfig {
   attackInterval: number;
   /** 걷기 속도 (m/s) */
   walkSpeed: number;
+  /** 달리기 배율 (없으면 CONFIG.movement.runMultiplier) */
+  runMultiplier?: number;
   /** 모병 비용 */
   cost: number;
   /** 상대 병과별 피해 배율 */
   bonusVs: Partial<Record<UnitTypeId, number>>;
+  /** 장비 무게 → 스태미나 소모 배율 (기병은 기수만, 말은 따로 계산) */
+  weight: number;
+  /** 몸 반경 (없으면 0.35, 기병은 말 크기) */
+  bodyRadius?: number;
+  /** 대형 간격 (없으면 CONFIG.formation 기본값) */
+  spacingX?: number;
+  spacingZ?: number;
+  /** 원거리 공격 (궁병) */
+  ranged?: {
+    /** 사거리 (m, 부대 중심 기준) */
+    range: number;
+    /** 병사 1명당 화살 수 */
+    ammo: number;
+    /** 사격 간격 (초, 쏘는 동작 제외) */
+    reload: number;
+    /** 화살 1발 피해 */
+    damage: number;
+    /** 명중 정확도 배율 */
+    accuracy: number;
+  };
   /** 이번 단계에서 전투 배치 가능 여부 */
   implemented: boolean;
 }
@@ -50,6 +72,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     walkSpeed: 1.45,
     cost: 400,
     bonusVs: { cavalry: 2.0 },
+    weight: 1.0,
     implemented: true,
   },
   sword: {
@@ -67,6 +90,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     walkSpeed: 1.55,
     cost: 500,
     bonusVs: { spear: 1.25 },
+    weight: 1.15,
     implemented: true,
   },
   archer: {
@@ -78,13 +102,15 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     hp: 80,
     attack: 18,
     defense: 15,
-    damage: 10,
+    damage: 9,
     reach: 1.0,
     attackInterval: 1.3,
     walkSpeed: 1.6,
     cost: 450,
-    bonusVs: {},
-    implemented: false,
+    bonusVs: { cavalry: 0.8 },
+    weight: 0.7,
+    ranged: { range: 70, ammo: 25, reload: 3.6, damage: 24, accuracy: 1 },
+    implemented: true,
   },
   cavalry: {
     id: 'cavalry',
@@ -93,15 +119,20 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     size: 30,
     cols: 10,
     hp: 130,
-    attack: 40,
-    defense: 25,
-    damage: 26,
+    attack: 32,
+    defense: 22,
+    damage: 17,
     reach: 2.2,
     attackInterval: 1.3,
     walkSpeed: 2.6,
     cost: 700,
     bonusVs: { archer: 1.5 },
-    implemented: false,
+    weight: 0.6,
+    runMultiplier: 2.2,
+    bodyRadius: 0.75,
+    spacingX: 1.9,
+    spacingZ: 3.2,
+    implemented: true,
   },
 };
 
@@ -159,6 +190,75 @@ export const CONFIG = {
     maxCorpses: 300,
     /** 킬 모션(처형 연출) */
     executions: true,
+  },
+  /** 화살 탄도/명중 */
+  projectiles: {
+    gravity: 9.8,
+    /** 비행 시간 = base + 거리 × perMeter (초) → 멀수록 높은 포물선 */
+    flightTimeBase: 0.9,
+    flightTimePerMeter: 0.021,
+    /** 오차 반경 = base + 거리 × perMeter (m) */
+    spreadBase: 0.5,
+    spreadPerMeter: 0.035,
+    /** 움직이는 목표 예측 정도 (1 = 완벽 예측) */
+    leadFactor: 0.6,
+    /** 조준 높이 (지면 위) */
+    aimHeight: 1.0,
+    /** 명중 판정 반경 (병사 중심에서) */
+    hitRadius: 0.42,
+    /** 방패 막기 확률 (정면 / 측면) — 검병 */
+    shieldFront: 0.6,
+    shieldSide: 0.2,
+    /** 갑옷: 방어 기술 / 이 값 = 화살이 튕겨 나갈 확률 */
+    armorDivisor: 220,
+    /** 땅에 꽂힌 화살 표시 시간, 최대 화살 수 */
+    stuckTime: 8,
+    maxArrows: 1500,
+    /** 아군 오사 방지: 목표 주변 이 반경 안에 아군이 있으면 다른 목표를 고름 */
+    friendlyClearance: 2.6,
+  },
+  /** 기병 돌격 */
+  cavalry: {
+    /** 말 회전 속도 (rad/s) */
+    turnRate: 3.2,
+    /** 이 속도 이상으로 부딪혀야 돌격 충격 (m/s) */
+    chargeMinSpeed: 3.4,
+    /** 돌격 충돌 판정: 말 가슴 앞 반경 */
+    chargeRadius: 0.95,
+    /** 돌격 피해 (최고 속도 기준) / 넉백 */
+    chargeDamage: 72,
+    chargeKnockback: 4.6,
+    /** 부딪힐 때마다 속도 감소 비율 */
+    speedLossPerHit: 0.8,
+    /** 공격 명령 시 이 거리 안에서 자동으로 달려 돌격, 접촉 후 이 시간 동안 돌격 속도 유지 */
+    chargeDistance: 40,
+    chargeSustain: 1.8,
+    /** 창병 방진(대기 진형 완성 + 정면): 말이 받는 피해, 멈추는 비율 */
+    braceDamage: 30,
+    braceStop: 0.15,
+    /** 방진이 돌격을 받을 수 있는 정면 각도 (내적) */
+    braceFacing: 0.35,
+  },
+  /**
+   * 스태미나 (0~100). 초당 변화량.
+   * 소모: 달리기 > 전투 > 걷기, 병과 weight 배율.
+   * 회복: 전투 중 없음, 이동 중 50%, 대기 100%.
+   */
+  stamina: {
+    runDrain: 1.6,
+    combatDrain: 0.75,
+    walkDrain: 0.06,
+    recoverIdle: 1.1,
+    recoverMovingRatio: 0.5,
+    /** 효율이 이동 속도에 반영되는 정도 (1 = 효율 그대로, 0.6 = 탈진 시 속도 60%가 아닌 ~60% 감쇠 반영) */
+    speedInfluence: 0.6,
+    /** 이동 중으로 보는 병사 속도 / 비율 */
+    movingSpeed: 0.4,
+    movingRatio: 0.3,
+    /** 말 (기병): 달리기 소모가 크고, 전투 중엔 조금만 소모 */
+    horse: { runDrain: 2.0, combatDrain: 0.25, walkDrain: 0.08, recoverIdle: 1.4, chargeImpact: 1.5 },
+    /** 지친 모습: 숨 헐떡임/구부정함 강도 */
+    fatigueLook: 1,
   },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {

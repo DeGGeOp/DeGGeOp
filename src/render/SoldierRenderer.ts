@@ -4,6 +4,7 @@ import { Stickman } from '../units/Stickman';
 import { Team } from '../units/Materials';
 import { WeaponType } from '../units/Weapons';
 import { LooseHead } from '../units/LooseHead';
+import { HorseRig } from '../units/Horse';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -30,6 +31,7 @@ interface Template {
 export class SoldierRenderer {
   private batches = new Map<string, Batch>();
   private templates = new Map<string, Template>();
+  private horses = new Map<Team, { rig: HorseRig; parts: { mesh: THREE.Mesh; batch: Batch }[] }>();
   private group = new THREE.Group();
   private frustum = new THREE.Frustum();
   private projView = new THREE.Matrix4();
@@ -102,6 +104,29 @@ export class SoldierRenderer {
     return t;
   }
 
+  private getHorse(team: Team) {
+    let h = this.horses.get(team);
+    if (!h) {
+      const rig = new HorseRig(team);
+      const parts: { mesh: THREE.Mesh; batch: Batch }[] = [];
+      rig.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+      });
+      h = { rig, parts };
+      this.horses.set(team, h);
+    }
+    return h;
+  }
+
+  private pushParts(parts: { mesh: THREE.Mesh; batch: Batch }[]) {
+    for (const part of parts) {
+      const b = part.batch;
+      this.ensure(b, b.count + 1);
+      b.mesh.setMatrixAt(b.count++, part.mesh.matrixWorld);
+    }
+  }
+
   private hm = new THREE.Matrix4();
   private hm2 = new THREE.Matrix4();
   private hs = new THREE.Vector3();
@@ -115,22 +140,31 @@ export class SoldierRenderer {
     for (const s of soldiers) {
       if (!s.visible) continue;
       this.sphere.center.set(s.position.x, s.position.y + 1, s.position.z);
+      this.sphere.radius = s.mounted ? 3.2 : 2.2;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       this.drawn++;
+
+      if (s.mounted) {
+        const h = this.getHorse(s.team);
+        const hp = s.alive ? s.position : s.horsePos;
+        h.rig.root.position.copy(hp);
+        h.rig.root.rotation.set(0, s.alive ? s.heading : s.horseHeading, 0);
+        h.rig.applyPose(s.horsePose);
+        h.rig.root.updateMatrixWorld(true);
+        this.pushParts(h.parts);
+      }
 
       const t = this.getTemplate(s.team, s.type.weapon);
       const root = t.rig.root;
       root.position.copy(s.position);
+      root.position.y += s.riderLift;
       root.rotation.set(0, s.heading, 0);
       root.scale.set(s.scaleW, s.scaleH, s.scaleW);
       t.rig.applyPose(s.pose, s.alive);
       root.updateMatrixWorld(true);
-      for (const part of t.parts) {
-        const b = part.batch;
-        this.ensure(b, b.count + 1);
-        b.mesh.setMatrixAt(b.count++, part.mesh.matrixWorld);
-      }
+      this.pushParts(t.parts);
     }
+    this.sphere.radius = 2.2;
 
     // 떨어진 머리
     for (const h of heads) {

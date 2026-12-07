@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
 import { SpatialHash } from './SpatialHash';
 import { resolveMeleeHit } from '../combat/Melee';
+import { Arrow, ArrowSystem } from '../combat/Projectiles';
+import { resolveArrowHit } from '../combat/Ranged';
+import { resolveChargeImpact } from '../combat/Charge';
 import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
 import { Soldier, SoldierWorld } from '../units/Soldier';
@@ -17,14 +20,20 @@ export class Battle implements UnitWorld, SoldierWorld {
   readonly soldiers: Soldier[] = [];
   private hash = new SpatialHash<Soldier>(4);
   readonly renderer: SoldierRenderer;
+  readonly arrows: ArrowSystem;
   /** 떨어져 나간 머리들 */
   readonly heads: LooseHead[] = [];
   /** 사망 순서대로 쌓인 시체 (최대 수 관리) */
   private corpses: Soldier[] = [];
   private corpseSeen = new WeakSet<Soldier>();
+  /** 전투 경과 시간 (초) */
+  time = 0;
+  /** 돌격 충돌 횟수 (통계) */
+  chargeHits = 0;
 
   constructor(scene: THREE.Scene) {
     this.renderer = new SoldierRenderer(scene);
+    this.arrows = new ArrowSystem(scene);
     Soldier.onDecapitate = (s, px, pz) => {
       const pos = new THREE.Vector3(s.position.x, s.position.y + HEAD_CENTER_HEIGHT * s.scaleH, s.position.z);
       const vel = new THREE.Vector3(
@@ -69,6 +78,52 @@ export class Battle implements UnitWorld, SoldierWorld {
   unitsOf(team: Team) {
     return this.units.filter((u) => u.team === team);
   }
+
+  enemyUnits(team: Team): Unit[] {
+    return this.units.filter((u) => u.team !== team && u.alive);
+  }
+
+  pickArrowTarget(s: Soldier, unit: Unit): Soldier | null {
+    const clear = CONFIG.projectiles.friendlyClearance;
+    const list = unit.soldiers;
+    for (let tries = 0; tries < 5; tries++) {
+      const t = list[Math.floor(Math.random() * list.length)];
+      if (!t.alive || t.execRole === 'victim') continue;
+      let ally = false;
+      this.hash.query(t.position.x, t.position.z, clear, (o) => {
+        if (o.alive && o.team === s.team) {
+          ally = true;
+          return true;
+        }
+      });
+      if (!ally) return t;
+    }
+    return null;
+  }
+
+  fireArrow(s: Soldier, target: Soldier, accuracy: number) {
+    this.arrows.fire(s, target, accuracy);
+  }
+
+  /** 화살이 지나는 위치에 몸이 있는 병사를 찾아 명중 처리 */
+  private arrowHit = (a: Arrow): boolean => {
+    const c = CONFIG.projectiles;
+    let hit: Soldier | null = null;
+    this.hash.query(a.x, a.z, c.hitRadius + 0.6, (o) => {
+      if (!o.alive || o === a.shooter || o.execRole === 'victim') return;
+      const rel = a.y - o.position.y;
+      if (rel < 0.15 || rel > o.bodyHeight) return;
+      const r = c.hitRadius + o.radius - 0.35;
+      const dx = a.x - o.position.x;
+      const dz = a.z - o.position.z;
+      if (dx * dx + dz * dz > r * r) return;
+      hit = o;
+      return true;
+    });
+    if (!hit) return false;
+    resolveArrowHit(a, hit);
+    return true;
+  };
 
   nearestEnemy(x: number, z: number, r: number, team: Team): Soldier | null {
     return this.hash.nearest(x, z, r, (s) => s.alive && s.team !== team);
@@ -127,6 +182,7 @@ export class Battle implements UnitWorld, SoldierWorld {
   /** 렌더 데이터만 갱신 (일시정지 중) */
   draw(camera: THREE.Camera) {
     this.renderer.update(this.soldiers, camera, this.heads);
+    this.arrows.render();
   }
 
   /** 시뮬레이션 한 스텝 (렌더 없음). camera 는 애니메이션 LOD 거리 계산용 */
@@ -158,23 +214,54 @@ export class Battle implements UnitWorld, SoldierWorld {
       s.update(dt, resolveMeleeHit, this);
     }
 
-    // 4) 겹침 분리, 떨어진 머리 물리, 시체 정리
+    // 4) 기병 돌격 충돌
+    this.time += dt;
+    this.resolveCharges();
+
+    // 5) 화살, 겹침 분리, 떨어진 머리 물리, 시체 정리
+    this.arrows.update(dt, this.arrowHit);
     this.separate();
     for (const h of this.heads) h.update(dt);
     this.manageCorpses();
   }
 
+  private resolveCharges() {
+    const c = CONFIG.cavalry;
+    for (const s of this.soldiers) {
+      if (!s.alive || !s.mounted || s.speed < c.chargeMinSpeed) continue;
+      const fx = Math.sin(s.heading);
+      const fz = Math.cos(s.heading);
+      const cx = s.position.x + fx * 0.9;
+      const cz = s.position.z + fz * 0.9;
+      this.hash.query(cx, cz, c.chargeRadius + 0.4, (o) => {
+        if (!o.alive || o.team === s.team || o.mounted || o.execRole === 'victim') return;
+        const dx = o.position.x - s.position.x;
+        const dz = o.position.z - s.position.z;
+        const d = Math.hypot(dx, dz) || 1;
+        if ((dx * fx + dz * fz) / d < 0.35) return; // 정면만
+        const ex = o.position.x - cx;
+        const ez = o.position.z - cz;
+        const rr = c.chargeRadius + o.radius;
+        if (ex * ex + ez * ez > rr * rr) return;
+        if (resolveChargeImpact(s, o, this.time)) this.chargeHits++;
+        if (!s.alive || s.speed < c.chargeMinSpeed) return true;
+      });
+    }
+  }
+
   private separate() {
-    const r = CONFIG.movement.separationRadius;
-    const r2 = r * r;
+    const base = CONFIG.movement.separationRadius;
     for (const a of this.soldiers) {
       if (!a.alive || a.exec) continue; // 처형 중인 둘은 위치가 연출로 고정됨
-      this.hash.query(a.position.x, a.position.z, r, (b) => {
+      const qr = Math.max(base, (a.radius + 0.75) * 1.03);
+      this.hash.query(a.position.x, a.position.z, qr, (b) => {
         if (b === a || !b.alive) return;
+        // 말은 몸이 커서 쌍마다 반경 계산
+        const r = Math.max(base, (a.radius + b.radius) * 1.03);
         const dx = a.position.x - b.position.x;
         const dz = a.position.z - b.position.z;
         const d2 = dx * dx + dz * dz;
-        if (d2 >= r2) return;
+        if (d2 >= r * r) return;
         if (d2 < 1e-6) {
           a.position.x += (Math.random() - 0.5) * 0.05;
           return;
@@ -182,15 +269,18 @@ export class Battle implements UnitWorld, SoldierWorld {
         const d = Math.sqrt(d2);
         // 적끼리는 조금 더 단단하게 밀어냄 (서로 파고들지 않게)
         const k = ((r - d) / d) * (a.team !== b.team ? 0.5 : 0.35);
-        a.position.x += dx * k;
-        a.position.z += dz * k;
+        // 무거운 말은 보병에게 덜 밀림
+        const wa = a.mounted && !b.mounted ? 0.35 : !a.mounted && b.mounted ? 1.65 : 1;
+        const wb = 2 - wa;
+        a.position.x += dx * k * wa;
+        a.position.z += dz * k * wa;
         if (b.exec) {
           a.position.x += dx * k;
           a.position.z += dz * k;
           return;
         }
-        b.position.x -= dx * k;
-        b.position.z -= dz * k;
+        b.position.x -= dx * k * wb;
+        b.position.z -= dz * k * wb;
       });
     }
   }
@@ -206,10 +296,10 @@ export class Battle implements UnitWorld, SoldierWorld {
     const closest = new THREE.Vector3();
     for (const s of this.soldiers) {
       if (!s.alive) continue;
-      p.set(s.position.x, s.position.y + 0.8, s.position.z);
+      p.set(s.position.x, s.position.y + (s.mounted ? 1.5 : 0.8), s.position.z);
       const t = ray.closestPointToPoint(p, closest).distanceTo(ray.origin);
       // 멀수록 판정 반경을 조금 키워서 탭하기 쉽게
-      const radius = 0.55 + t * 0.006;
+      const radius = (s.mounted ? 1.0 : 0.55) + t * 0.006;
       if (closest.distanceToSquared(p) <= radius * radius && t < bestT) {
         bestT = t;
         best = s.unit;

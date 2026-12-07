@@ -424,3 +424,7 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
   .cp-hint { font-size: 14px; }
   #toolbar button { height: 48px; min-width: 48px; font-size: 20px; }
 }
+
+/* 행동 상태 (스태미나 회복/소모 안내) */
+.cp-act { grid-column: 1 / -1; font-size: 11px; color: #a9b4c2; }
+@media (max-height: 500px) { .cp-act { display: none; } }

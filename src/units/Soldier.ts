@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { CONFIG, UnitTypeConfig } from '../core/config';
 import { getHeight } from '../core/Terrain';
-import { pickAttack } from '../animations/attacks';
+import { bowShoot, pickAttack } from '../animations/attacks';
+import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
 import { ExecutionDef, executionStats, ExecutionState } from '../animations/executions';
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
-import { guardPose, idlePose, runPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
+import { guardPose, idlePose, runPose, seatPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
+import { createHorsePose, horseFallen, horseGait, horseStride, SADDLE_LIFT } from './Horse';
 import { applyHitReaction, defenseClip } from '../animations/reactions';
 import { Team } from './Materials';
 import { createPose, lerpPose, Pose } from './Pose';
@@ -26,13 +28,19 @@ export type HitResolver = (attacker: Soldier, defender: Soldier, clip: Clip) => 
 export interface SoldierWorld {
   /** s와 그 목표 사이에 아군이 끼어 있는지 (창병 2열 찌르기 판정) */
   allyBetween(s: Soldier, t: Soldier): boolean;
+  /** 궁병이 unit 중 쏠 병사 고르기 (아군과 붙어 있는 적은 피함). 없으면 null */
+  pickArrowTarget(s: Soldier, unit: Unit): Soldier | null;
+  /** 화살 발사 */
+  fireArrow(s: Soldier, target: Soldier, accuracy: number): void;
 }
 
-type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec';
+type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot';
 
 /** 사망 방식 강제 (처형 연출 등) */
 export interface DieOptions {
   kind?: DeathKind;
+  /** 이 높이에서 떨어지며 시작 (기수) */
+  fromHeight?: number;
   skipPre?: boolean;
   /** 머리가 날아갈 방향 (월드) */
   headDir?: [number, number];
@@ -84,6 +92,30 @@ export class Soldier {
 
   /** 애니메이션 속도 배율 (스태미나 단계에서 사용) */
   animRate = 1;
+  /** 지친 정도 0~1 (헐떡임·구부정한 자세) */
+  fatigue = 0;
+
+  // --- 기병 (말) ---
+  readonly mounted: boolean;
+  readonly horsePose = createHorsePose();
+  private gaitPhase = Math.random() * Math.PI * 2;
+  /** 말 위치 (살아있을 땐 병사 위치와 같고, 죽으면 기수와 따로 남음) */
+  readonly horsePos = new THREE.Vector3();
+  horseHeading = 0;
+  private horseFallT = -1;
+  private horseSide = 1;
+  /** 기수 root 높이 (말 들썩임 포함) */
+  riderLift = 0;
+  /** 마지막으로 돌격에 받힌 시각 (중복 충돌 방지, Battle 시간) */
+  chargedT = -10;
+
+  // --- 원거리 (궁병) ---
+  /** 사격 대상 부대 (Unit이 지정) */
+  shootUnit: Unit | null = null;
+  ammo: number;
+  private shootTarget: Soldier | null = null;
+  /** 발사 각도 (조준 자세) */
+  private aimPitch = 0;
 
   // --- 개체 차이 (똑같이 움직이지 않게) ---
   readonly seed = Math.random();
@@ -140,6 +172,9 @@ export class Soldier {
   ) {
     this.hp = type.hp;
     this.stance = type.weapon;
+    this.ammo = type.ranged?.ammo ?? 0;
+    this.mounted = type.id === 'cavalry';
+    if (this.mounted) this.riderLift = SADDLE_LIFT;
   }
 
   get target(): Soldier | null {
@@ -154,9 +189,19 @@ export class Soldier {
     if (t) t.attackerCount++;
   }
 
-  /** 근접 공격이 닿는 중심 간 거리 */
-  get reachDist() {
-    return this.type.reach + BODY_RADIUS * 2;
+  /** 몸 반경 (말은 더 큼) */
+  get radius() {
+    return this.type.bodyRadius ?? BODY_RADIUS;
+  }
+
+  /** 화살 명중 판정용 몸 높이 */
+  get bodyHeight() {
+    return (this.type.id === 'cavalry' ? 2.7 : 1.75) * this.scaleH;
+  }
+
+  /** 근접 공격이 닿는 중심 간 거리 (상대 몸 크기 고려, 말은 큼) */
+  reachTo(t: Soldier | null) {
+    return this.type.reach + this.radius + (t ? t.radius : BODY_RADIUS);
   }
 
   get attacking() {
@@ -234,8 +279,17 @@ export class Soldier {
       pz = dz / d;
     }
     const fx = CONFIG.effects;
+    if (this.mounted) {
+      // 기수는 말에서 떨어지고, 말은 그 자리에 옆으로 쓰러짐
+      this.horsePos.copy(this.position);
+      this.horseHeading = this.heading;
+      this.horseFallT = 0;
+      this.horseSide = Math.random() < 0.5 ? -1 : 1;
+      opts = { ...opts, kind: 'launched', fromHeight: this.riderLift };
+      this.riderLift = 0;
+    }
     const kind = opts.kind ?? chooseDeath(cause, lz, knockback, fx.decapitation);
-    this.death = new DeathMotion(kind, this.pose, lx, lz, px, pz, fx.ragdoll, opts.skipPre);
+    this.death = new DeathMotion(kind, this.pose, lx, lz, px, pz, fx.ragdoll, opts.skipPre, opts.fromHeight ?? 0);
     if (kind === 'decapitated') {
       const [hx, hz] = opts.headDir ?? [px, pz];
       Soldier.onDecapitate?.(this, hx, hz);
@@ -273,6 +327,10 @@ export class Soldier {
 
     if (!this.alive) {
       this.deathT += dt;
+      if (this.horseFallT >= 0 && this.horseFallT < 1.2) {
+        this.horseFallT += dt;
+        horseFallen(this.horsePose, Math.min(1, this.horseFallT / 0.85), this.horseSide, this.seed);
+      }
       const dm = this.death!;
       if (!dm.settled) {
         this.applyKnock(dt);
@@ -284,6 +342,7 @@ export class Soldier {
       if (this.sinkT >= 0) {
         this.sinkT += dt;
         this.position.y = getHeight(this.position.x, this.position.z) - (this.sinkT / CONFIG.corpseSinkTime) * 0.6;
+        if (this.mounted) this.horsePos.y = getHeight(this.horsePos.x, this.horsePos.z) - (this.sinkT / CONFIG.corpseSinkTime) * 1.0;
         if (this.sinkT >= CONFIG.corpseSinkTime) this.visible = false;
       }
       return;
@@ -313,7 +372,8 @@ export class Soldier {
       face = Math.atan2(dx, dz);
       // 창병 2열: 앞에 아군이 막고 있으면 그 어깨 너머로 찌른다
       this.pokeBonus = 0;
-      if (this.stance === 'spear' && d > this.reachDist * 0.9 && d <= this.reachDist + CONFIG.combat.spearSecondRankReach) {
+      const reach = this.reachTo(t);
+      if (this.stance === 'spear' && d > reach * 0.9 && d <= reach + CONFIG.combat.spearSecondRankReach) {
         this.blockCheckT -= dt;
         if (this.blockCheckT <= 0) {
           this.blockCheckT = 0.3;
@@ -321,7 +381,7 @@ export class Soldier {
         }
         if (this.blocked) this.pokeBonus = CONFIG.combat.spearSecondRankReach;
       }
-      if (d > this.reachDist * 0.9 + this.pokeBonus) {
+      if (d > reach * 0.9 + this.pokeBonus) {
         desiredSpeed = this.goalSpeed;
         moveX = dx / d;
         moveZ = dz / d;
@@ -359,19 +419,47 @@ export class Soldier {
       } else face = this.goalFacing;
     }
 
+    // --- 원거리 사격 (궁병): 근접 상대가 없고 거의 멈춰 있을 때 ---
+    let shooting = false;
+    const su = this.shootUnit;
+    if (!(t && t.alive) && su && su.alive && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
+      shooting = true;
+      face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
+      desiredSpeed = 0;
+      if (!this.action.playing && this.cooldown <= 0) {
+        const tgt = world.pickArrowTarget(this, su);
+        if (tgt) {
+          this.shootTarget = tgt;
+          this.aimPitch = ArrowSystem.launchPitch(Math.hypot(tgt.position.x - this.position.x, tgt.position.z - this.position.z));
+          face = Math.atan2(tgt.position.x - this.position.x, tgt.position.z - this.position.z);
+          this.action.play(bowShoot, rate);
+          this.actionKind = 'shoot';
+          this.cooldown = this.type.ranged!.reload * (0.8 + Math.random() * 0.4) + bowShoot.duration;
+        } else this.cooldown = 0.4 + Math.random() * 0.3; // 쏠 만한 목표 없음 (아군과 뒤엉킴)
+      }
+      if (this.actionKind === 'shoot' && this.shootTarget) {
+        const st = this.shootTarget;
+        face = Math.atan2(st.position.x - this.position.x, st.position.z - this.position.z);
+      }
+    }
+
     // --- 클립 진행 (공격 타격 판정 포함) ---
     if (this.action.playing) {
       const clip = this.action.clip!;
-      if (this.action.advance(dt) && this.actionKind === 'attack' && this.attackTarget) {
-        resolveHit(this, this.attackTarget, clip);
+      if (this.action.advance(dt)) {
+        if (this.actionKind === 'attack' && this.attackTarget) resolveHit(this, this.attackTarget, clip);
+        else if (this.actionKind === 'shoot' && this.shootTarget && this.ammo > 0) {
+          world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1));
+          this.ammo--;
+        }
       }
       if (!this.action.playing) this.actionKind = null;
-      if (this.actionKind === 'attack') desiredSpeed = 0; // 휘두르는 동안 멈춤
+      if (this.actionKind === 'attack' || this.actionKind === 'shoot') desiredSpeed = 0; // 휘두르는/쏘는 동안 멈춤
       else if (this.actionKind === 'defend') desiredSpeed = Math.min(desiredSpeed, 0.3);
     }
 
     // --- 잔동작 ---
-    if (!this.action.playing && this.speed < 0.2) {
+    if (!this.action.playing && this.speed < 0.2 && !shooting) {
       this.fidgetTimer -= dt;
       if (this.fidgetTimer <= 0) {
         this.fidgetTimer = (inCombat ? 1.5 : 4) + Math.random() * (inCombat ? 3 : 8);
@@ -381,9 +469,11 @@ export class Soldier {
     }
 
     // --- 이동/회전 적용 ---
-    const accel = desiredSpeed > this.speed ? 5 : 9;
+    // 말은 가속이 느리고(돌격하려면 거리가 필요) 회전도 느림
+    const accel = this.mounted ? (desiredSpeed > this.speed ? 2.6 : 5) : desiredSpeed > this.speed ? 5 : 9;
     this.speed += THREE.MathUtils.clamp(desiredSpeed - this.speed, -accel * dt, accel * dt);
-    if (face !== null) this.heading = turnTowards(this.heading, face, CONFIG.movement.turnRate * dt);
+    const turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
+    if (face !== null) this.heading = turnTowards(this.heading, face, turn * dt);
     const step = this.speed * dt;
     if (desiredSpeed > 0) {
       this.position.x += moveX * step;
@@ -409,6 +499,11 @@ export class Soldier {
     const wRun = THREE.MathUtils.smoothstep(this.speed, WALK_SPEED, RUN_SPEED * 0.85);
     const stride = THREE.MathUtils.lerp(WALK_STRIDE, RUN_STRIDE, wRun);
     this.phase += (step / stride) * Math.PI * 2;
+    if (this.mounted) {
+      this.gaitPhase += (step / horseStride(this.speed)) * Math.PI * 2;
+      if (poseNow) horseGait(this.horsePose, this.gaitPhase, this.speed, this.time, this.seed);
+      this.riderLift = SADDLE_LIFT + this.horsePose.bob;
+    }
     if (poseNow) this.composePose(wRun);
   }
 
@@ -595,7 +690,33 @@ export class Soldier {
       supportPose(this.poseGuard, tm, this.seed, stance);
       lerpPose(pose, this.poseGuard, this.supportW * (1 - wMove * 0.8), pose);
     }
+    // 지침: 몸이 구부정해지고 숨을 크게 헐떡임 (서 있을수록 잘 보이게)
+    if (this.fatigue > 0.05) {
+      const f = this.fatigue * (1 - wMove * 0.5);
+      const pant = Math.sin(this.time * (4 + this.fatigue * 3) + this.seed * 6);
+      pose.torsoPitch += f * 0.22 + pant * 0.03 * f;
+      pose.headPitch += f * 0.25;
+      pose.squash += pant * 0.035 * f;
+      pose.pelvisY -= f * 0.03;
+      pose.kneeL += f * 0.12;
+      pose.kneeR += f * 0.12;
+      if (!this.action.playing && this.guardW < 0.5) {
+        // 팔이 처짐
+        pose.shoulderL -= f * 0.15;
+        pose.shoulderR -= f * 0.15;
+      }
+    }
     this.action.apply(pose);
+    // 기수: 다리는 항상 말을 감싼 자세 (걸음/공격 클립의 다리 값을 덮어씀)
+    if (this.mounted) seatPose(pose, Math.min(1, this.speed / 5), this.time, this.seed);
+    // 활 조준: 발사 각도만큼 두 팔을 들고 몸을 살짝 젖힘
+    if (this.actionKind === 'shoot' && this.action.playing) {
+      const a = this.aimPitch * this.action.weight();
+      pose.shoulderL += a;
+      pose.shoulderR += a;
+      pose.torsoPitch -= a * 0.3;
+      pose.headPitch -= a * 0.5;
+    }
     if (this.hitT >= 0) {
       const h = this.hitT;
       const k = h < 0.07 ? EASE.out(h / 0.07) : Math.max(0, 1 - (h - 0.07) / 0.5) ** 2;

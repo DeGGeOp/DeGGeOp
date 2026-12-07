@@ -13,6 +13,7 @@ interface FlagEl {
   root: HTMLDivElement;
   count: HTMLSpanElement;
   stam: HTMLSpanElement;
+  icon: HTMLSpanElement;
   key: string;
 }
 
@@ -56,6 +57,7 @@ export class Flags {
       root,
       count: root.querySelector('.flag-count')!,
       stam: root.querySelector('.flag-stam')!,
+      icon: root.querySelector('.flag-icon')!,
       key: '',
     });
   }
@@ -69,7 +71,7 @@ export class Flags {
         f.root.style.display = 'none';
         continue;
       }
-      this.v.set(u.center.x, u.center.y + 3.3, u.center.z).project(camera);
+      this.v.set(u.center.x, u.center.y + (u.isCavalry ? 4.3 : 3.3), u.center.z).project(camera);
       if (this.v.z > 1 || this.v.z < -1) {
         f.root.style.display = 'none';
         continue;
@@ -81,13 +83,16 @@ export class Flags {
       // 가까운 깃발이 위에 오도록
       f.root.style.zIndex = String(1000 - Math.round(this.v.z * 1000));
 
-      const st = staminaStage(u.stamina);
+      // 기병은 기수/말 중 더 지친 쪽으로 표시
+      const st = staminaStage(u.isCavalry ? Math.min(u.stamina, u.horseStamina) : u.stamina);
       const key = `${u.aliveCount}|${st.name}|${u.selected}|${u.running}`;
       if (key !== f.key) {
         f.key = key;
         f.count.textContent = String(u.aliveCount);
         f.stam.style.background = st.color;
         f.stam.title = st.name;
+        // 생생할 땐 흰색, 지칠수록 단계 색으로 아이콘이 물듦
+        f.icon.style.color = st.efficiency >= 1 ? '' : st.color;
         f.root.classList.toggle('selected', u.selected);
         f.root.classList.toggle('running', u.running);
         f.root.classList.toggle('tired', st.efficiency <= 0.55);

@@ -11,6 +11,9 @@ export interface Formation {
   frontZ: number;
   facing: number;
   cols: number;
+  /** 간격 (없으면 CONFIG.formation 기본값, 기병은 넓게) */
+  sx?: number;
+  sz?: number;
 }
 
 export interface Vec2 {
@@ -23,17 +26,18 @@ export function formationRows(count: number, cols: number) {
 }
 
 /** 대형의 깊이 (앞줄→뒷줄 거리) */
-export function formationDepth(count: number, cols: number) {
-  return (formationRows(count, cols) - 1) * CONFIG.formation.spacingZ;
+export function formationDepth(count: number, cols: number, sz = CONFIG.formation.spacingZ) {
+  return (formationRows(count, cols) - 1) * sz;
 }
 
-export function formationWidth(cols: number) {
-  return (cols - 1) * CONFIG.formation.spacingX;
+export function formationWidth(cols: number, sx = CONFIG.formation.spacingX) {
+  return (cols - 1) * sx;
 }
 
 /** count개의 슬롯 월드 좌표 (y는 지형 높이) */
 export function computeSlots(f: Formation, count: number, out: { x: number; y: number; z: number }[]) {
-  const { spacingX, spacingZ } = CONFIG.formation;
+  const spacingX = f.sx ?? CONFIG.formation.spacingX;
+  const spacingZ = f.sz ?? CONFIG.formation.spacingZ;
   const cols = Math.max(1, Math.min(f.cols, count));
   const fx = Math.sin(f.facing);
   const fz = Math.cos(f.facing);
@@ -60,14 +64,22 @@ export function computeSlots(f: Formation, count: number, out: { x: number; y: n
 
 /** 대형 중심 좌표 */
 export function formationCenter(f: Formation, count: number): Vec2 {
-  const d = formationDepth(count, Math.min(f.cols, count)) / 2;
+  const d = formationDepth(count, Math.min(f.cols, count), f.sz) / 2;
   return { x: f.frontX - Math.sin(f.facing) * d, z: f.frontZ - Math.cos(f.facing) * d };
 }
 
 /** 중심점 기준으로 대형 생성 */
-export function formationFromCenter(cx: number, cz: number, facing: number, cols: number, count: number): Formation {
-  const d = formationDepth(count, Math.min(cols, count)) / 2;
-  return { frontX: cx + Math.sin(facing) * d, frontZ: cz + Math.cos(facing) * d, facing, cols };
+export function formationFromCenter(
+  cx: number,
+  cz: number,
+  facing: number,
+  cols: number,
+  count: number,
+  sx?: number,
+  sz?: number,
+): Formation {
+  const d = formationDepth(count, Math.min(cols, count), sz) / 2;
+  return { frontX: cx + Math.sin(facing) * d, frontZ: cz + Math.cos(facing) * d, facing, cols, sx, sz };
 }
 
 /**
