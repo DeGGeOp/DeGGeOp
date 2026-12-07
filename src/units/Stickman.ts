@@ -4,12 +4,12 @@ import { Pose } from './Pose';
 import { createBow, createLance, createShield, createSpear, createSword, WeaponType } from './Weapons';
 
 /**
- * 졸라맨 리그 (Group 계층 기반).
+ * 졸라맨 리그 (Group 계층 기반) — 둥글통통한 마네킹 스타일.
  *
  * root (월드 위치 + 바라보는 방향 yaw)
  *  └ body (발 기준 전신 기울기: 쓰러짐)
  *     └ pelvis (골반 높이 + 상하 흔들림)
- *        ├ torso ─ neck/head
+ *        ├ torso ─ head (목 없음)
  *        │   ├ shoulderL ─ elbowL ─ handL
  *        │   └ shoulderR ─ elbowR ─ handR
  *        ├ hipL ─ kneeL
@@ -18,35 +18,80 @@ import { createBow, createLance, createShield, createSpear, createSword, WeaponT
  * 캐릭터 정면 = 로컬 +Z, 왼쪽 = +X.
  */
 
-export const PELVIS_HEIGHT = 0.95;
+// ---------------------------------------------------------------------------
+// 신체 치수 — 둥글통통한 마네킹 비율 (키 ≈ 1.66m, 머리 지름 ≈ 키의 28%)
+// ---------------------------------------------------------------------------
+const THIGH = 0.3;
+const SHIN = 0.28;
+const LEG_R = 0.09;
+const FOOT_H = 0.085;
+export const PELVIS_HEIGHT = THIGH + SHIN + FOOT_H + 0.02; // ≈ 0.585
 
-// 신체 치수
-const TORSO_LEN = 0.5;
-const TORSO_R = 0.13;
-const HEAD_R = 0.135;
-const UPPER_ARM = 0.29;
-const FOREARM = 0.27;
-const ARM_R = 0.048;
-const THIGH = 0.45;
-const SHIN = 0.45;
-const LEG_R = 0.062;
-const SHOULDER_W = 0.2;
-const HIP_W = 0.095;
+const TORSO_TOP = 0.5; // 골반 기준 몸통 꼭대기 높이
+const HEAD_R = 0.23;
+const HEAD_Y = TORSO_TOP + HEAD_R * 0.78; // 목 없이 몸통에 바로 붙음
+const UPPER_ARM = 0.235;
+const FOREARM = 0.215;
+const ARM_R = 0.072;
+const HAND_R = 0.088;
+const SHOULDER_W = 0.205;
+const SHOULDER_Y = 0.36;
+const HIP_W = 0.1;
+
+/** 서양배 모양 몸통: 아래가 넓고 위로 갈수록 좁아지는 회전체 */
+function torsoGeometry() {
+  const prof: [number, number][] = [
+    [0.0, -0.13],
+    [0.1, -0.125],
+    [0.165, -0.095],
+    [0.205, -0.04],
+    [0.222, 0.04],
+    [0.218, 0.13],
+    [0.2, 0.23],
+    [0.178, 0.32],
+    [0.155, 0.4],
+    [0.115, 0.47],
+    [0.05, 0.505],
+    [0.0, 0.51],
+  ];
+  const pts = prof.map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(pts, 20);
+  g.scale(1, 1, 0.86); // 앞뒤로 살짝 납작하게
+  return g;
+}
+
+/** 끝으로 갈수록 살짝 굵어지는 팔다리 (반경 r0 → r1, 길이 len, 아래로 뻗음) */
+function limbGeometry(r0: number, r1: number, len: number) {
+  const pts: THREE.Vector2[] = [];
+  const seg = 6;
+  // 위쪽 반구 (반경 r0, 관절 중심 y=0)
+  for (let i = 0; i <= seg; i++) {
+    const a = (i / seg) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.sin(a) * r0, Math.cos(a) * r0));
+  }
+  // 아래쪽 반구 (반경 r1, 중심 y=-len)
+  for (let i = 0; i <= seg; i++) {
+    const a = Math.PI / 2 + (i / seg) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.sin(a) * r1, -len + Math.cos(a) * r1));
+  }
+  pts.reverse(); // Lathe는 아래→위 순서
+  return new THREE.LatheGeometry(pts, 12);
+}
 
 // 공유 지오메트리 (모든 병사가 재사용)
 const G = {
-  torso: new THREE.CapsuleGeometry(TORSO_R, TORSO_LEN - TORSO_R, 6, 12).translate(0, TORSO_LEN / 2, 0),
-  pelvis: new THREE.SphereGeometry(0.115, 12, 8).scale(1.15, 0.8, 0.9),
-  head: new THREE.SphereGeometry(HEAD_R, 18, 14),
-  neck: new THREE.CylinderGeometry(0.04, 0.05, 0.1, 8),
-  upperArm: new THREE.CapsuleGeometry(ARM_R, UPPER_ARM, 4, 8).translate(0, -UPPER_ARM / 2, 0),
-  forearm: new THREE.CapsuleGeometry(ARM_R * 0.9, FOREARM, 4, 8).translate(0, -FOREARM / 2, 0),
-  hand: new THREE.SphereGeometry(ARM_R * 1.15, 8, 6),
-  thigh: new THREE.CapsuleGeometry(LEG_R, THIGH, 4, 8).translate(0, -THIGH / 2, 0),
-  shin: new THREE.CapsuleGeometry(LEG_R * 0.88, SHIN, 4, 8).translate(0, -SHIN / 2, 0),
-  foot: new THREE.CapsuleGeometry(0.045, 0.1, 4, 8).rotateX(Math.PI / 2).translate(0, 0, 0.04),
-  belt: new THREE.TorusGeometry(TORSO_R + 0.005, 0.028, 6, 16).rotateX(Math.PI / 2),
-  band: new THREE.TorusGeometry(HEAD_R * 0.98, 0.018, 5, 16).rotateX(Math.PI / 2),
+  torso: torsoGeometry(),
+  head: new THREE.SphereGeometry(HEAD_R, 22, 16),
+  shoulderBall: new THREE.SphereGeometry(ARM_R * 1.12, 10, 8),
+  upperArm: limbGeometry(ARM_R, ARM_R * 0.95, UPPER_ARM),
+  forearm: limbGeometry(ARM_R * 0.93, ARM_R * 1.02, FOREARM),
+  hand: new THREE.SphereGeometry(HAND_R, 12, 9).scale(0.95, 1.05, 1),
+  thigh: limbGeometry(LEG_R * 1.05, LEG_R * 0.95, THIGH),
+  shin: limbGeometry(LEG_R * 0.92, LEG_R * 0.98, SHIN),
+  // 뭉툭한 둥근 발: 앞으로 길쭉하고 바닥이 평평한 덩어리
+  foot: new THREE.SphereGeometry(0.1, 12, 9).scale(0.9, 0.62, 1.35).translate(0, -0.012, 0.045),
+  belt: new THREE.TorusGeometry(0.218, 0.018, 6, 24).scale(1, 1, 0.86).rotateX(Math.PI / 2),
+  band: new THREE.TorusGeometry(HEAD_R * 0.99, 0.014, 5, 24).rotateX(Math.PI / 2),
 };
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D): THREE.Mesh {
@@ -87,42 +132,41 @@ export class Stickman {
 
   constructor(readonly team: Team) {
     const body = Materials.body;
+    // (torsoMesh 는 아래에서 할당)
     const tm = teamMaterial(team);
 
     this.body = joint('body', this.root);
     this.pelvis = joint('pelvis', this.body, 0, PELVIS_HEIGHT, 0);
-    part(G.pelvis, body, this.pelvis);
 
-    // 몸통 + 팀 색 허리띠
-    this.torso = joint('torso', this.pelvis, 0, 0.04, 0);
-    part(G.torso, body, this.torso);
-    part(G.belt, tm, this.torso).position.y = 0.06;
+    // 몸통 (squash & stretch 대상) + 팀 색 허리띠
+    this.torso = joint('torso', this.pelvis, 0, 0, 0);
+    this.torsoMesh = part(G.torso, body, this.torso);
+    part(G.belt, tm, this.torsoMesh).position.y = 0.04;
 
-    // 목 + 머리 + 팀 색 머리띠
-    const neck = joint('neck', this.torso, 0, TORSO_LEN + 0.02, 0);
-    part(G.neck, Materials.joint, neck);
-    this.head = joint('head', neck, 0, 0.05 + HEAD_R * 0.9, 0);
+    // 머리: 목 없이 몸통 위에 바로 + 팀 색 머리띠
+    this.head = joint('head', this.torso, 0, HEAD_Y, 0);
     part(G.head, body, this.head);
     const band = part(G.band, tm, this.head);
-    band.position.y = HEAD_R * 0.25;
-    band.rotation.x = -0.12;
+    band.position.y = HEAD_R * 0.3;
+    band.rotation.x = -0.15;
 
-    // 팔
-    const shY = TORSO_LEN - 0.06;
-    this.shoulderL = joint('shoulderL', this.torso, SHOULDER_W, shY, 0);
-    this.shoulderR = joint('shoulderR', this.torso, -SHOULDER_W, shY, 0);
+    // 팔: 어깨 구체로 몸통과 이음매를 메움
+    this.shoulderL = joint('shoulderL', this.torso, SHOULDER_W, SHOULDER_Y, 0);
+    this.shoulderR = joint('shoulderR', this.torso, -SHOULDER_W, SHOULDER_Y, 0);
+    part(G.shoulderBall, body, this.shoulderL);
+    part(G.shoulderBall, body, this.shoulderR);
     part(G.upperArm, body, this.shoulderL);
     part(G.upperArm, body, this.shoulderR);
     this.elbowL = joint('elbowL', this.shoulderL, 0, -UPPER_ARM, 0);
     this.elbowR = joint('elbowR', this.shoulderR, 0, -UPPER_ARM, 0);
     part(G.forearm, body, this.elbowL);
     part(G.forearm, body, this.elbowR);
-    this.handL = joint('handL', this.elbowL, 0, -FOREARM - 0.02, 0);
-    this.handR = joint('handR', this.elbowR, 0, -FOREARM - 0.02, 0);
-    part(G.hand, Materials.joint, this.handL);
-    part(G.hand, Materials.joint, this.handR);
+    this.handL = joint('handL', this.elbowL, 0, -FOREARM - 0.03, 0);
+    this.handR = joint('handR', this.elbowR, 0, -FOREARM - 0.03, 0);
+    part(G.hand, body, this.handL);
+    part(G.hand, body, this.handR);
 
-    // 다리
+    // 다리: 짧고 굵게 (엉덩이 관절은 몸통 아랫부분 안쪽에 숨겨짐)
     this.hipL = joint('hipL', this.pelvis, HIP_W, -0.02, 0);
     this.hipR = joint('hipR', this.pelvis, -HIP_W, -0.02, 0);
     part(G.thigh, body, this.hipL);
@@ -131,15 +175,15 @@ export class Stickman {
     this.kneeR = joint('kneeR', this.hipR, 0, -THIGH, 0);
     part(G.shin, body, this.kneeL);
     part(G.shin, body, this.kneeR);
-    // 발: 정강이 끝, 발목은 지면과 평행하게 보이도록 applyPose에서 보정
-    const footL = joint('footL', this.kneeL, 0, -SHIN - 0.02, 0);
-    const footR = joint('footR', this.kneeR, 0, -SHIN - 0.02, 0);
-    part(G.foot, Materials.joint, footL);
-    part(G.foot, Materials.joint, footR);
+    const footL = joint('footL', this.kneeL, 0, -SHIN - 0.03, 0);
+    const footR = joint('footR', this.kneeR, 0, -SHIN - 0.03, 0);
+    part(G.foot, body, footL);
+    part(G.foot, body, footR);
     this.footL = footL;
     this.footR = footR;
   }
 
+  readonly torsoMesh: THREE.Mesh;
   private footL: THREE.Group;
   private footR: THREE.Group;
 
@@ -155,7 +199,7 @@ export class Stickman {
         this.handR.add(sword);
         const shield = createShield(this.team);
         // 왼팔 바깥쪽에 붙임
-        shield.position.set(0.07, 0.12, 0);
+        shield.position.set(0.1, -0.1, 0.02);
         this.elbowL.add(shield);
         this.weaponObjs.push(sword, shield);
         break;
@@ -187,10 +231,14 @@ export class Stickman {
   applyPose(p: Pose) {
     this.body.rotation.set(p.bodyPitch, 0, p.bodyRoll);
     this.body.position.y = p.bodyLift;
+    // 몸통 출렁임: 세로로 늘면 가로로 줄어 부피 유지
+    const sq = p.squash;
+    this.torsoMesh.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
     this.pelvis.position.y = PELVIS_HEIGHT + p.pelvisY;
 
     this.torso.rotation.set(p.torsoPitch, p.torsoYaw, p.torsoRoll, 'YXZ');
     this.head.rotation.x = p.headPitch - p.torsoPitch * 0.5;
+    this.head.position.y = HEAD_Y * (1 + sq * 0.8);
 
     // 어깨: X = 앞뒤(앞이 음수), Z = 벌리기(왼쪽 +), Y = 비틀기(안쪽 +)
     this.shoulderL.rotation.set(-p.shoulderL, -p.shoulderTwistL, p.shoulderAbdL, 'ZYX');

@@ -38,11 +38,11 @@ export class Renderer {
     pmrem.dispose();
 
     // 하늘/지면 반사광
-    const hemi = new THREE.HemisphereLight(0xdff1ff, 0x6b7a4a, 1.25);
+    const hemi = new THREE.HemisphereLight(0xe6f3ff, 0x8a8f6a, 1.45);
     this.scene.add(hemi);
 
     // 태양 (그림자)
-    this.sun = new THREE.DirectionalLight(0xfff4e0, 2.4);
+    this.sun = new THREE.DirectionalLight(0xfff4e0, 2.1);
     this.sun.castShadow = true;
     const sm = this.mobile ? 1024 : 2048;
     this.sun.shadow.mapSize.set(sm, sm);

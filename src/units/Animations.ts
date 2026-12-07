@@ -51,7 +51,8 @@ function applyStance(p: Pose, stance: WeaponStance, armSwing: number) {
 export function idlePose(out: Pose, time: number, stance: WeaponStance): Pose {
   out.bodyLift = 0;
   const breath = Math.sin(time * 1.6);
-  out.pelvisY = breath * 0.006;
+  out.pelvisY = breath * 0.004;
+  out.squash = breath * 0.012;
   out.bodyPitch = 0;
   out.bodyRoll = 0;
   out.torsoPitch = 0.03 + breath * 0.015;
@@ -88,7 +89,8 @@ export function walkPose(out: Pose, phase: number, stance: WeaponStance): Pose {
   out.hipAbdL = 0.03;
   out.hipAbdR = 0.03;
   // 몸통: 한 걸음에 두 번 위아래
-  out.pelvisY = -0.035 + Math.cos(phase * 2) * 0.03;
+  out.pelvisY = -0.02 + Math.cos(phase * 2) * 0.02;
+  out.squash = Math.cos(phase * 2) * 0.035;
   out.bodyPitch = 0;
   out.bodyRoll = 0;
   out.torsoPitch = 0.07;
@@ -118,7 +120,8 @@ export function runPose(out: Pose, phase: number, stance: WeaponStance): Pose {
   out.kneeR = Math.max(0, -c) * 1.5 + 0.25;
   out.hipAbdL = 0.02;
   out.hipAbdR = 0.02;
-  out.pelvisY = -0.08 + Math.abs(Math.cos(phase)) * 0.07;
+  out.pelvisY = -0.05 + Math.abs(Math.cos(phase)) * 0.05;
+  out.squash = (Math.abs(Math.cos(phase)) - 0.55) * 0.14;
   out.bodyPitch = 0;
   out.bodyRoll = 0;
   out.torsoPitch = 0.25;
@@ -204,9 +207,10 @@ export function applyHit(p: Pose, k: number) {
 /** 쓰러진 최종 포즈 (dir: 1 = 뒤로, -1 = 앞으로) */
 export function deadPose(out: Pose, dir: number): Pose {
   out.pelvisY = -0.02;
+  out.squash = -0.04;
   out.bodyPitch = -1.5 * dir;
   out.bodyRoll = 0.08 * dir;
-  out.bodyLift = 0.14;
+  out.bodyLift = 0.22;
   out.torsoPitch = 0;
   out.torsoYaw = 0.15;
   out.torsoRoll = 0;

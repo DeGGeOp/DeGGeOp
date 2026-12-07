@@ -13,6 +13,7 @@
 export interface Pose {
   pelvisY: number; // 기본 골반 높이 대비 오프셋
   bodyLift: number; // 전신을 위로 띄움 (쓰러졌을 때 지면 관통 방지)
+  squash: number; // 몸통 squash & stretch (+ 늘어남, - 눌림)
   bodyPitch: number; // 전신 기울기 (사망 시 쓰러짐)
   bodyRoll: number;
   torsoPitch: number;
@@ -39,6 +40,7 @@ export function createPose(): Pose {
   return {
     pelvisY: 0,
     bodyLift: 0,
+    squash: 0,
     bodyPitch: 0,
     bodyRoll: 0,
     torsoPitch: 0,

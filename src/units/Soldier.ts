@@ -9,8 +9,8 @@ import type { Unit } from './Unit';
 export const WALK_SPEED = 1.5; // 애니메이션 기준 걷기 속도 (m/s)
 export const RUN_SPEED = 4.0; // 애니메이션 기준 달리기 속도
 
-const WALK_STRIDE = 1.45; // 보행 1주기(2걸음)당 이동 거리
-const RUN_STRIDE = 2.6;
+const WALK_STRIDE = 1.1; // 보행 1주기(2걸음)당 이동 거리
+const RUN_STRIDE = 2.0;
 const BODY_RADIUS = 0.35;
 
 /** 타격 판정 콜백 (combat 모듈이 주입) */

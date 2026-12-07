@@ -69,7 +69,7 @@ export class Flags {
         f.root.style.display = 'none';
         continue;
       }
-      this.v.set(u.center.x, u.center.y + 4.2, u.center.z).project(camera);
+      this.v.set(u.center.x, u.center.y + 3.3, u.center.z).project(camera);
       if (this.v.z > 1 || this.v.z < -1) {
         f.root.style.display = 'none';
         continue;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /** 공유 재질 — 병사마다 새로 만들지 않는다 */
 export const Materials = {
-  body: new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.42, metalness: 0.0 }),
+  body: new THREE.MeshStandardMaterial({ color: 0xf3f2ef, roughness: 0.82, metalness: 0.0 }),
   joint: new THREE.MeshStandardMaterial({ color: 0xdcdcda, roughness: 0.45, metalness: 0.0 }),
   steel: new THREE.MeshStandardMaterial({ color: 0xd5dae2, roughness: 0.3, metalness: 0.7 }),
   wood: new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.8 }),

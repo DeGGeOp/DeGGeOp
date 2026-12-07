@@ -90,7 +90,7 @@ export class Battle implements UnitWorld {
     const closest = new THREE.Vector3();
     for (const s of this.soldiers) {
       if (!s.alive) continue;
-      p.set(s.position.x, s.position.y + 0.95, s.position.z);
+      p.set(s.position.x, s.position.y + 0.8, s.position.z);
       const t = ray.closestPointToPoint(p, closest).distanceTo(ray.origin);
       // 멀수록 판정 반경을 조금 키워서 탭하기 쉽게
       const radius = 0.55 + t * 0.006;
