@@ -153,15 +153,14 @@ export interface TerrainTypeConfig {
   recover?: number;
 }
 
-/** 파일이 없을 때 쓰는 합성 소리 종류 */
-export type SynthKind = 'clash' | 'thud' | 'cry' | 'whoosh' | 'step' | 'tick' | 'none';
 export interface SoundGroup {
   files: string[];
   vol: number;
   max: number;
   gap: number;
   pitch: number;
-  synth: SynthKind;
+  chance: number;
+  prio: number;
 }
 /** 잘라 낸 발소리 조각 이름: base_1 … base_n */
 function steps(base: string, n: number) {
@@ -567,7 +566,7 @@ export const CONFIG = {
     directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.
@@ -575,33 +574,47 @@ export const CONFIG = {
   sounds: {
     /** 전체 볼륨 (설정 메뉴에서 바뀜) */
     master: 0.8,
-    /** 동시에 재생할 수 있는 효과음 최대 수 */
-    maxVoices: 28,
-    /** 3D 거리 감쇠: 이 거리(m)까지는 원래 크기, 이후 inverse 감쇠 */
-    refDistance: 22,
-    rolloff: 1.1,
-    /** 카메라에서 이보다 먼 소리는 재생 안 함 */
-    maxDistance: 260,
-    /** 그룹: 파일 이름 목록, 볼륨, 같은 순간 최대 재생 수, 최소 간격(초), 피치 랜덤 폭 */
+    /** 효과음 기본 볼륨 배율 (모든 그룹 vol 에 곱함) */
+    sfxGain: 0.7,
+    /** 동시에 재생할 수 있는 개별 효과음 최대 수 (루프 제외) */
+    maxVoices: 12,
+    /** 3D 거리 감쇠: 이 거리(m)까지는 원래 크기, 이후 inverse 감쇠 (rolloff 클수록 빨리 작아짐) */
+    refDistance: 14,
+    rolloff: 1.6,
+    /** 카메라에서 이보다 먼 개별 효과음은 재생 안 함 */
+    maxDistance: 120,
+    /** 우선순위 = 거리 × (1 + centerWeight × 화면 중앙에서 벗어난 정도). 작을수록 먼저 재생 */
+    centerWeight: 1.5,
+    /** 상한에 걸렸을 때 새 소리가 이 배율만큼 더 중요해야 기존 소리를 끊고 재생 */
+    replaceMargin: 1.25,
+    /** 줌 아웃: 카메라 거리 near~far 사이에서 개별 효과음이 minIndividual 배까지 작아짐 */
+    zoom: { near: 50, far: 150, minIndividual: 0.2 },
+    /** 전투 소음 배경 루프: 싸우는 병사 수(full 명이면 최대) × (가까울 때 close ~ 멀 때 1) */
+    ambience: { vol: 0.55, full: 120, close: 0.12 },
+    /** 마스터 컴프레서 → 리미터 */
+    compressor: { threshold: -20, knee: 10, ratio: 4, attack: 0.005, release: 0.25 },
+    limiter: { threshold: -4, ratio: 20, attack: 0.001, release: 0.1 },
+    /**
+     * 그룹: 파일 목록, 볼륨, 동시 재생 상한, 최소 간격(초), 피치 랜덤 폭,
+     * chance: 일반 상황 재생 확률 (중요한 순간은 항상), prio: 우선순위 배율 (클수록 덜 중요)
+     */
     groups: {
-      sword_clash: { files: ['sword_clash_1', 'sword_clash_2', 'sword_clash_3'], vol: 0.55, max: 5, gap: 0.05, pitch: 0.12, synth: 'clash' },
-      shield_block: { files: ['shield_block_1', 'shield_block_2'], vol: 0.6, max: 4, gap: 0.05, pitch: 0.1, synth: 'thud' },
-      death_cry: { files: ['death_cry_1', 'death_cry_2', 'death_cry_3', 'death_cry_4', 'death_cry_5'], vol: 0.6, max: 3, gap: 0.15, pitch: 0.1, synth: 'cry' },
-      charge_shout: { files: ['charge_shout'], vol: 0.7, max: 2, gap: 2, pitch: 0.06, synth: 'none' },
-      arrow_single: { files: ['arrow_single'], vol: 0.45, max: 4, gap: 0.04, pitch: 0.18, synth: 'whoosh' },
-      arrow_volley: { files: ['arrow_volley'], vol: 0.75, max: 3, gap: 0.3, pitch: 0.06, synth: 'whoosh' },
-      horse_gallop: { files: ['horse_gallop'], vol: 0.6, max: 8, gap: 0, pitch: 0, synth: 'none' },
-      horse_neigh: { files: ['horse_neigh'], vol: 0.5, max: 2, gap: 1, pitch: 0.1, synth: 'none' },
-      horse_neigh_charge: { files: ['horse_neigh_charge'], vol: 0.6, max: 3, gap: 0.25, pitch: 0.08, synth: 'none' },
-      horse_snort: { files: ['horse_snort_1', 'horse_snort_2'], vol: 0.4, max: 3, gap: 0.4, pitch: 0.1, synth: 'none' },
-      step_grass: { files: steps('step_grass', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
-      step_dirt: { files: steps('step_dirt', 5), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
-      step_mud: { files: steps('step_mud', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
-      step_water: { files: steps('step_water', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
-      step_swamp: { files: steps('step_swamp', 8), vol: 0.32, max: 10, gap: 0, pitch: 0.1, synth: 'step' },
-      // 파일 없음 → 합성 소리
-      hit: { files: [], vol: 0.35, max: 5, gap: 0.03, pitch: 0.15, synth: 'thud' },
-      arrow_hit: { files: [], vol: 0.25, max: 4, gap: 0.04, pitch: 0.2, synth: 'tick' },
+      sword_clash: { files: ['sword_clash_1', 'sword_clash_2', 'sword_clash_3'], vol: 0.55, max: 4, gap: 0.08, pitch: 0.12, chance: 0.3, prio: 1 },
+      shield_block: { files: ['shield_block_1', 'shield_block_2'], vol: 0.6, max: 3, gap: 0.08, pitch: 0.1, chance: 0.4, prio: 1 },
+      death_cry: { files: ['death_cry_1', 'death_cry_2', 'death_cry_3', 'death_cry_4', 'death_cry_5'], vol: 0.6, max: 2, gap: 0.4, pitch: 0.1, chance: 0.25, prio: 0.8 },
+      charge_shout: { files: ['charge_shout'], vol: 0.7, max: 1, gap: 2, pitch: 0.06, chance: 1, prio: 0.5 },
+      arrow_single: { files: ['arrow_single'], vol: 0.45, max: 2, gap: 0.06, pitch: 0.18, chance: 1, prio: 1.2 },
+      arrow_volley: { files: ['arrow_volley'], vol: 0.75, max: 2, gap: 0.3, pitch: 0.06, chance: 1, prio: 0.6 },
+      horse_gallop: { files: ['horse_gallop'], vol: 0.6, max: 4, gap: 0, pitch: 0, chance: 1, prio: 1 },
+      horse_neigh: { files: ['horse_neigh'], vol: 0.5, max: 1, gap: 1, pitch: 0.1, chance: 1, prio: 1 },
+      horse_neigh_charge: { files: ['horse_neigh_charge'], vol: 0.6, max: 2, gap: 0.25, pitch: 0.08, chance: 1, prio: 0.6 },
+      horse_snort: { files: ['horse_snort_1', 'horse_snort_2'], vol: 0.4, max: 2, gap: 0.6, pitch: 0.1, chance: 1, prio: 1.5 },
+      step_grass: { files: steps('step_grass', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
+      step_dirt: { files: steps('step_dirt', 5), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
+      step_mud: { files: steps('step_mud', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
+      step_water: { files: steps('step_water', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
+      step_swamp: { files: steps('step_swamp', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
+      battle_ambience: { files: ['battle_ambience'], vol: 1, max: 1, gap: 0, pitch: 0, chance: 1, prio: 1 },
     } as Record<string, SoundGroup>,
     /** 지형별 발소리 그룹 (여러 개면 걸음마다 랜덤) */
     stepByTerrain: {
@@ -637,7 +650,9 @@ export const CONFIG = {
       walkInterval: 0.55,
       runInterval: 0.34,
       /** 부대 인원이 많을수록 한 박자에 겹쳐 재생하는 조각 수 (최대) */
-      maxLayers: 3,
+      maxLayers: 2,
+      /** 발소리를 내는 부대 수 (카메라에 가까운 순) */
+      maxUnits: 5,
       /** 이 속도(m/s) 미만이면 발소리 없음 */
       minSpeed: 0.35,
     },

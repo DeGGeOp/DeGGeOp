@@ -23,6 +23,8 @@ export interface GameSettings {
   /** 디버그: 선택한 기병의 예정 회전 경로 */
   debugCavPath: boolean;
   debugColliders: boolean;
+  /** 디버그: 재생 중인 효과음 수 */
+  debugSounds: boolean;
   /** 효과음 볼륨 (0~100) */
   soundVolume: number;
 }
@@ -54,6 +56,7 @@ export function defaultSettings(): GameSettings {
     debugTargets: false,
     debugCavPath: false,
     debugColliders: false,
+    debugSounds: false,
     soundVolume: 80,
   };
 }
@@ -88,4 +91,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.targets = s.debugTargets;
   CONFIG.debug.cavPath = !!s.debugCavPath;
   CONFIG.debug.colliders = !!s.debugColliders;
+  CONFIG.debug.sounds = !!s.debugSounds;
 }

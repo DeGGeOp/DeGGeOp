@@ -324,6 +324,39 @@ export class Game {
       this.cam.setDistance(55);
       return;
     }
+    if (kind === 'large') {
+      // 대규모 전투: 양측 8부대 (보병 4 + 궁병 2 + 기병 2), '돌격!' 누르면 양쪽 모두 AI 가 지휘
+      const z0 = 110;
+      const side = (team: Team, z: number, rot: number, dir: number) => {
+        const us: Unit[] = [];
+        const front: UnitTypeId[] = ['sword', 'spear', 'spear', 'sword'];
+        front.forEach((t, i) => us.push(this.addUnit(team, t, ox + (i - 1.5) * 34, z, rot)));
+        us.push(this.addUnit(team, 'archer', ox - 26, z - dir * 20, rot));
+        us.push(this.addUnit(team, 'archer', ox + 26, z - dir * 20, rot));
+        us.push(this.addUnit(team, 'cavalry', ox - 88, z - dir * 8, rot));
+        us.push(this.addUnit(team, 'cavalry', ox + 88, z - dir * 8, rot));
+        return us;
+      };
+      const blue = side(PLAYER, z0 - 38, 0, 1);
+      const red = side('red', z0 + 38, Math.PI, -1);
+      const cnt = (us: Unit[]) => us.reduce((a, u) => a + u.aliveCount, 0);
+      this.start0 = { blue: cnt(blue), red: cnt(red) };
+      this.setSelection([]);
+      this.screens.scenarioBar('대규모 전투 · 양측 8부대 (돌격! → 양쪽 AI 지휘)', {
+        charge: () => {
+          if (this.ai) return;
+          const r = new EnemyAI('red', () => this.battle.units, 35);
+          const b = new EnemyAI(PLAYER, () => this.battle.units, 35);
+          this.ai = { update: (dt: number) => { r.update(dt); b.update(dt); } } as EnemyAI;
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(ox, 0, z0);
+      this.cam.yaw = -Math.PI / 2 - 0.25;
+      this.cam.setDistance(110);
+      return;
+    }
     if (kind === 'marsh') {
       // 기병 2부대가 같은 검병에게 동시에 돌격: 왼쪽은 평지, 오른쪽은 습지 (돌격력 30%, 돌파 불가)
       const eGrass = this.addUnit('red', 'sword', 34, 16, 0);
@@ -927,7 +960,7 @@ export class Game {
       this.screens.updateBattleBar(cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
     }
     sfx.setSuspended(this.paused || this.settingsMenu.open || document.hidden);
-    sfx.update(dt, this.cam.camera, this.battle.units);
+    sfx.update(dt, this.cam.camera, this.battle.units, this.cam.distance);
     this.battle.draw(this.cam.camera);
     this.selected = this.selected.filter((u) => u.alive);
     this.markers.updateSelection(this.battle.units);

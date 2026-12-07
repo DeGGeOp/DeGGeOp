@@ -436,8 +436,8 @@ export class Soldier {
     this.knockVZ += (dz / d) * push;
     if (knockback > 1) this.cooldown = Math.max(this.cooldown, 0.6); // 밀치기: 잠깐 경직
     if (!quiet) {
-      if (cause === 'arrow') sfx.arrowHit(this.position.x, this.position.y + 1, this.position.z);
-      else sfx.meleeHit(this);
+      // 화살 명중은 소리 없음 (화살은 발사음만)
+      if (cause !== 'arrow') sfx.meleeHit(this);
       if (this.mounted) sfx.neigh(this);
     }
     // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
@@ -470,7 +470,8 @@ export class Soldier {
   die(from: Soldier | null, cause: DeathCause = 'melee', knockback = 0, opts: DieOptions = {}) {
     if (!this.alive) return;
     if (this.exec) this.abortExecution();
-    sfx.death(this);
+    // 처형 연출·기병 돌격으로 죽으면 중요한 순간 → 비명 항상
+    sfx.death(this, !!opts.kind || cause === 'charge');
     this.alive = false;
     this.hp = 0;
     this.deathT = 0;

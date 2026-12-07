@@ -1,15 +1,17 @@
 /**
  * 효과음 (Web Audio).
  *  - public/sounds/*.mp3 를 그룹별로 불러와 3D 위치(카메라 = 청취자)에서 재생.
- *  - 그룹마다 동시 재생 수·최소 간격 제한, 전체 동시 재생 수 제한.
- *  - 파일이 없거나 못 불러온 그룹은 간단한 합성 소리로 대신.
+ *  - 그룹별 동시 재생 상한·최소 간격·재생 확률, 전체 동시 재생 상한.
+ *    상한에 걸리면 우선순위(카메라 거리 × 화면 중앙에서 벗어난 정도)가 낮은 소리부터 생략·중단.
+ *  - 줌 아웃할수록 개별 효과음은 작아지고 "전투 소음" 배경 루프가 커짐.
  *  - 화살: 부대별로 짧은 시간 동안 쏜 수를 모아 낱개 / 일제 사격 소리 결정.
  *  - 말발굽 루프와 발소리는 병사마다가 아니라 부대마다 하나씩.
+ *  - 마스터: 컴프레서 → 리미터.
  * 브라우저 자동재생 정책 때문에 첫 클릭/키 입력 때 unlock() 으로 시작한다.
  * 시작 전·테스트(헤드리스)에서는 모든 호출이 아무 일도 하지 않음.
  */
 import * as THREE from 'three';
-import { CONFIG, SoundGroup, SynthKind } from '../core/config';
+import { CONFIG, SoundGroup } from '../core/config';
 import { terrainAt, TERRAIN_KEYS } from '../core/Terrain';
 import type { Soldier } from '../units/Soldier';
 import type { Unit } from '../units/Unit';
@@ -21,11 +23,19 @@ interface ArrowWindow {
   shots: { x: number; y: number; z: number }[];
 }
 
-interface GallopLoop {
+interface Loop {
   src: AudioBufferSourceNode;
   gain: GainNode;
-  pan: PannerNode;
+  pan: PannerNode | null;
   seen: boolean;
+}
+
+interface Voice {
+  key: string;
+  prio: number;
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+  killed: boolean;
 }
 
 interface UnitSoundState {
@@ -37,30 +47,50 @@ interface UnitSoundState {
   shouted: boolean;
 }
 
+interface PlayOpts {
+  vol?: number;
+  rate?: number;
+  delay?: number;
+  /** 중요한 순간: 재생 확률 무시 + 우선순위 높임 */
+  force?: boolean;
+}
+
 const tmpV = new THREE.Vector3();
 
 function rnd(a: number, b: number) {
   return a + Math.random() * (b - a);
+}
+function smoothstep(a: number, b: number, x: number) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 class SoundSystem {
   private ctx: AudioContext | null = null;
   private out!: GainNode;
   private buffers = new Map<string, AudioBuffer[]>();
-  private synthCache = new Map<SynthKind, AudioBuffer[]>();
-  private playing = new Map<string, number>();
+  private voices: Voice[] = [];
   private lastAt = new Map<string, number>();
-  private voices = 0;
+  // 청취자 위치·바라보는 방향
   private lx = 0;
   private ly = 0;
   private lz = 0;
+  private fx = 0;
+  private fy = 0;
+  private fz = -1;
+  /** 줌 아웃에 따른 개별 효과음 배율 (1 → zoom.minIndividual) */
+  private indiv = 1;
   private arrows = new Map<Unit, ArrowWindow>();
-  private gallops = new Map<Unit, GallopLoop>();
+  private gallops = new Map<Unit, Loop>();
+  private ambience: Loop | null = null;
+  private intensity = 0;
   private units = new Map<Unit, UnitSoundState>();
   private gallopLoop = { start: 0, end: 0 };
   private suspended = false;
+  private debugEl: HTMLDivElement | null = null;
+  private debugT = 0;
   /** 통계 (테스트용) */
-  readonly stats = { played: 0, dropped: 0, volleys: 0, singles: 0, steps: 0, snorts: 0, neighs: 0, charges: 0, shouts: 0 };
+  readonly stats = { played: 0, dropped: 0, replaced: 0, volleys: 0, singles: 0, steps: 0, snorts: 0, neighs: 0, charges: 0, shouts: 0 };
 
   get ready() {
     return !!this.ctx;
@@ -76,16 +106,22 @@ class SoundSystem {
     if (!AC) return;
     const ctx = new AC();
     this.ctx = ctx;
-    // 많은 소리가 겹쳐도 찢어지지 않게 컴프레서를 거쳐 출력
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 12;
-    comp.ratio.value = 4;
-    comp.attack.value = 0.004;
-    comp.release.value = 0.2;
-    comp.connect(ctx.destination);
+    // 많은 소리가 겹쳐도 귀가 아프지 않게: 컴프레서 → 리미터 → 출력
+    const s = CONFIG.sounds;
+    const mk = (c: { threshold: number; ratio: number; attack: number; release: number; knee?: number }) => {
+      const n = ctx.createDynamicsCompressor();
+      n.threshold.value = c.threshold;
+      n.knee.value = c.knee ?? 0;
+      n.ratio.value = c.ratio;
+      n.attack.value = c.attack;
+      n.release.value = c.release;
+      return n;
+    };
+    const comp = mk(s.compressor);
+    const lim = mk(s.limiter);
+    comp.connect(lim).connect(ctx.destination);
     this.out = ctx.createGain();
-    this.out.gain.value = CONFIG.sounds.master;
+    this.out.gain.value = s.master;
     this.out.connect(comp);
     void this.loadAll();
   }
@@ -150,70 +186,20 @@ class SoundSystem {
   }
 
   // ---------------------------------------------------------------------------
-  // 합성 소리 (파일이 없을 때)
-  // ---------------------------------------------------------------------------
-
-  private synth(kind: SynthKind): AudioBuffer[] {
-    const c = this.synthCache.get(kind);
-    if (c) return c;
-    const ctx = this.ctx!;
-    const sr = ctx.sampleRate;
-    const make = (len: number, fn: (t: number, i: number) => number) => {
-      const b = ctx.createBuffer(1, Math.floor(len * sr), sr);
-      const d = b.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = fn(i / sr, i);
-      return b;
-    };
-    const out: AudioBuffer[] = [];
-    for (let v = 0; v < 3; v++) {
-      const k = 1 + v * 0.13;
-      let lp = 0;
-      switch (kind) {
-        case 'clash': // 금속 부딪힘: 비조화 배음 + 짧은 잡음
-          out.push(make(0.5, (t) => {
-            const e = Math.exp(-t * 9);
-            const ring = Math.sin(2 * Math.PI * 1830 * k * t) + 0.7 * Math.sin(2 * Math.PI * 2710 * k * t) + 0.5 * Math.sin(2 * Math.PI * 4120 * k * t);
-            return (ring * 0.3 * e + (Math.random() * 2 - 1) * Math.exp(-t * 60) * 0.6) * 0.8;
-          }));
-          break;
-        case 'thud': // 둔탁한 타격: 저역 사인 + 걸러진 잡음
-          out.push(make(0.22, (t) => {
-            lp += ((Math.random() * 2 - 1) - lp) * 0.12;
-            return (Math.sin(2 * Math.PI * (95 * k) * t * (1 - t * 1.5)) * 0.8 + lp * 2.2) * Math.exp(-t * 22);
-          }));
-          break;
-        case 'step':
-          out.push(make(0.12, (t) => {
-            lp += ((Math.random() * 2 - 1) - lp) * 0.2;
-            return lp * 2 * Math.exp(-t * 40);
-          }));
-          break;
-        case 'tick': // 화살이 땅·몸에 박힘
-          out.push(make(0.12, (t) => {
-            lp += ((Math.random() * 2 - 1) - lp) * 0.35;
-            return (lp * 1.5 + Math.sin(2 * Math.PI * 420 * k * t) * 0.4) * Math.exp(-t * 45);
-          }));
-          break;
-        case 'whoosh':
-          out.push(make(0.35, (t) => {
-            lp += ((Math.random() * 2 - 1) - lp) * (0.05 + 0.25 * (t / 0.35));
-            return lp * 3 * Math.sin(Math.PI * Math.min(1, t / 0.35));
-          }));
-          break;
-        default:
-          break;
-      }
-    }
-    this.synthCache.set(kind, out);
-    return out;
-  }
-
-  // ---------------------------------------------------------------------------
   // 재생
   // ---------------------------------------------------------------------------
 
   private dist(x: number, y: number, z: number) {
     return Math.hypot(x - this.lx, y - this.ly, z - this.lz);
+  }
+
+  /** 우선순위 점수 (작을수록 중요): 거리 × (1 + 화면 중앙에서 벗어난 정도) */
+  private priority(x: number, y: number, z: number, d: number) {
+    const dx = x - this.lx;
+    const dy = y - this.ly;
+    const dz = z - this.lz;
+    const cos = d > 1e-3 ? (dx * this.fx + dy * this.fy + dz * this.fz) / d : 1;
+    return Math.max(1, d) * (1 + CONFIG.sounds.centerWeight * (1 - cos) * 0.5);
   }
 
   private panner(x: number, y: number, z: number) {
@@ -233,52 +219,110 @@ class SoundSystem {
     return p;
   }
 
-  /**
-   * 그룹 하나를 (x,y,z)에서 재생. 제한에 걸리면 false.
-   * vol: 그룹 볼륨에 곱함, rate: 재생 속도(피치) 배율, delay: 지연(초)
-   */
-  play(key: string, x: number, y: number, z: number, vol = 1, rate = 1, delay = 0): boolean {
+  private kill(v: Voice) {
+    if (v.killed) return;
+    v.killed = true;
+    const now = this.ctx!.currentTime;
+    v.gain.gain.cancelScheduledValues(now);
+    v.gain.gain.setTargetAtTime(0, now, 0.015);
+    try {
+      v.src.stop(now + 0.08);
+    } catch {
+      /* 이미 멈춤 */
+    }
+  }
+
+  /** 상한 검사: 자리가 있거나, 덜 중요한 소리를 끊어 자리를 만들면 true */
+  private makeRoom(key: string, g: SoundGroup, prio: number): boolean {
+    const s = CONFIG.sounds;
+    let inGroup = 0;
+    let total = 0;
+    let worstG: Voice | null = null;
+    let worstA: Voice | null = null;
+    for (const v of this.voices) {
+      if (v.killed) continue;
+      total++;
+      if (!worstA || v.prio > worstA.prio) worstA = v;
+      if (v.key === key) {
+        inGroup++;
+        if (!worstG || v.prio > worstG.prio) worstG = v;
+      }
+    }
+    if (inGroup >= g.max) {
+      if (!worstG || worstG.prio < prio * s.replaceMargin) return false;
+      this.kill(worstG);
+      this.stats.replaced++;
+      total--;
+      if (worstA === worstG) worstA = null;
+    }
+    if (total >= s.maxVoices) {
+      if (!worstA) {
+        for (const v of this.voices) if (!v.killed && (!worstA || v.prio > worstA.prio)) worstA = v;
+      }
+      if (!worstA || worstA.prio < prio * s.replaceMargin) return false;
+      this.kill(worstA);
+      this.stats.replaced++;
+    }
+    return true;
+  }
+
+  /** 그룹 하나를 (x,y,z)에서 재생. 확률·간격·상한에 걸리면 false */
+  play(key: string, x: number, y: number, z: number, o: PlayOpts = {}): boolean {
     const ctx = this.ctx;
     if (!ctx || this.suspended) return false;
     const s = CONFIG.sounds;
     const g: SoundGroup | undefined = s.groups[key];
-    if (!g) return false;
-    if (this.dist(x, y, z) > s.maxDistance) return false;
+    const list = this.buffers.get(key);
+    if (!g || !list) return false;
+    if (!o.force && Math.random() > g.chance) return false;
+    const d = this.dist(x, y, z);
+    if (d > s.maxDistance) return false;
     const now = ctx.currentTime;
-    if ((this.playing.get(key) ?? 0) >= g.max || this.voices >= s.maxVoices || now - (this.lastAt.get(key) ?? -1e9) < g.gap) {
+    if (now - (this.lastAt.get(key) ?? -1e9) < g.gap) {
       this.stats.dropped++;
       return false;
     }
-    let list = this.buffers.get(key);
-    if (!list) {
-      if (g.synth === 'none') return false;
-      list = this.synth(g.synth);
-      if (!list.length) return false;
+    const prio = this.priority(x, y, z, d) * g.prio * (o.force ? 0.4 : 1);
+    if (!this.makeRoom(key, g, prio)) {
+      this.stats.dropped++;
+      return false;
     }
     const buf = list[Math.floor(Math.random() * list.length)];
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = rate * (1 + (Math.random() * 2 - 1) * g.pitch);
+    src.playbackRate.value = (o.rate ?? 1) * (1 + (Math.random() * 2 - 1) * g.pitch);
     const gain = ctx.createGain();
-    gain.gain.value = g.vol * vol;
+    gain.gain.value = g.vol * s.sfxGain * (o.vol ?? 1) * this.indiv;
     const pan = this.panner(x, y, z);
     src.connect(gain).connect(pan).connect(this.out);
-    this.playing.set(key, (this.playing.get(key) ?? 0) + 1);
+    const v: Voice = { key, prio, src, gain, killed: false };
+    this.voices.push(v);
     this.lastAt.set(key, now);
-    this.voices++;
     src.onended = () => {
-      this.playing.set(key, (this.playing.get(key) ?? 1) - 1);
-      this.voices--;
+      const i = this.voices.indexOf(v);
+      if (i >= 0) this.voices.splice(i, 1);
       src.disconnect();
       pan.disconnect();
     };
-    src.start(now + delay);
+    src.start(now + (o.delay ?? 0));
     this.stats.played++;
     return true;
   }
 
-  private playAt(key: string, s: Soldier, vol = 1, rate = 1, delay = 0) {
-    return this.play(key, s.position.x, s.position.y + 1, s.position.z, vol, rate, delay);
+  private playAt(key: string, s: Soldier, o: PlayOpts = {}) {
+    return this.play(key, s.position.x, s.position.y + 1, s.position.z, o);
+  }
+
+  /** 현재 재생 중인 개별 효과음 수 (종류별) */
+  activeCounts() {
+    const m: Record<string, number> = {};
+    let total = 0;
+    for (const v of this.voices) {
+      if (v.killed) continue;
+      total++;
+      m[v.key] = (m[v.key] ?? 0) + 1;
+    }
+    return { total, byKey: m };
   }
 
   // ---------------------------------------------------------------------------
@@ -288,29 +332,23 @@ class SoundSystem {
   /** 공격을 막음: 방패(정면) → 방패 소리, 무기로 막음 → 칼 부딪힘, 피함 → 없음 */
   defended(def: Soldier, shield: boolean, parried: boolean, arrow: boolean) {
     if (!this.ctx) return;
-    if (shield) this.playAt('shield_block', def, arrow ? 0.55 : 1, arrow ? 1.15 : 1);
+    if (shield) this.playAt('shield_block', def, { vol: arrow ? 0.55 : 1, rate: arrow ? 1.15 : 1 });
     else if (parried) this.playAt('sword_clash', def);
   }
 
-  /** 근접 공격 명중 */
+  /** 근접 공격 명중: 금속음 (그룹 재생 확률로 일부만) */
   meleeHit(def: Soldier) {
-    if (!this.ctx) return;
-    this.playAt('hit', def);
-    // 갑옷·무기에 걸리는 금속음
-    if (Math.random() < 0.3) this.playAt('sword_clash', def, 0.6, 1.1);
+    if (this.ctx) this.playAt('sword_clash', def, { vol: 0.7, rate: 1.08 });
   }
 
-  arrowHit(x: number, y: number, z: number) {
-    if (this.ctx) this.play('arrow_hit', x, y, z);
-  }
-
-  death(s: Soldier) {
+  /** 사망 비명. important: 처형·기병 돌파처럼 중요한 순간 (항상 재생) */
+  death(s: Soldier, important = false) {
     if (!this.ctx) return;
-    this.playAt('death_cry', s, 1, 0.95 + s.scaleH * 0.08);
+    this.playAt('death_cry', s, { rate: 0.95 + s.scaleH * 0.08, force: important });
     if (s.mounted) this.neigh(s, 0.5);
   }
 
-  /** 궁병 한 명이 화살을 쏨 → 부대별 창(window)에 모았다가 update 에서 결정 */
+  /** 궁병 한 명이 화살을 쏨 → 부대별 창(window)에 모았다가 결정 */
   arrowFired(s: Soldier) {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -321,12 +359,12 @@ class SoundSystem {
       this.arrows.set(s.unit, w);
     }
     w.n++;
-    if (w.shots.length < 32) w.shots.push({ x: s.position.x, y: s.position.y + 1.4, z: s.position.z });
+    if (w.shots.length < 16) w.shots.push({ x: s.position.x, y: s.position.y + 1.4, z: s.position.z });
     // 기준 인원에 닿는 순간 바로 일제 사격 소리 (창이 끝날 때까지 기다리지 않음)
     if (!w.done && w.n >= CONFIG.sounds.arrows.volleyMin) {
       w.done = true;
       const c = s.unit.center;
-      if (this.play('arrow_volley', c.x, c.y + 1.5, c.z, Math.min(1.3, 0.75 + w.n / 60))) this.stats.volleys++;
+      if (this.play('arrow_volley', c.x, c.y + 1.5, c.z, { vol: Math.min(1.3, 0.75 + w.n / 60), force: true })) this.stats.volleys++;
     }
   }
 
@@ -342,13 +380,16 @@ class SoundSystem {
   }
 
   // ---------------------------------------------------------------------------
-  // 매 프레임: 청취자, 화살 창, 말발굽 루프, 발소리, 돌격 소리
+  // 매 프레임: 청취자, 줌, 화살 창, 배경 소음, 말발굽 루프, 발소리, 돌격 소리
   // ---------------------------------------------------------------------------
 
-  update(dt: number, camera: THREE.Camera, units: readonly Unit[]) {
+  /** zoom: 카메라와 바라보는 지점 사이 거리 */
+  update(dt: number, camera: THREE.Camera, units: readonly Unit[], zoom: number) {
+    this.updateDebug(dt);
     const ctx = this.ctx;
     if (!ctx || this.suspended) return;
     const now = ctx.currentTime;
+    const s = CONFIG.sounds;
     // 청취자 = 카메라
     camera.getWorldPosition(tmpV);
     this.lx = tmpV.x;
@@ -356,6 +397,9 @@ class SoundSystem {
     this.lz = tmpV.z;
     const L = ctx.listener;
     camera.getWorldDirection(tmpV);
+    this.fx = tmpV.x;
+    this.fy = tmpV.y;
+    this.fz = tmpV.z;
     if (L.positionX) {
       L.positionX.value = this.lx;
       L.positionY.value = this.ly;
@@ -370,13 +414,15 @@ class SoundSystem {
       L.setPosition(this.lx, this.ly, this.lz);
       L.setOrientation(tmpV.x, tmpV.y, tmpV.z, camera.up.x, camera.up.y, camera.up.z);
     }
+    // 줌 아웃할수록 개별 효과음 ↓, 배경 전투 소음 ↑
+    const zt = smoothstep(s.zoom.near, s.zoom.far, zoom);
+    this.indiv = 1 - (1 - s.zoom.minIndividual) * zt;
 
     this.flushArrows(now);
 
-    const s = CONFIG.sounds;
     for (const l of this.gallops.values()) l.seen = false;
-    // 발소리: 카메라에 가까운 부대부터 몇 개만
     const near: { u: Unit; d: number }[] = [];
+    let fighting = 0;
     for (const u of units) {
       if (!u.alive) continue;
       let st = this.units.get(u);
@@ -386,6 +432,7 @@ class SoundSystem {
       }
       st.neighCd -= dt;
       st.shoutCd -= dt;
+      if (u.activity === 'combat') fighting += u.aliveCount;
       const d = this.dist(u.center.x, u.center.y, u.center.z);
       this.updateShout(u, st, d);
       if (u.isCavalry) {
@@ -394,11 +441,9 @@ class SoundSystem {
       }
       if (d < s.maxDistance) near.push({ u, d });
     }
+    // 발소리: 카메라에 가까운 부대 몇 개만
     near.sort((a, b) => a.d - b.d);
-    for (let i = 0; i < near.length; i++) {
-      const st = this.units.get(near[i].u)!;
-      if (i < 8) this.updateSteps(near[i].u, st, dt);
-    }
+    for (let i = 0; i < Math.min(near.length, s.steps.maxUnits); i++) this.updateSteps(near[i].u, this.units.get(near[i].u)!, dt);
     // 사라진 부대의 루프 정리
     for (const [u, l] of this.gallops) {
       if (l.seen) continue;
@@ -407,6 +452,29 @@ class SoundSystem {
       this.gallops.delete(u);
     }
     for (const u of this.units.keys()) if (!units.includes(u)) this.units.delete(u);
+
+    // 전투 소음 배경 루프 (위치 없음)
+    const target = Math.min(1, fighting / s.ambience.full);
+    this.intensity += (target - this.intensity) * Math.min(1, dt * 0.8);
+    this.updateAmbience(now, s.ambience.vol * s.sfxGain * this.intensity * (s.ambience.close + (1 - s.ambience.close) * zt));
+  }
+
+  private updateAmbience(now: number, vol: number) {
+    const buf = this.buffers.get('battle_ambience')?.[0];
+    if (!buf) return;
+    if (!this.ambience) {
+      if (vol < 0.005) return;
+      const ctx = this.ctx!;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(gain).connect(this.out);
+      src.start(now, Math.random() * buf.duration);
+      this.ambience = { src, gain, pan: null, seen: true };
+    }
+    this.ambience.gain.gain.setTargetAtTime(vol, now, 0.4);
   }
 
   private flushArrows(now: number) {
@@ -415,11 +483,8 @@ class SoundSystem {
       if (now - w.t0 < a.window) continue;
       this.arrows.delete(u);
       if (w.done) continue;
-      // 기준 미만: 쏜 수만큼 낱개 소리 (그룹 동시 재생 제한으로 최대 3~4개)
-      for (let i = 0; i < w.shots.length; i++) {
-        const p = w.shots[i];
-        if (this.play('arrow_single', p.x, p.y, p.z, 1, 1, Math.random() * 0.12)) this.stats.singles++;
-      }
+      // 기준 미만: 쏜 수만큼 낱개 소리 (그룹 상한·우선순위로 2개 정도만 남음)
+      for (const p of w.shots) if (this.play('arrow_single', p.x, p.y, p.z, { delay: Math.random() * 0.12 })) this.stats.singles++;
     }
   }
 
@@ -429,7 +494,7 @@ class SoundSystem {
     // 공격 명령으로 적에게 달려들기 시작 (가까이 접근) → 함성 한 번
     const charging = u.order === 'attack' && !!t && t.alive && !u.routing && u.activity !== 'idle' && Math.hypot(t.center.x - u.center.x, t.center.z - u.center.z) < 28;
     if (charging && !st.shouted && st.shoutCd <= 0 && u.aliveCount >= s.shoutMinSoldiers && d < s.maxDistance && !u.type.ranged) {
-      if (this.play('charge_shout', u.center.x, u.center.y + 1.5, u.center.z, Math.min(1.2, 0.5 + u.aliveCount / 60))) {
+      if (this.play('charge_shout', u.center.x, u.center.y + 1.5, u.center.z, { vol: Math.min(1.2, 0.5 + u.aliveCount / 60), force: true })) {
         this.stats.shouts++;
         st.shoutCd = s.shoutCooldown;
       }
@@ -441,7 +506,7 @@ class SoundSystem {
   private updateCavalry(u: Unit, st: UnitSoundState, d: number, now: number) {
     const s = CONFIG.sounds;
     const h = s.horse;
-    // 돌격 시작(돌격 달리기 or 돌파 발동) → 울음 1~2회
+    // 돌격 시작(돌격 달리기 or 돌파 발동) → 울음 1~2회 (중요한 순간: 항상)
     const rise = (u.charging && !st.charging) || (u.breaking && !st.breaking);
     st.charging = u.charging;
     st.breaking = u.breaking;
@@ -449,8 +514,9 @@ class SoundSystem {
       const riders = u.soldiers.filter((x) => x.alive && x.mounted);
       if (riders.length) {
         const pick = () => riders[Math.floor(Math.random() * riders.length)];
-        if (this.playAt('horse_neigh_charge', pick())) this.stats.charges++;
-        if (riders.length > 2 && Math.random() < h.chargeSecondChance && this.playAt('horse_neigh_charge', pick(), 0.8, 1.06, rnd(0.25, 0.8))) this.stats.charges++;
+        if (this.playAt('horse_neigh_charge', pick(), { force: true })) this.stats.charges++;
+        if (riders.length > 2 && Math.random() < h.chargeSecondChance && this.playAt('horse_neigh_charge', pick(), { vol: 0.8, rate: 1.06, delay: rnd(0.25, 0.8), force: true }))
+          this.stats.charges++;
         st.neighCd = 6;
       }
     }
@@ -492,16 +558,17 @@ class SoundSystem {
     const k = Math.min(1, v / Math.max(1, vmax));
     l.src.playbackRate.setTargetAtTime(h.gallopRateMin + (h.gallopRateMax - h.gallopRateMin) * k, now, 0.15);
     const crowd = Math.min(1.4, 0.55 + Math.log2(n + 1) * 0.15);
-    const vol = moving ? s.groups.horse_gallop.vol * crowd * (0.35 + 0.65 * k) : 0;
+    const vol = moving ? s.groups.horse_gallop.vol * s.sfxGain * this.indiv * crowd * (0.35 + 0.65 * k) : 0;
     l.gain.gain.setTargetAtTime(vol, now, 0.12);
-    if (l.pan.positionX) {
-      l.pan.positionX.setTargetAtTime(u.center.x, now, 0.05);
-      l.pan.positionY.setTargetAtTime(u.center.y + 1, now, 0.05);
-      l.pan.positionZ.setTargetAtTime(u.center.z, now, 0.05);
-    } else l.pan.setPosition(u.center.x, u.center.y + 1, u.center.z);
+    const p = l.pan!;
+    if (p.positionX) {
+      p.positionX.setTargetAtTime(u.center.x, now, 0.05);
+      p.positionY.setTargetAtTime(u.center.y + 1, now, 0.05);
+      p.positionZ.setTargetAtTime(u.center.z, now, 0.05);
+    } else p.setPosition(u.center.x, u.center.y + 1, u.center.z);
   }
 
-  /** 부대 하나의 발소리: 박자마다 지형에 맞는 조각 1~3개를 살짝 어긋나게 */
+  /** 부대 하나의 발소리: 박자마다 지형에 맞는 조각 1~2개를 살짝 어긋나게 */
   private updateSteps(u: Unit, st: UnitSoundState, dt: number) {
     const c = CONFIG.sounds.steps;
     let n = 0;
@@ -537,11 +604,48 @@ class SoundSystem {
     const vol = Math.min(1.3, 0.5 + Math.sqrt(people) * 0.1) * (0.85 + run * 0.3);
     for (let i = 0; i < layers; i++) {
       const g = groups[Math.floor(Math.random() * groups.length)];
-      const ox = rnd(-2, 2);
-      const oz = rnd(-2, 2);
-      if (this.play(g, u.center.x + ox, u.center.y + 0.3, u.center.z + oz, vol / Math.sqrt(layers), 0.95 + run * 0.1, i === 0 ? 0 : rnd(0.04, interval * 0.6)))
+      if (
+        this.play(g, u.center.x + rnd(-2, 2), u.center.y + 0.3, u.center.z + rnd(-2, 2), {
+          vol: vol / Math.sqrt(layers),
+          rate: 0.95 + run * 0.1,
+          delay: i === 0 ? 0 : rnd(0.04, interval * 0.6),
+        })
+      )
         this.stats.steps++;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 디버그: 재생 중인 효과음 수
+  // ---------------------------------------------------------------------------
+
+  private updateDebug(dt: number) {
+    if (!CONFIG.debug.sounds) {
+      if (this.debugEl) this.debugEl.style.display = 'none';
+      return;
+    }
+    this.debugT -= dt;
+    if (this.debugT > 0) return;
+    this.debugT = 0.2;
+    if (!this.debugEl) {
+      const el = document.createElement('div');
+      el.className = 'sfx-debug';
+      el.style.cssText =
+        'position:fixed;left:8px;bottom:96px;z-index:50;pointer-events:none;font:12px/1.45 monospace;color:#e8f0d8;background:rgba(0,0,0,.6);padding:6px 9px;border-radius:6px;white-space:pre';
+      document.body.appendChild(el);
+      this.debugEl = el;
+    }
+    this.debugEl.style.display = 'block';
+    if (!this.ctx) {
+      this.debugEl.textContent = '효과음: 아직 시작 안 됨 (화면을 클릭)';
+      return;
+    }
+    const { total, byKey } = this.activeCounts();
+    const lines = [`효과음 ${total}/${CONFIG.sounds.maxVoices}  (개별 배율 ${this.indiv.toFixed(2)})`];
+    for (const [k, n] of Object.entries(byKey).sort((a, b) => b[1] - a[1])) lines.push(`  ${k} ${n}/${CONFIG.sounds.groups[k]?.max ?? '-'}`);
+    lines.push(`루프: 말발굽 ${this.gallops.size}, 전투소음 ${this.ambience ? this.ambience.gain.gain.value.toFixed(2) : '0'} (강도 ${this.intensity.toFixed(2)})`);
+    lines.push(`누적 재생 ${this.stats.played} · 생략 ${this.stats.dropped} · 교체 ${this.stats.replaced}`);
+    this.debugEl.textContent = lines.join('\n');
   }
 }
 

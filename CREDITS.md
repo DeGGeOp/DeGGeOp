@@ -56,6 +56,8 @@
 - universfield - fast swoosh 04 (Pixabay 192899)
 - 993937395CF97CCB0D.mp3 (출처 미상, 6.5초)
 
-## 합성 소리
+## 직접 만든 소리
 
-파일이 없는 소리(근접 타격음, 화살이 땅·몸에 박히는 소리)는 게임 안에서 코드로 합성합니다 (`src/audio/Sound.ts`).
+- battle_ambience: 위의 sword_clash·shield_block·death_cry·charge_shout 를 섞어 만든 14초 반복 "전투 소음" (줌 아웃 시 배경)
+
+합성 소리는 쓰지 않습니다.
