@@ -87,6 +87,8 @@ export class Unit {
   aliveCount = 0;
   /** 사망자 발생 이후 UI 갱신용 버전 번호 */
   version = 0;
+  /** 이 부대가 쓰러뜨린 적 수 (결과 화면) */
+  kills = 0;
 
   constructor(
     readonly team: Team,
@@ -170,6 +172,20 @@ export class Unit {
     this.attackRetarget = 0;
     this.firePositioned = false;
     this.fireCheckT = 0;
+  }
+
+  /** 배치 단계: 지정 진형 슬롯으로 병사들을 즉시 옮김 */
+  teleportTo(f: Formation) {
+    this.orderHold(f);
+    for (const s of this.soldiers) {
+      if (!s.alive) continue;
+      const p = this.slots[s.slotIndex];
+      s.position.set(p.x, getHeight(p.x, p.z), p.z);
+      s.heading = f.facing;
+      s.speed = 0;
+    }
+    this.formed = true;
+    this.updateCenter();
   }
 
   setRunning(on: boolean) {

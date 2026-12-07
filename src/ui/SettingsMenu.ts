@@ -33,6 +33,8 @@ export class SettingsMenu {
   private root: HTMLDivElement;
   private s: GameSettings;
   open = false;
+  /** 전투 중: '전투 포기' 버튼 (없으면 숨김) */
+  private leave: { label: string; fn: () => void } | null = null;
 
   constructor(
     initial: GameSettings,
@@ -65,6 +67,11 @@ export class SettingsMenu {
   /** 외부(자동 품질 등)에서 바뀐 값 반영 */
   sync(s: GameSettings) {
     this.s = { ...s };
+    if (this.open) this.render();
+  }
+
+  setLeave(leave: { label: string; fn: () => void } | null) {
+    this.leave = leave;
     if (this.open) this.render();
   }
 
@@ -137,6 +144,7 @@ export class SettingsMenu {
         </div>
         <div class="st-foot">
           <button class="st-reset">기본값</button>
+          ${this.leave ? `<button class="st-leave danger">${this.leave.label}</button>` : ''}
           ${desktop ? '<button class="st-full">전체화면 (F11)</button><button class="st-quit danger">게임 종료</button>' : ''}
           <button class="st-ok primary">계속하기</button>
         </div>
@@ -164,6 +172,11 @@ export class SettingsMenu {
       this.s = defaultSettings();
       this.onChange(this.s);
       this.render();
+    }));
+    q('.st-leave').forEach((b) => b.addEventListener('click', () => {
+      const l = this.leave;
+      this.hide();
+      l?.fn();
     }));
     q('.st-full').forEach((b) => b.addEventListener('click', () => window.desktop?.toggleFullscreen()));
     q('.st-quit').forEach((b) => b.addEventListener('click', () => window.desktop?.quit()));

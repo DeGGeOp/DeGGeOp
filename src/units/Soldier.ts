@@ -297,6 +297,7 @@ export class Soldier {
     this.knockVX *= 0.5;
     this.knockVZ *= 0.5;
     this.unit.onSoldierDied(this);
+    if (from && from.team !== this.team) from.unit.kills++;
   }
 
   /** 시체 정리: 가라앉기 시작 */

@@ -62,6 +62,11 @@ export class Flags {
     });
   }
 
+  clear() {
+    for (const f of this.flags) f.root.remove();
+    this.flags = [];
+  }
+
   update(camera: THREE.Camera) {
     const w = window.innerWidth;
     const h = window.innerHeight;

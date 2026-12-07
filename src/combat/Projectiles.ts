@@ -112,6 +112,11 @@ export class ArrowSystem {
     this.fired++;
   }
 
+  clear() {
+    this.arrows.length = 0;
+    this.mesh.count = 0;
+  }
+
   /** 발사 각도 (라디안, 애니메이션 조준용) */
   static launchPitch(dist: number) {
     const c = CONFIG.projectiles;

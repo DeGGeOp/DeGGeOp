@@ -1,0 +1,317 @@
+import { MAP_HALF } from '../core/Terrain';
+import { formationCenter, formationFromCenter } from '../units/Formation';
+import { Team } from '../units/Materials';
+import { Unit } from '../units/Unit';
+
+/**
+ * 적 전술 AI (부대 단위, 1초마다 판단).
+ *
+ *  방어(초반): 보병은 진형 유지, 궁병은 사거리 안 적을 사격, 기병은 날개에서 대기.
+ *    창병은 다가오는 적 기병 쪽으로 돌아서 창벽을 세움.
+ *  진격 조건: 적이 가까이 옴 / 화살에 계속 맞음 / 궁병 화살 소진 / 일정 시간 경과.
+ *  진격: 보병은 상성이 좋은 적을 골라 공격 (같은 적에 몰리지 않게 분산).
+ *  궁병: 적 보병·기병이 붙으면 뒤로 물러나고, 화살이 떨어지면 근접.
+ *  기병: 궁병 → 교전 중인 적의 측후방 순으로 노림, 창병은 피함.
+ *        오래 붙잡혀 있으면 빠졌다가 다시 돌격 (치고 빠지기).
+ */
+
+type CavState = 'wait' | 'attack' | 'withdraw';
+
+interface Memo {
+  cav: CavState;
+  stuckT: number;
+  braceFacing: number | null;
+  retreatT: number;
+  retreats: number;
+}
+
+const dist = (a: Unit, b: Unit) => Math.hypot(a.center.x - b.center.x, a.center.z - b.center.z);
+
+export class EnemyAI {
+  private t = 0;
+  private thinkT = 0;
+  advancing = false;
+  private memo = new Map<Unit, Memo>();
+  private startAlive = 0;
+  /** 전진 방향 (+1: +Z 쪽으로 진격 = 남쪽에 적) */
+  private fwd: number;
+
+  constructor(
+    private readonly team: Team,
+    private readonly units: () => Unit[],
+    /** 몇 초 뒤 무조건 진격 */
+    private readonly patience = 50,
+  ) {
+    this.fwd = team === 'red' ? -1 : 1;
+  }
+
+  private mine() {
+    return this.units().filter((u) => u.team === this.team && u.alive);
+  }
+
+  private foes() {
+    return this.units().filter((u) => u.team !== this.team && u.alive);
+  }
+
+  private m(u: Unit): Memo {
+    let x = this.memo.get(u);
+    if (!x) {
+      x = { cav: 'wait', stuckT: 0, braceFacing: null, retreatT: 0, retreats: 0 };
+      this.memo.set(u, x);
+    }
+    return x;
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    this.thinkT -= dt;
+    if (this.thinkT > 0) return;
+    const step = 1;
+    this.thinkT = step;
+    const mine = this.mine();
+    const foes = this.foes();
+    if (!mine.length || !foes.length) return;
+    if (!this.startAlive) this.startAlive = mine.reduce((a, u) => a + u.aliveCount, 0);
+
+    if (!this.advancing) this.advancing = this.shouldAdvance(mine, foes);
+
+    // 공격 대상 분산용: 이미 노리는 수
+    const load = new Map<Unit, number>();
+    for (const u of mine) if (u.order === 'attack' && u.attackTarget) load.set(u.attackTarget, (load.get(u.attackTarget) ?? 0) + 1);
+
+    for (const u of mine) {
+      if (u.isCavalry) this.thinkCavalry(u, foes, load, step);
+      else if (u.type.ranged) this.thinkArcher(u, foes, load);
+      else this.thinkInfantry(u, foes, load);
+    }
+  }
+
+  private shouldAdvance(mine: Unit[], foes: Unit[]) {
+    if (this.t > this.patience) return true;
+    const infantry = mine.filter((u) => !u.type.ranged && !u.isCavalry);
+    // 적 근접 부대가 우리 보병 40m 안
+    for (const f of foes) {
+      if (f.type.ranged) continue;
+      for (const u of infantry) if (dist(f, u) < 40) return true;
+    }
+    // 화살에 계속 맞음 (교전 없이 15% 이상 손실)
+    const alive = mine.reduce((a, u) => a + u.aliveCount, 0);
+    if (alive < this.startAlive * 0.85) return true;
+    // 우리 궁병 화살 소진
+    const archers = mine.filter((u) => u.type.ranged);
+    if (archers.length && archers.every((u) => u.ammoLeft === 0)) return true;
+    return false;
+  }
+
+  /** 보병 상성 점수 (낮을수록 선호) */
+  private pick(u: Unit, foes: Unit[], load: Map<Unit, number>, avoidSpears = false): Unit | null {
+    let best: Unit | null = null;
+    let bestS = Infinity;
+    for (const f of foes) {
+      let s = dist(u, f);
+      const bonus = u.type.bonusVs[f.type.id] ?? 1;
+      s -= (bonus - 1) * 25; // 상성 좋으면 가산
+      const theirs = f.type.bonusVs[u.type.id] ?? 1;
+      s += (theirs - 1) * 25; // 상성 나쁘면 감점
+      if (avoidSpears && f.type.id === 'spear') s += 60;
+      s += (load.get(f) ?? 0) * 12;
+      // 이미 우리와 싸우는 적 (협공)
+      if (f.fightingCount > 0) s -= 6;
+      if (s < bestS) {
+        bestS = s;
+        best = f;
+      }
+    }
+    return best;
+  }
+
+  private attack(u: Unit, target: Unit | null, load: Map<Unit, number>) {
+    if (!target) return;
+    const cur = u.order === 'attack' ? u.attackTarget : null;
+    if (cur && cur.alive) {
+      if (u.engaged || u.fightingCount > 0) return; // 싸우는 중엔 유지
+      if (cur === target || dist(u, cur) < dist(u, target) + 20) return; // 크게 낫지 않으면 유지
+      load.set(cur, (load.get(cur) ?? 1) - 1);
+    }
+    u.orderAttack(target);
+    load.set(target, (load.get(target) ?? 0) + 1);
+  }
+
+  private holdFacing(u: Unit, facing: number) {
+    u.orderHold(formationFromCenter(u.center.x, u.center.z, facing, u.formation.cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
+  }
+
+  private thinkInfantry(u: Unit, foes: Unit[], load: Map<Unit, number>) {
+    const memo = this.m(u);
+    if (u.fightingCount > 0) return;
+    // 창병: 다가오는 적 기병에 창벽
+    if (u.type.id === 'spear' && !(u.order === 'attack' && u.engaged)) {
+      const cav = foes.filter((f) => f.isCavalry && dist(f, u) < 38).sort((a, b) => dist(a, u) - dist(b, u))[0];
+      if (cav) {
+        const facing = Math.atan2(cav.center.x - u.center.x, cav.center.z - u.center.z);
+        if (dist(cav, u) < 14 && !this.advancing) return;
+        if (memo.braceFacing === null || Math.abs(angleDiff(memo.braceFacing, facing)) > 0.6 || u.order !== 'hold') {
+          memo.braceFacing = facing;
+          this.holdFacing(u, facing);
+        }
+        return;
+      }
+      memo.braceFacing = null;
+    }
+    if (!this.advancing) return;
+    this.attack(u, this.pick(u, foes, load), load);
+    // 마지막 20m 는 달려서 돌격
+    const tgt = u.attackTarget;
+    u.setRunning(!!tgt && dist(u, tgt) < 22 && u.stamina > 35);
+  }
+
+  private thinkArcher(u: Unit, foes: Unit[], load: Map<Unit, number>) {
+    const memo = this.m(u);
+    if (u.ammoLeft === 0) {
+      // 화살 소진: 근접 (궁병·교전 중인 적 우선)
+      if (u.fightingCount > 0) return;
+      this.attack(u, this.pick(u, foes, load), load);
+      return;
+    }
+    if (u.fightingCount > u.aliveCount * 0.3) return;
+    // 근접 적이 붙으면 뒤로 물러남 (쿨다운)
+    memo.retreatT -= 1;
+    const threat = foes.find((f) => !f.type.ranged && dist(f, u) < (f.isCavalry ? 30 : 20));
+    // 물러날 곳(앞을 막아줄 아군 보병)이 있을 때만, 최대 3번
+    const screen = this.mine().some((m) => !m.type.ranged && !m.isCavalry);
+    if (threat && memo.retreatT <= 0 && memo.retreats < 3 && screen) {
+      memo.retreats++;
+      const dx = u.center.x - threat.center.x;
+      const dz = u.center.z - threat.center.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const lim = MAP_HALF - 20;
+      const x = clamp(u.center.x + (dx / d) * 22, -lim, lim);
+      const z = clamp(u.center.z + (dz / d) * 22 - this.fwd * 6, -lim, lim);
+      u.orderMove(x, z);
+      u.setRunning(true);
+      memo.retreatT = 6;
+      return;
+    }
+    if (u.order === 'move' && memo.retreatT <= 0) {
+      // 물러난 뒤엔 적을 향해 다시 대기 (사격 재개)
+      const near = foes.sort((a, b) => dist(a, u) - dist(b, u))[0];
+      u.setRunning(false);
+      this.holdFacing(u, Math.atan2(near.center.x - u.center.x, near.center.z - u.center.z));
+      return;
+    }
+    // 진격 중: 사거리 밖이면 가장 가까운 적 쪽으로 접근해 사격
+    if (this.advancing && u.order === 'hold' && !u.fireUnit) {
+      const near = [...foes].sort((a, b) => dist(a, u) - dist(b, u))[0];
+      if (near && dist(near, u) > (u.type.ranged?.range ?? 60)) u.orderAttack(near);
+    }
+  }
+
+  private thinkCavalry(u: Unit, foes: Unit[], load: Map<Unit, number>, step: number) {
+    const memo = this.m(u);
+    const archers = foes.filter((f) => f.type.ranged);
+    const spears = foes.filter((f) => f.type.id === 'spear');
+
+    if (memo.cav === 'withdraw') {
+      // 물러나는 중: 목적지에 거의 오면 다시 공격
+      if (u.order !== 'move' || distToGoal(u) < 64 || u.horseStamina < 20) {
+        if (u.horseStamina > 25) memo.cav = 'attack';
+        else if (u.order === 'move' && distToGoal(u) < 64) memo.cav = 'wait';
+      }
+      return;
+    }
+
+    // 목표: 궁병 > 교전 중인 적 (측후방) > 진격 시 아무나(창병 회피)
+    let target: Unit | null = null;
+    // 가는 길에 적 보병(특히 창병)이 막고 있지 않은 궁병만
+    const open = archers.filter((a) => !this.blocked(u, a, foes)).sort((a, b) => dist(a, u) - dist(b, u));
+    if (open.length) target = open[0];
+    else {
+      const engaged = foes.filter((f) => f.fightingCount > f.aliveCount * 0.3 && f.type.id !== 'spear');
+      if (engaged.length) target = engaged.sort((a, b) => dist(a, u) - dist(b, u))[0];
+      else if (this.advancing) target = this.pick(u, foes, load, true);
+    }
+
+    // 붙잡혀 오래 싸우면(또는 창병에 붙으면) 빠졌다가 재돌격
+    if (u.fightingCount > 0) {
+      memo.stuckT += step;
+      const vsSpear = u.attackTarget?.type.id === 'spear' || spears.some((s) => dist(s, u) < 8);
+      if ((memo.stuckT > 9 || vsSpear) && u.horseStamina > 30 && u.aliveCount > 6) {
+        memo.stuckT = 0;
+        this.withdraw(u, foes);
+      }
+      return;
+    }
+    memo.stuckT = 0;
+
+    // 적 창병이 가까우면 거리 벌리기
+    const spearNear = spears.find((s) => dist(s, u) < 16 && s !== target);
+    if (spearNear && u.order !== 'move') {
+      this.withdraw(u, foes);
+      return;
+    }
+
+    if (target && (memo.cav === 'attack' || open.length || this.advancing || target.fightingCount > 0)) {
+      memo.cav = 'attack';
+      this.attack(u, target, load);
+    }
+  }
+
+  /** u → target 직선 경로 근처(12m)에 교전 중이 아닌 적 보병이 있으면 true */
+  private blocked(u: Unit, target: Unit, foes: Unit[]) {
+    const ax = u.center.x;
+    const az = u.center.z;
+    const bx = target.center.x - ax;
+    const bz = target.center.z - az;
+    const L2 = bx * bx + bz * bz || 1;
+    for (const f of foes) {
+      if (f === target || f.type.ranged || f.isCavalry) continue;
+      if (f.fightingCount > f.aliveCount * 0.4 && f.type.id !== 'spear') continue; // 바쁜 검병은 무시
+      const t = Math.max(0, Math.min(1, ((f.center.x - ax) * bx + (f.center.z - az) * bz) / L2));
+      const px = ax + bx * t - f.center.x;
+      const pz = az + bz * t - f.center.z;
+      if (px * px + pz * pz < (f.type.id === 'spear' ? 16 : 12) ** 2) return true;
+    }
+    return false;
+  }
+
+  /** 가장 가까운 적들 반대쪽으로 30m 물러남 */
+  private withdraw(u: Unit, foes: Unit[]) {
+    let ax = 0;
+    let az = 0;
+    let n = 0;
+    for (const f of foes) {
+      if (dist(f, u) > 40) continue;
+      ax += f.center.x;
+      az += f.center.z;
+      n++;
+    }
+    if (!n) return;
+    ax /= n;
+    az /= n;
+    const dx = u.center.x - ax;
+    const dz = u.center.z - az;
+    const d = Math.hypot(dx, dz) || 1;
+    const lim = MAP_HALF - 25;
+    u.orderMove(clamp(u.center.x + (dx / d) * 30, -lim, lim), clamp(u.center.z + (dz / d) * 30, -lim, lim));
+    u.setRunning(true);
+    this.m(u).cav = 'withdraw';
+  }
+}
+
+function clamp(v: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, v));
+}
+
+function angleDiff(a: number, b: number) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+/** 부대 중심 ↔ 목표 대형 중심 거리² */
+function distToGoal(u: Unit) {
+  const g = formationCenter(u.formation, u.aliveCount);
+  return (u.center.x - g.x) ** 2 + (u.center.z - g.z) ** 2;
+}
+

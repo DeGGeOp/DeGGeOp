@@ -26,6 +26,8 @@ export class Battle implements UnitWorld, SoldierWorld {
   /** 사망 순서대로 쌓인 시체 (최대 수 관리) */
   private corpses: Soldier[] = [];
   private corpseSeen = new WeakSet<Soldier>();
+  /** 배치 단계 등: 적을 찾지 않음 (사격·교전·돌격 없음) */
+  peaceful = false;
   /** 전투 경과 시간 (초) */
   time = 0;
   /** 돌격 충돌 횟수 (통계) */
@@ -79,7 +81,21 @@ export class Battle implements UnitWorld, SoldierWorld {
     return this.units.filter((u) => u.team === team);
   }
 
+  /** 모든 부대·시체·화살 제거 (새 전투 준비) */
+  clear() {
+    this.units.length = 0;
+    this.soldiers.length = 0;
+    this.heads.length = 0;
+    this.corpses = [];
+    this.corpseSeen = new WeakSet();
+    this.arrows.clear();
+    this.time = 0;
+    this.chargeHits = 0;
+    this.peaceful = false;
+  }
+
   enemyUnits(team: Team): Unit[] {
+    if (this.peaceful) return [];
     return this.units.filter((u) => u.team !== team && u.alive);
   }
 
@@ -126,6 +142,7 @@ export class Battle implements UnitWorld, SoldierWorld {
   };
 
   nearestEnemy(x: number, z: number, r: number, team: Team): Soldier | null {
+    if (this.peaceful) return null;
     return this.hash.nearest(x, z, r, (s) => s.alive && s.team !== team);
   }
 
@@ -140,6 +157,7 @@ export class Battle implements UnitWorld, SoldierWorld {
   }
 
   findTarget(s: Soldier, x: number, z: number, r: number): Soldier | null {
+    if (this.peaceful) return null;
     const cap = this.capFor(s);
     let best: Soldier | null = null;
     let bestScore = Infinity;
@@ -216,7 +234,7 @@ export class Battle implements UnitWorld, SoldierWorld {
 
     // 4) 기병 돌격 충돌
     this.time += dt;
-    this.resolveCharges();
+    if (!this.peaceful) this.resolveCharges();
 
     // 5) 화살, 겹침 분리, 떨어진 머리 물리, 시체 정리
     this.arrows.update(dt, this.arrowHit);
