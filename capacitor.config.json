@@ -1,0 +1,6 @@
+{
+  "appId": "io.github.deggeop.jollaman",
+  "appName": "졸라맨 토탈워",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#9fd3f5" }
+}
