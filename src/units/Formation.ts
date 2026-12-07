@@ -17,6 +17,8 @@ export interface Formation {
   /** 간격 (없으면 CONFIG.formation 기본값, 기병은 넓게) */
   sx?: number;
   sz?: number;
+  /** 쐐기대형 진행도 0~1: 가운데가 앞서고 양옆이 뒤로 처짐 */
+  wedge?: number;
 }
 
 export interface Vec2 {
@@ -52,8 +54,11 @@ export function computeSlots(f: Formation, count: number, out: { x: number; y: n
     const row = Math.floor(i / cols);
     const inRow = row === rows - 1 ? count - row * cols : cols;
     const col = i % cols;
-    const lx = (col - (inRow - 1) / 2) * spacingX;
-    const lz = -row * spacingZ;
+    const w = f.wedge ?? 0;
+    const off = col - (inRow - 1) / 2;
+    const lx = off * spacingX * (1 - (1 - CONFIG.abilities.wedge.spacingMul) * w);
+    // 쐐기: 가운데에서 멀수록 뒤로 (V자, 뒷줄은 그 뒤에)
+    const lz = -row * spacingZ - Math.abs(off) * spacingX * CONFIG.abilities.wedge.backPerCol * w;
     const x = f.frontX + rx * lx + fx * lz;
     const z = f.frontZ + rz * lx + fz * lz;
     const p = out[i] ?? (out[i] = { x: 0, y: 0, z: 0 });

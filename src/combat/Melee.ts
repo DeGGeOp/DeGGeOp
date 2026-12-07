@@ -2,7 +2,7 @@ import { CONFIG } from '../core/config';
 import { Clip } from '../animations/Clip';
 import { executionStats, pickExecution } from '../animations/executions';
 import { Soldier } from '../units/Soldier';
-import { braceStrength } from './SpearWall';
+import { braceStrength, unitSide } from './SpearWall';
 
 /** 마무리 일격이면 확률적으로 처형 연출 시작. 시작했으면 true */
 function tryExecution(att: Soldier, def: Soldier): boolean {
@@ -51,7 +51,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const m = CONFIG.momentum;
   const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.id] ?? 0.3);
   // 돌진력: 지형(숲·습지·여울에서 약해짐) × 내리막 보너스
-  let momK = kType * mom * att.chargeMul * (att.mounted ? CONFIG.cavalry.cavalryChargeMultiplier : 1);
+  let momK = kType * mom * att.chargeMul * (att.mounted ? CONFIG.cavalry.cavalryChargeMultiplier * (1 + CONFIG.abilities.wedge.chargeDamage * att.unit.wedgeP) : 1);
 
   // 창벽 반격: 대기 진형의 창병 정면으로 달려들면 공격자가 먼저 꿰뚫림
   const brace = mom >= m.braceMin && att.stance !== 'spear' ? braceStrength(def, att.position.x, att.position.z, false) : 0;
@@ -90,8 +90,17 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
-  const dmg = att.type.damage * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
+  let dmg = att.type.damage * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * (1 + momK) * (0.85 + Math.random() * 0.3);
   if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);
+  // 창벽진 정면으로 달려든 돌격(모멘텀 공격): 피해 감소 + 막아 낸 만큼 반사 (기병 2배, 보병 1배)
+  const wp = def.unit.wallP;
+  if (wp > 0 && mom >= m.braceMin && unitSide(def.unit, att.position.x, att.position.z) === 'front') {
+    const a = CONFIG.abilities.spearWall;
+    const blocked = dmg * a.chargeReduce * wp;
+    dmg -= blocked;
+    att.takeHit(blocked * (att.mounted ? a.reflectCavalry : a.reflectInfantry), def, 0.8, 'melee');
+    if (!att.alive) return;
+  }
   if (dmg >= def.hp && momK < 0.3 && tryExecution(att, def)) return;
   // 가로베기로 마무리하면 머리가 날아갈 수 있음
   const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';

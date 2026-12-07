@@ -10,7 +10,7 @@ export interface UnitTypeConfig {
   name: string;
   weapon: WeaponType;
   /** 1부대 병력 */
-  size: number;
+  unitSize: number;
   /** 기본 대형 가로 열 수 */
   cols: number;
   hp: number;
@@ -61,7 +61,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     id: 'spear',
     name: '창병',
     weapon: 'spear',
-    size: 30,
+    unitSize: 30,
     cols: 10,
     hp: 100,
     attack: 30,
@@ -79,7 +79,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     id: 'sword',
     name: '검병',
     weapon: 'sword',
-    size: 30,
+    unitSize: 30,
     cols: 10,
     hp: 100,
     attack: 46,
@@ -97,7 +97,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     id: 'archer',
     name: '궁병',
     weapon: 'bow',
-    size: 30,
+    unitSize: 30,
     cols: 10,
     hp: 80,
     attack: 18,
@@ -116,7 +116,7 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     id: 'cavalry',
     name: '기병',
     weapon: 'lance',
-    size: 30,
+    unitSize: 20,
     cols: 10,
     hp: 130,
     attack: 32,
@@ -124,7 +124,8 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     damage: 17,
     reach: 2.2,
     attackInterval: 1.3,
-    walkSpeed: 2.6,
+    /** 기본 2.6 → 1.5배 (달리기도 같이 1.5배) */
+    walkSpeed: 3.9,
     cost: 700,
     bonusVs: { archer: 1.5 },
     weight: 0.6,
@@ -259,7 +260,7 @@ export const CONFIG = {
     /** 말 회전 속도 (rad/s) */
     turnRate: 3.2,
     /** 이 속도 이상으로 부딪혀야 돌격 충격 (m/s) */
-    chargeMinSpeed: 3.4,
+    chargeMinSpeed: 5.1,
     /** 돌격 충돌 판정: 말 가슴 앞 반경 */
     chargeRadius: 0.95,
     /** 돌격 피해 (최고 속도 기준) / 넉백 */
@@ -268,7 +269,7 @@ export const CONFIG = {
     /** 부딪힐 때마다 속도 감소 비율 */
     speedLossPerHit: 0.8,
     /** 공격 명령 시 이 거리 안에서 자동으로 달려 돌격, 접촉 후 이 시간 동안 돌격 속도 유지 */
-    chargeDistance: 40,
+    chargeDistance: 52,
     /** 공격 명령 접근 속도 (걷기 배율, 구보): 돌격 거리 밖에서도 이 속도로 접근 */
     approachCanter: 1.45,
     chargeSustain: 1.8,
@@ -282,6 +283,45 @@ export const CONFIG = {
      * 기병 모멘텀(첫 충돌 보너스) 계수에 모두 곱해짐
      */
     cavalryChargeMultiplier: 1.75,
+  },
+  /** 특수능력 (명령창 [특수능력] 버튼, 병과마다 다름). 없는 병과는 '준비 중' */
+  abilities: {
+    /** 창병: 창벽진 (토글) */
+    spearWall: {
+      name: '창벽진',
+      icon: '🛡',
+      /** 완벽한 진형까지 걸리는 시간 (초) — 그 전엔 효과가 진행도에 비례 */
+      setTime: 2,
+      /** 끌 때 창을 거두는 시간 (초) — 끝나야 이동 가능 */
+      releaseTime: 1,
+      /** 대형 간격 배율 (옹기종기) */
+      spacingMul: 0.72,
+      /** 정면(부대 방향 ±60°) 돌격 피해 감소 비율 */
+      chargeReduce: 0.5,
+      /** 창 사거리 증가 비율 */
+      reachBonus: 0.5,
+      /** 돌격 피해 반사 배율: 기병 / 보병 */
+      reflectCavalry: 2,
+      reflectInfantry: 1,
+      /** 받는 화살 피해 배율 */
+      arrowTakenMul: 1.5,
+    },
+    /** 기병: 쐐기대형 (토글) */
+    wedge: {
+      name: '쐐기대형',
+      icon: '🔺',
+      /** 대형 전환 시간 (초) */
+      formTime: 2,
+      /** 가운데에서 한 열 멀어질 때마다 뒤로 처지는 거리 (열 간격 배율) */
+      backPerCol: 0.9,
+      /** 옆 간격 배율 (좁혀서 뾰족하게) */
+      spacingMul: 0.8,
+      /** 돌진 속도 / 돌진 피해 증가 */
+      chargeSpeed: 0.25,
+      chargeDamage: 0.5,
+      /** 일반 대기 창벽(창벽진 아님)의 막는 세기를 이만큼 깎음 → 돌파 가능 (창벽진은 못 뚫음) */
+      pierce: 0.3,
+    },
   },
   /**
    * 창벽: 창병이 돌격을 막고 반격하는 조건.
@@ -299,7 +339,9 @@ export const CONFIG = {
     resetTurn: 60,
     /** 제자리에서 이 거리(m) 넘게 벗어나면 창을 들었다가 다시 내려야 함 */
     resetMove: 3,
-    engagedMul: 0.5,
+    /** 창벽진 없이 일반 대기 진형일 때 창벽 세기 (창벽진을 켜야 확실히 막음) */
+    holdMul: 0.5,
+    engagedMul: 0.25,
     /** 대기 진형이 근접전을 이 시간(초) 넘게 이어 가면 '진형이 깨진' 것으로 봄 */
     freshMelee: 3,
     /** 측면·후방 돌격 피해 배율 (근접 측면 보너스와 별개) */
@@ -348,7 +390,7 @@ export const CONFIG = {
     /** 재정비 중 속도 (걷기 속도 배율, 구보) */
     reformSpeed: 1.4,
     /** 통과 후 적 진형 뒤로 이만큼 더 달린 뒤 각자 감속 → 개별 회전 → 재집결 (m) */
-    exitRun: 10,
+    exitRun: 14,
     /** 통과 후 직진 최대 시간 (초): 적이 붙어 있지 않으면 이 뒤엔 회전 시작 */
     exitMaxTime: 6,
     /** 재정비 후 쿨다운이 남았으면 적과 이 거리 밖에서 멈춰 대기 (m) */
@@ -363,10 +405,10 @@ export const CONFIG = {
    */
   cavalryNav: {
     /** 이 속도(m/s) 이하 = 거의 정지 → 제자리 회전 허용 */
-    pivotSpeed: 0.8,
+    pivotSpeed: 1.2,
     /** 회전 반경 (m): 걷는 속도일 때 / 전속력일 때 (사이는 속도에 비례) */
-    turnRadiusWalk: 2,
-    turnRadiusFull: 8,
+    turnRadiusWalk: 3,
+    turnRadiusFull: 12,
     /** 목표가 측면·뒤(진행 방향 기준 90도 이상)면 이 속도(걷기 배율)까지 줄여 좁게 돈 뒤 다시 가속 */
     sharpTurnSpeed: 0.85,
     /** 이 각도(라디안) 안으로 방향을 틀면 다시 전속 가속 */
@@ -377,14 +419,14 @@ export const CONFIG = {
     /** 목표 이동 예측 최대 시간 (초) */
     leadMax: 2.5,
     /** 가속/감속 (m/s²) */
-    accel: 2.2,
-    decel: 3.5,
+    accel: 3.3,
+    decel: 5.2,
     /** 이 각도(라디안, ≈30°) 이하의 방향 변화는 멈추지 않고 각자 부드럽게 조향, 넘으면 감속→개별 회전→재집결 */
     bigTurnAngle: 0.52,
     /** 감속 시작 타이밍 개인차 (0 ~ 이 값 초) */
     brakeDelayMax: 0.5,
     /** 감속 거리 (m): 이 거리 안에 회전 속도까지 줄임 */
-    brakeDistance: 5,
+    brakeDistance: 7.5,
     /** 개별 회전 속도 (걷기 속도 배율) */
     turnSpeed: 0.55,
     /** 개인차 범위 (±비율): 회전 반경·회전 속도 */
@@ -399,14 +441,14 @@ export const CONFIG = {
     looseGainSlow: 0.3,
     looseGainFast: 0.9,
     /** 슬롯 보정으로 낼 수 있는 최대 추가 속도 (m/s) */
-    catchUpMax: 2.2,
+    catchUpMax: 3.3,
     /** 슬롯 주변 개인 흔들림 (m): 앞뒤 / 좌우 */
     looseAmp: 1.1,
     looseLat: 0.35,
     /** 회전 속도 스무딩 (/초): 순간적으로 각지게 꺾이지 않게 */
     yawSmooth: 6,
     /** 맵 경계 여유 (m): 앞쪽 예상 지점이 이 안쪽을 벗어나면 맵 안쪽으로 조향 */
-    edgeMargin: 14,
+    edgeMargin: 18,
   },
   /**
    * 스태미나 (0~100). 초당 변화량.

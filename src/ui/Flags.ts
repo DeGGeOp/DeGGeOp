@@ -103,6 +103,11 @@ export class Flags {
       const st = staminaStage(u.isCavalry ? Math.min(u.stamina, u.horseStamina) : u.stamina);
       // 아래 작은 정보 줄: 궁병 남은 화살, 디버그 스태미나 수치
       const parts: string[] = [];
+      // 특수능력 아이콘 (세우는/거두는 중엔 진행도)
+      if (u.ability && (u.abilityOn || u.abilityP > 0)) {
+        const a = CONFIG.abilities[u.ability];
+        parts.push(u.abilityOn && u.abilityP >= 1 ? `${a.icon}${a.name}` : `${a.icon}${Math.round(u.abilityP * 4) * 25}%`);
+      }
       if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
       // 지형: 평지가 아니면 아이콘, 고지면 ⛰
       const ti = terrainInfo(u.terrainType);

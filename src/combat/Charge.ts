@@ -27,20 +27,34 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
 
   const dx = cav.position.x - foot.position.x;
   const dz = cav.position.z - foot.position.z;
-  const mul = c.cavalryChargeMultiplier;
-  // 창벽: 부대 정면에서, 기병 쪽을 보고 창을 내린 창병만 (근접전 중이면 절반)
-  const brace = braceStrength(foot, cav.position.x, cav.position.z);
+  // 돌진 피해 배율 × 쐐기대형 보너스
+  const mul = c.cavalryChargeMultiplier * (1 + CONFIG.abilities.wedge.chargeDamage * cav.unit.wedgeP);
+  // 창벽: 부대 정면에서, 기병 쪽을 보고 창을 내린 창병만 (일반 대기 절반, 창벽진 진행도만큼)
+  const wp = foot.unit.wallP;
+  // 쐐기대형: 창벽진이 아닌 (일반 대기) 창벽을 송곳처럼 꿰뚫음
+  const pierce = CONFIG.abilities.wedge.pierce * cav.unit.wedgeP * (1 - wp);
+  const brace = braceStrength(foot, cav.position.x, cav.position.z) * (1 - pierce);
   if (brace > 0) {
     cav.speed *= 1 - (1 - c.braceStop) * brace;
-    // 절반 창벽은 확률적으로만 돌파를 멈춤
-    if (brace >= 1 || Math.random() < brace) cav.unit.stopBreakthrough();
+    // 약한 창벽은 확률적으로만 막음 → 못 막으면 창에 찔리면서도 그대로 덮쳐 돌파 (아래 일반 돌격으로)
+    const held = brace >= 1 || wp > 0 || Math.random() < brace;
+    if (held) cav.unit.stopBreakthrough();
     // 세게 달려들수록 창에 깊이 꿰뚫림 → 반격 피해에도 돌진 배율 적용, 막아 낸 창병은 배율 없이
     cav.takeHit(c.braceDamage * mul * brace * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge', true);
-    foot.takeHit(c.chargeDamage * 0.4 * k, cav, 0.6, 'melee', true);
-    cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact * 1.5);
-    lastChargeSide = 'front';
-    chargeStats.braced++;
-    return 'braced';
+    if (held) {
+      // 창벽진: 받는 돌격 피해 감소 + 막아 낸 만큼(× 반사 배율) 기병에게 되돌림
+      const a = CONFIG.abilities.spearWall;
+      foot.takeHit(c.chargeDamage * 0.4 * k * (1 - a.chargeReduce * wp), cav, 0.6, 'melee', true);
+      if (wp > 0 && cav.alive) {
+        const full = c.chargeDamage * mul * k * cav.unit.horseEfficiency * (cav.type.bonusVs[foot.type.id] ?? 1);
+        cav.takeHit(full * a.chargeReduce * a.reflectCavalry * wp * (0.85 + Math.random() * 0.3), foot, 1, 'charge', true);
+      }
+      cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact * 1.5);
+      lastChargeSide = 'front';
+      chargeStats.braced++;
+      return 'braced';
+    }
+    if (!cav.alive) return 'braced';
   }
   // 측면·후방 돌격: 피해·사기 하락 보너스 (창병 부대가 바라보는 방향 기준)
   const side = unitSide(foot.unit, cav.position.x, cav.position.z);

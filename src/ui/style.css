@@ -187,6 +187,7 @@ button { font-family: inherit; touch-action: manipulation; }
 .cp-buttons button.toggle.on { background: linear-gradient(#3e9b58, #23683a); border-color: #7ee29a; }
 .cp-buttons button.toggle.on small { color: #d8ffe2; }
 .cp-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
+.cp-buttons button.blocked { opacity: 0.4; filter: grayscale(0.8); }
 
 /* 작은 가로 화면 (휴대폰): 명령창을 한 줄로 압축 */
 .cp-buttons button b, .cp-buttons button small { white-space: nowrap; }
@@ -566,12 +567,16 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
   border: 1px solid #ffffff22;
   color: #eef2f7;
   font-size: 14px;
-  max-width: calc(100vw - 720px);
+  max-width: calc(100vw - 790px);
+  min-width: 420px;
 }
 #phase-bar.show { display: flex; }
 #phase-bar .pb-btns { display: flex; gap: 8px; flex-shrink: 0; }
+#phase-bar .pb-text { min-width: 0; flex: 1 1 auto; }
 #phase-bar .sc-btn { padding: 7px 12px; flex-direction: row; }
 #phase-bar.deploy .pb-text b { color: #8cbcff; margin-right: 6px; }
+#phase-bar .pb-loss { margin-top: 3px; font-weight: 700; color: #ffd98a; font-variant-numeric: tabular-nums; }
+#phase-bar .pb-loss:empty { display: none; }
 #phase-bar.battle { padding: 6px 12px; gap: 8px; }
 .pb-side b { font-size: 16px; }
 .pb-side.blue { color: #8cbcff; }

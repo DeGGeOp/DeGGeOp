@@ -276,7 +276,9 @@ export class Soldier {
 
   /** 근접 공격이 닿는 중심 간 거리 (상대 몸 크기 고려, 말은 큼) */
   reachTo(t: Soldier | null) {
-    return this.type.reach + this.radius + (t ? t.radius : BODY_RADIUS);
+    // 창벽진: 창 사거리 증가 (진행도 비례)
+    const r = this.type.reach * (1 + CONFIG.abilities.spearWall.reachBonus * this.unit.wallP);
+    return r + this.radius + (t ? t.radius : BODY_RADIUS);
   }
 
   /** 활 ↔ 단검 교체 동작 시작 (클립 hitTime 에 무기가 바뀜) */
@@ -413,6 +415,8 @@ export class Soldier {
 
   /** 병과 최대 속도 (달리기) */
   get maxSpeed() {
+    // 기병은 부대 배율(쐐기대형 돌진 속도 포함)
+    if (this.mounted) return this.type.walkSpeed * this.unit.runMultiplier;
     return this.type.walkSpeed * (this.type.runMultiplier ?? CONFIG.movement.runMultiplier);
   }
 
@@ -722,7 +726,7 @@ export class Soldier {
         if (this.cavT > 0) desiredSpeed = this.speed;
         else {
           desiredSpeed = turnSpd;
-          this.brakeDecel = THREE.MathUtils.clamp((this.speed * this.speed - turnSpd * turnSpd) / (2 * nc.brakeDistance), 1.5, 6);
+          this.brakeDecel = THREE.MathUtils.clamp((this.speed * this.speed - turnSpd * turnSpd) / (2 * nc.brakeDistance), 2.25, 9);
           if (this.speed <= turnSpd + 0.15) this.beginCavTurn();
         }
         if (da < nc.alignAngle) this.cavState = 0; // 감속하는 사이 방향이 맞춰짐
@@ -877,10 +881,10 @@ export class Soldier {
     // 말은 가속이 느리고(돌격하려면 거리가 필요) 회전도 느림
     const accel = this.mounted
       ? desiredSpeed > this.speed
-        ? 2.6
+        ? CONFIG.cavalryNav.accel * 1.18
         : this.cavState === 1
           ? this.brakeDecel
-          : 5
+          : CONFIG.cavalryNav.decel * 1.45
       : desiredSpeed > this.speed
         ? 5
         : 9;

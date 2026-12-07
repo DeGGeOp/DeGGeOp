@@ -99,6 +99,8 @@ export class Game {
   private endT = -1;
   private victory = false;
   private start0 = { blue: 0, red: 0 };
+  /** 테스트 화면의 양측 손실 표시용 이름 */
+  private sideNames = { blue: '아군', red: '적' };
   /** 테스트 시나리오 진행 중 (결과 화면 없음) */
   private scenario: ScenarioKind | null = null;
 
@@ -129,7 +131,17 @@ export class Game {
     this.panel = new CommandPanel({
       onMode: (m) => this.setMode(this.mode === m ? null : m),
       onToggleRun: () => this.toggleRun(),
+      onSpecial: () => this.toggleSpecial(),
     });
+    // 창벽진 중 이동·공격·진형 명령 → 안내 (연타해도 1초에 한 번)
+    let lockT = 0;
+    Unit.onLocked = (u) => {
+      if (u.team !== PLAYER) return;
+      const now = performance.now();
+      if (now - lockT < 1000) return;
+      lockT = now;
+      toast(`${CONFIG.abilities.spearWall.icon} 창벽진 해제 필요`);
+    };
 
     this.settingsMenu = new SettingsMenu(
       this.settings,
@@ -262,6 +274,7 @@ export class Game {
     this.clearBattle();
     this.stage = null;
     this.scenario = kind;
+    this.sideNames = { blue: '아군', red: '적' };
     this.setPhase('battle');
     this.paused = false;
     this.toolbar.update(this.paused, this.speed, false);
@@ -345,6 +358,40 @@ export class Game {
       this.cam.target.set(ox - (rear ? 0 : 26), 0, ez + (rear ? 24 : 0));
       this.cam.yaw = -Math.PI / 2 - (rear ? 0.9 : 0.35);
       this.cam.setDistance(62);
+      return;
+    }
+    if (kind === 'wallCav' || kind === 'holdWedge' || kind === 'wallArcher' || kind === 'wallFlank') {
+      // 특수능력 상성 테스트: 적 창병(남쪽을 바라봄) — 창벽진 또는 일반 대기
+      const wall = kind !== 'holdWedge';
+      const ez = oz + 12;
+      const enemy = this.addUnit('red', 'spear', ox, ez, Math.PI);
+      if (wall) enemy.toggleAbility();
+      let mine: Unit[];
+      let title: string;
+      if (kind === 'wallArcher') {
+        mine = [this.addUnit(PLAYER, 'archer', ox - 16, ez - 70, 0), this.addUnit(PLAYER, 'archer', ox + 16, ez - 70, 0)];
+        title = '궁병 2 vs 🛡창벽진 (못 움직여 화살에 취약)';
+      } else if (kind === 'wallFlank') {
+        mine = [this.addUnit(PLAYER, 'cavalry', ox - 62, ez, Math.PI / 2)];
+        title = '🔺쐐기 기병 → 🛡창벽진 옆구리 (기병 우세)';
+      } else {
+        mine = [this.addUnit(PLAYER, 'cavalry', ox, oz - 48, 0)];
+        title = wall ? '🔺쐐기 기병 → 🛡창벽진 정면 (창병 압승)' : '🔺쐐기 기병 → 대기 창병 정면 (돌파 가능)';
+      }
+      for (const u of mine) if (u.isCavalry) u.toggleAbility();
+      this.start0 = { blue: mine.reduce((a, u) => a + u.aliveCount, 0), red: enemy.aliveCount };
+      this.sideNames = { blue: kind === 'wallArcher' ? '궁병' : '기병', red: wall ? '창벽진 창병' : '창병' };
+      this.setSelection(mine);
+      this.screens.scenarioBar(title, {
+        charge: () => {
+          for (const u of mine) if (u.alive && enemy.alive) u.orderAttack(enemy);
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(ox - (kind === 'wallFlank' ? 26 : 0), 0, ez - (kind === 'wallFlank' ? 0 : 24));
+      this.cam.yaw = -Math.PI / 2 - (kind === 'wallFlank' ? 0.35 : 0.6);
+      this.cam.setDistance(66);
       return;
     }
     if (kind === 'large') {
@@ -574,7 +621,7 @@ export class Game {
       this.battle.unitsOf(team).map((u) => ({
         type: u.type.id,
         alive: u.aliveCount,
-        size: u.type.size,
+        size: u.type.unitSize,
         kills: u.kills,
         status: !u.alive ? (u.fled > 0 ? '이탈' : '전멸') : u.shattered ? '붕괴' : u.routing ? '패주' : u.rallies > 0 ? '재집결' : '',
       }));
@@ -623,7 +670,20 @@ export class Game {
   }
 
   private setMode(m: CommandMode | null) {
+    if (m && this.selected.some((u) => u.immobile)) {
+      Unit.onLocked?.(this.selected.find((u) => u.immobile)!);
+      m = null;
+    }
     this.mode = this.selected.length ? m : null;
+  }
+
+  /** [특수능력] 켜기/끄기 (선택 부대 전체를 같은 상태로) */
+  private toggleSpecial() {
+    const us = this.selected.filter((u) => u.alive && u.ability && !u.routing);
+    if (!us.length || this.phase === 'deploy') return;
+    const on = !us.every((u) => u.abilityOn);
+    for (const u of us) if (u.abilityOn !== on) u.toggleAbility();
+    if (on && us.some((u) => u.ability === 'spearWall')) this.mode = null;
   }
 
   private toggleRun() {
@@ -946,6 +1006,7 @@ export class Game {
     if (i.wasPressed('KeyX')) this.setMode(this.mode === 'move' ? null : 'move');
     if (i.wasPressed('KeyC')) this.setMode(this.mode === 'attack' ? null : 'attack');
     if (i.wasPressed('KeyR')) this.toggleRun();
+    if (i.wasPressed('KeyV')) this.toggleSpecial();
     if (i.wasPressed('KeyT')) this.toggleOverlay();
     if (i.wasPressed('Escape')) {
       if (this.mode) this.mode = null;
@@ -981,6 +1042,7 @@ export class Game {
     if (this.phase === 'battle') {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);
       this.screens.updateBattleBar(cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
+      if (this.scenario) this.screens.updateScenarioLoss(this.sideNames, cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
     }
     sfx.setSuspended(this.paused || this.settingsMenu.open || document.hidden);
     sfx.update(dt, this.cam.camera, this.battle.units, this.cam.distance);

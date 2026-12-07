@@ -5,15 +5,17 @@ import type { Unit } from '../units/Unit';
 const DEG = Math.PI / 180;
 
 /**
- * 부대 상태에 따른 창벽 세기: 대기 진형 완성 1, 근접전이 freshMelee 초 넘게 이어지면(진형 깨짐) engagedMul, 그 외 0
+ * 부대 상태에 따른 창벽 세기 (0~1).
+ *  - 창벽진(특수능력): 진행도만큼 (다 세우면 1 → 정면 돌파 불가)
+ *  - 일반 대기 진형: holdMul (창벽진을 써야 확실히 막음)
+ *  - 근접전이 freshMelee 초 넘게 이어짐(진형 깨짐): engagedMul
  */
 export function unitWallMul(u: Unit): number {
   if (u.type.weapon !== 'spear' || u.routing || !u.alive) return 0;
+  const sw = CONFIG.spearWall;
   const fighting = u.engaged || u.fightingCount > 0;
-  // 대기 진형 완성: 막 맞붙은 순간(돌격을 받는 순간)까지는 100%, 근접전이 이어지면 진형이 흐트러져 절반
-  if (u.order === 'hold' && u.formed && (!fighting || u.meleeT < CONFIG.spearWall.freshMelee)) return 1;
-  if (fighting) return CONFIG.spearWall.engagedMul;
-  return 0;
+  const hold = u.order === 'hold' && u.formed && (!fighting || u.meleeT < sw.freshMelee) ? sw.holdMul : fighting ? sw.engagedMul : 0;
+  return Math.max(hold, u.wallP);
 }
 
 /**
@@ -42,7 +44,7 @@ export function unitSide(u: Unit, ax: number, az: number): 'front' | 'flank' | '
  * 창병 foot 이 (ax,az) 에서 오는 돌격을 창벽으로 막을 수 있는 세기 (0 = 못 막음).
  *  1) 부대 정면 ±unitAngle 안에서 오는 돌격
  *  2) 그 병사가 공격자 쪽을 ±soldierAngle 안으로 보고, 창을 다 내린 상태 (방향 전환 후 setTime)
- *  3) 부대 상태 배율 (대기 진형 1, 근접전 중 0.5)
+ *  3) 부대 상태 배율 (unitWallMul)
  * needReady=false: 이미 맞붙은 뒤 근접 반격 (창을 다시 내릴 필요 없음)
  */
 export function braceStrength(foot: Soldier, ax: number, az: number, needReady = true): number {
@@ -55,6 +57,7 @@ export function braceStrength(foot: Soldier, ax: number, az: number, needReady =
   const d = Math.hypot(dx, dz) || 1;
   const cos = (dx * Math.sin(foot.heading) + dz * Math.cos(foot.heading)) / d;
   if (cos < Math.cos(CONFIG.spearWall.soldierAngle * DEG)) return 0;
-  if (needReady && !foot.braceReady) return 0;
+  // 창벽진: 진형째 창을 내리고 있으므로 개별 준비 시간 대신 진행도로
+  if (needReady && !foot.braceReady && foot.unit.wallP <= 0) return 0;
   return m;
 }

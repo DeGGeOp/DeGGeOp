@@ -1,4 +1,4 @@
-import { moraleState, staminaStage } from '../core/config';
+import { CONFIG, moraleState, staminaStage } from '../core/config';
 import { terrainInfo } from '../core/Terrain';
 import { Unit } from '../units/Unit';
 import { terrainEffects } from './TerrainText';
@@ -9,6 +9,7 @@ export type CommandMode = 'hold' | 'move' | 'attack';
 export interface CommandHandlers {
   onMode(mode: CommandMode): void;
   onToggleRun(): void;
+  onSpecial(): void;
 }
 
 const HINTS: Record<CommandMode, string> = {
@@ -39,7 +40,7 @@ export class CommandPanel {
           <button data-cmd="move"><kbd>X</kbd><b>이동</b><small>지점</small></button>
           <button data-cmd="attack"><kbd>C</kbd><b>공격</b><small>적 부대</small></button>
           <button data-cmd="run" class="toggle"><kbd>R</kbd><b>달리기</b><small>OFF</small></button>
-          <button data-cmd="special" disabled><b>특수능력</b><small>준비 중</small></button>
+          <button data-cmd="special" class="toggle"><kbd>V</kbd><b>특수능력</b><small>준비 중</small></button>
         </div>
       </div>`;
     document.body.appendChild(this.root);
@@ -51,6 +52,7 @@ export class CommandPanel {
       this.buttons[m].addEventListener('click', () => h.onMode(m));
     }
     this.buttons.run.addEventListener('click', () => h.onToggleRun());
+    this.buttons.special.addEventListener('click', () => h.onSpecial());
     // 명령창 위의 포인터 입력이 캔버스로 새지 않게
     this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -69,7 +71,7 @@ export class CommandPanel {
     const first = live[0];
     const allRun = live.every((u) => u.running);
     const count = live.reduce((a, u) => a + u.aliveCount, 0);
-    const max = live.reduce((a, u) => a + u.type.size, 0);
+    const max = live.reduce((a, u) => a + u.type.unitSize, 0);
     const hp = live.reduce((a, u) => a + u.hpRatio(), 0) / live.length;
     const stam = live.reduce((a, u) => a + u.stamina, 0) / live.length;
     const st = staminaStage(stam);
@@ -80,7 +82,7 @@ export class CommandPanel {
     const act = live.length === 1 ? ACT[first.activity] : '';
     const rangedU = live.filter((u) => u.type.ranged);
     const ammo = rangedU.reduce((a, u) => a + u.ammoLeft, 0);
-    const ammoMax = rangedU.reduce((a, u) => a + u.type.size * u.type.ranged!.ammo, 0);
+    const ammoMax = rangedU.reduce((a, u) => a + u.type.unitSize * u.type.ranged!.ammo, 0);
     const firing = rangedU.some((u) => u.fireUnit);
     const orders = new Set(live.map((u) => u.order));
     const morale = live.reduce((a, u) => a + u.morale, 0) / live.length;
@@ -107,7 +109,13 @@ export class CommandPanel {
     if (first.tUp > 0.08) tMods.push('오르막: 느림·스태미나 소모↑');
     if (first.hidden) tMods.push('👁 숲에 숨음');
     const terrTxt = `${ti.icon} ${ti.name}`;
-    const key = [terrTxt, tMods.join(), live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
+    // 특수능력: 선택한 부대가 모두 같은 능력일 때만
+    const abil = new Set(live.map((u) => u.ability));
+    const ab = abil.size === 1 ? first.ability : null;
+    const abOn = ab ? live.every((u) => u.abilityOn) : false;
+    const abP = ab ? live.reduce((a, u) => a + u.abilityP, 0) / live.length : 0;
+    const locked = live.some((u) => u.immobile);
+    const key = [ab, abOn, Math.round(abP * 10), locked, terrTxt, tMods.join(), live.map((u) => u.id).join(','), Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun, [...orders].join(), formedTxt].join('|');
     if (key === this.key) return;
     this.key = key;
     this.root.classList.add('open');
@@ -134,6 +142,23 @@ export class CommandPanel {
     }
     for (const b of Object.values(this.buttons)) b.classList.toggle('locked', routing.length === live.length);
     this.buttons.run.classList.toggle('on', allRun);
+    const sp = this.buttons.special;
+    sp.disabled = !ab;
+    sp.classList.toggle('on', abOn);
+    if (ab) {
+      const a = CONFIG.abilities[ab];
+      sp.querySelector('b')!.textContent = `${a.icon} ${a.name}`;
+      const busy = abP > 0 && abP < 1;
+      sp.querySelector('small')!.textContent = abOn ? (busy ? `형성 ${Math.round(abP * 100)}%` : 'ON') : busy ? (ab === 'spearWall' ? '창 거두는 중' : '해제 중') : 'OFF';
+      sp.title = ab === 'spearWall' ? '창벽진: 정면 돌격을 막고 되돌림 · 이동 불가 · 화살에 취약' : '쐐기대형: 돌격 속도 +25% · 돌격 피해 +50%';
+    } else {
+      sp.querySelector('b')!.textContent = '특수능력';
+      sp.querySelector('small')!.textContent = abil.size === 1 ? '준비 중' : '병과 혼합';
+      sp.title = '';
+    }
+    // 창벽진 중엔 이동·공격 불가 (누르면 '창벽진 해제 필요')
+    this.buttons.move.classList.toggle('blocked', locked);
+    this.buttons.attack.classList.toggle('blocked', locked);
     this.buttons.run.querySelector('small')!.textContent = allRun ? 'ON' : 'OFF';
     this.hint.textContent = mode ? HINTS[mode] : '';
     this.hint.classList.toggle('show', !!mode);

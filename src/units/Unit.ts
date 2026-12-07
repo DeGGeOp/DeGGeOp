@@ -113,6 +113,13 @@ export class Unit {
   formed = true;
   /** 이동/공격 명령: 적과 접촉해 교전 중 */
   engaged = false;
+  // --- 특수능력 (창병: 창벽진, 기병: 쐐기대형) ---
+  /** 토글 상태 */
+  abilityOn = false;
+  /** 진행도 0~1 (켜면 올라가고 끄면 내려감, 효과는 이 값에 비례) */
+  abilityP = 0;
+  /** 잠긴 부대에 명령을 내렸을 때 (UI 안내) */
+  static onLocked?: (u: Unit) => void;
   /** 근접전이 이어진 시간 (초) */
   meleeT = 0;
   /** 공격 명령: 병사 중 누군가 목표 부대와 실제로 맞붙음 */
@@ -234,7 +241,7 @@ export class Unit {
     facing: number,
   ) {
     this.type = UNIT_TYPES[typeId];
-    const n = this.type.size;
+    const n = this.type.unitSize;
     this.formation = formationFromCenter(cx, cz, facing, this.type.cols, n, this.type.spacingX, this.type.spacingZ);
     computeSlots(this.formation, n, this.slots);
     for (let i = 0; i < n; i++) {
@@ -266,7 +273,7 @@ export class Unit {
   hpRatio(): number {
     let hp = 0;
     for (const s of this.soldiers) if (s.alive) hp += s.hp;
-    return hp / (this.type.hp * this.type.size);
+    return hp / (this.type.hp * this.type.unitSize);
   }
 
   onSoldierDied(_s: Soldier) {
@@ -306,7 +313,7 @@ export class Unit {
 
   /** 손실 비율만큼 낮아지는 사기 상한 */
   get moraleCap() {
-    const lost = (this.type.size - this.aliveCount - this.fled) / this.type.size;
+    const lost = (this.type.unitSize - this.aliveCount - this.fled) / this.type.unitSize;
     return Math.max(0, 100 - lost * CONFIG.morale.capLoss);
   }
 
@@ -461,7 +468,7 @@ export class Unit {
   private beginRout() {
     if (this.routing || !this.alive) return;
     this.routing = true;
-    this.shattered = this.rallies >= CONFIG.rout.maxRallies || this.aliveCount < this.type.size * CONFIG.rout.minRallyRatio;
+    this.shattered = this.rallies >= CONFIG.rout.maxRallies || this.aliveCount < this.type.unitSize * CONFIG.rout.minRallyRatio;
     this.morale = 0;
     this.routT = 0;
     this.safeT = 0;
@@ -567,6 +574,10 @@ export class Unit {
   /** 대기: 지정 진형으로 이동해 자리를 잡는다 (적 무시) */
   orderHold(f: Formation) {
     if (this.routing) return;
+    if (this.immobile) {
+      Unit.onLocked?.(this);
+      return;
+    }
     this.breaking = false;
     this.clearLock();
     this.order = 'hold';
@@ -582,6 +593,10 @@ export class Unit {
   /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로. 적과 접촉 시 교전 */
   orderMove(cx: number, cz: number) {
     if (this.routing) return;
+    if (this.immobile) {
+      Unit.onLocked?.(this);
+      return;
+    }
     const dx = cx - this.center.x;
     const dz = cz - this.center.z;
     const facing = Math.hypot(dx, dz) > 3 ? Math.atan2(dx, dz) : this.facing;
@@ -599,6 +614,10 @@ export class Unit {
   /** 공격: 대상 부대를 향해 진격 */
   orderAttack(target: Unit) {
     if (this.routing || target.team === this.team || !target.alive) return;
+    if (this.immobile) {
+      Unit.onLocked?.(this);
+      return;
+    }
     // 기병: 같은 목표를 다시 지정하면 돌격 주기(재정비/쿨다운)를 유지
     if (this.isCavalry && this.order === 'attack' && this.attackTarget === target && !this.standFight) return;
     this.chaseRouted = target.routing;
@@ -615,6 +634,8 @@ export class Unit {
 
   /** 배치 단계: 지정 진형 슬롯으로 병사들을 즉시 옮김 */
   teleportTo(f: Formation) {
+    this.abilityOn = false;
+    this.abilityP = 0;
     this.orderHold(f);
     this.travel = null;
     this.moveDest = null;
@@ -638,6 +659,74 @@ export class Unit {
 
   get isCavalry() {
     return this.type.id === 'cavalry';
+  }
+
+  // -------------------------------------------------------------------------
+  // 특수능력
+  // -------------------------------------------------------------------------
+
+  /** 이 병과의 특수능력 (없으면 null → '준비 중') */
+  get ability(): 'spearWall' | 'wedge' | null {
+    return this.type.id === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
+  }
+
+  /** 창벽진 진행도 (창병만) */
+  get wallP() {
+    return this.type.id === 'spear' ? this.abilityP : 0;
+  }
+
+  /** 쐐기대형 진행도 (기병만) */
+  get wedgeP() {
+    return this.isCavalry ? this.abilityP : 0;
+  }
+
+  /** 창벽진이 켜져 있거나 창을 거두는 중 → 이동·방향 전환 불가 */
+  get immobile() {
+    return this.type.id === 'spear' && (this.abilityOn || this.abilityP > 0);
+  }
+
+  /** 특수능력 켜기/끄기 */
+  toggleAbility() {
+    if (!this.ability || this.routing || !this.alive) return;
+    if (this.ability === 'spearWall') {
+      if (!this.abilityOn) {
+        // 현재 위치·방향 그대로 간격을 좁힌 대기 진형
+        const a = CONFIG.abilities.spearWall;
+        const f = this.fromCenter(this.center.x, this.center.z, this.facing);
+        f.sx = (this.type.spacingX ?? CONFIG.formation.spacingX) * a.spacingMul;
+        f.sz = (this.type.spacingZ ?? CONFIG.formation.spacingZ) * a.spacingMul;
+        this.abilityOn = false;
+        this.abilityP = 0;
+        this.orderHold(f);
+        this.abilityOn = true;
+      } else this.abilityOn = false; // 창을 거둔 뒤(releaseTime) 원래 간격으로
+      return;
+    }
+    this.abilityOn = !this.abilityOn;
+  }
+
+  private updateAbility(dt: number) {
+    const ab = this.ability;
+    if (!ab) return;
+    if (this.routing) this.abilityOn = false;
+    const prev = this.abilityP;
+    if (ab === 'spearWall') {
+      const a = CONFIG.abilities.spearWall;
+      this.abilityP = this.abilityOn ? Math.min(1, this.abilityP + dt / a.setTime) : Math.max(0, this.abilityP - dt / a.releaseTime);
+      // 창을 다 거두면 원래 간격으로
+      if (prev > 0 && this.abilityP === 0 && !this.routing) {
+        const f = this.fromCenter(this.center.x, this.center.z, this.facing);
+        this.orderHold(f);
+      }
+      return;
+    }
+    const w = CONFIG.abilities.wedge;
+    this.abilityP = this.abilityOn ? Math.min(1, this.abilityP + dt / w.formTime) : Math.max(0, this.abilityP - dt / w.formTime);
+    // 서 있는 기병 대형도 쐐기 모양을 따라 슬롯 갱신 (이동 중엔 매 프레임 슬롯을 다시 계산함)
+    if (this.abilityP !== prev && this.order === 'hold' && !this.travel) {
+      this.formation.wedge = this.abilityP;
+      computeSlots(this.formation, this.aliveCount, this.slots);
+    }
   }
 
   get staminaStage(): StaminaStage {
@@ -666,7 +755,9 @@ export class Unit {
   }
 
   get runMultiplier() {
-    return this.type.runMultiplier ?? CONFIG.movement.runMultiplier;
+    // 쐐기대형: 돌진(돌격·돌파) 속도 증가
+    const w = this.isCavalry && (this.charging || this.breaking) ? 1 + CONFIG.abilities.wedge.chargeSpeed * this.wedgeP : 1;
+    return (this.type.runMultiplier ?? CONFIG.movement.runMultiplier) * w;
   }
 
   /** 스태미나 소모/회복. 전투 중엔 회복 없음, 이동 중 50%, 대기 100% */
@@ -729,6 +820,7 @@ export class Unit {
     const sp = f.sx === undefined ? this.spacingMulAt(f) : 1;
     if (f.sx === undefined) f.sx = (this.type.spacingX ?? CONFIG.formation.spacingX) * sp;
     if (f.sz === undefined) f.sz = (this.type.spacingZ ?? CONFIG.formation.spacingZ) * sp;
+    if (this.isCavalry) f.wedge = this.abilityP;
     this.formation = f;
     this.reassign();
   }
@@ -798,6 +890,7 @@ export class Unit {
   update(dt: number, world: UnitWorld) {
     this.updateCenter();
     if (!this.alive) return;
+    this.updateAbility(dt);
     // 근접전이 계속된 시간 (창벽: 오래 싸운 진형은 흐트러져 효과 절반)
     this.meleeT = this.engaged || this.fightingCount > 0 ? this.meleeT + dt : 0;
     if (dt > 0) {
@@ -1369,7 +1462,7 @@ export class Unit {
     this.chargeTimer = n.speed > this.type.walkSpeed * 1.5 ? CONFIG.cavalry.chargeSustain : 0;
 
     // 슬롯 = 앵커 기준 강체 대형 (재배정 없이 위치만 갱신)
-    const f: Formation = { frontX: n.x, frontZ: n.z, facing: n.heading, cols: this.formation.cols, sx: this.type.spacingX, sz: this.type.spacingZ };
+    const f: Formation = { frontX: n.x, frontZ: n.z, facing: n.heading, cols: this.formation.cols, sx: this.type.spacingX, sz: this.type.spacingZ, wedge: this.wedgeP };
     this.formation = f;
     if (this.reformDirty) this.reassign();
     else computeSlots(f, this.aliveCount, this.slots);
@@ -1562,7 +1655,7 @@ export class Unit {
     t.z = THREE.MathUtils.clamp(t.z + Math.cos(t.heading) * t.speed * dt, -edge, edge);
 
     // 움직이는 진형 슬롯 (목적지 진형과 같은 열 수)
-    const f: Formation = { frontX: t.x, frontZ: t.z, facing: t.heading, cols: dest.cols, sx: dest.sx, sz: dest.sz };
+    const f: Formation = { frontX: t.x, frontZ: t.z, facing: t.heading, cols: dest.cols, sx: dest.sx, sz: dest.sz, wedge: this.wedgeP };
     this.formation = f;
     if (this.reformDirty) this.reassign();
     else computeSlots(f, this.aliveCount, this.slots);
