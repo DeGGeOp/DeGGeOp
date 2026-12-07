@@ -1,5 +1,8 @@
 import { CONFIG } from '../core/config';
 import { getHeight } from '../core/Terrain';
+import { nearestFree } from '../core/Obstacles';
+
+const FREE = { x: 0, z: 0 };
 
 /**
  * 직사각형 대형.
@@ -35,7 +38,7 @@ export function formationWidth(cols: number, sx = CONFIG.formation.spacingX) {
 }
 
 /** count개의 슬롯 월드 좌표 (y는 지형 높이) */
-export function computeSlots(f: Formation, count: number, out: { x: number; y: number; z: number }[]) {
+export function computeSlots(f: Formation, count: number, out: { x: number; y: number; z: number; moved?: boolean }[]) {
   const spacingX = f.sx ?? CONFIG.formation.spacingX;
   const spacingZ = f.sz ?? CONFIG.formation.spacingZ;
   const cols = Math.max(1, Math.min(f.cols, count));
@@ -54,9 +57,12 @@ export function computeSlots(f: Formation, count: number, out: { x: number; y: n
     const x = f.frontX + rx * lx + fx * lz;
     const z = f.frontZ + rz * lx + fz * lz;
     const p = out[i] ?? (out[i] = { x: 0, y: 0, z: 0 });
-    p.x = x;
-    p.z = z;
-    p.y = getHeight(x, z);
+    // 슬롯이 큰 바위·나무 안이면 가장 가까운 빈자리로 옮김 (moved 표시 → 미리보기에서 경고)
+    nearestFree(x, z, CONFIG.obstacles.footRadius + 0.1, FREE);
+    p.x = FREE.x;
+    p.z = FREE.z;
+    p.moved = FREE.x !== x || FREE.z !== z;
+    p.y = getHeight(p.x, p.z);
   }
   out.length = count;
   return out;

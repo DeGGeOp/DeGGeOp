@@ -509,6 +509,34 @@ export const CONFIG = {
     lowResStep: 2,
   },
   /** 경로탐색 (지형 격자 A*) */
+  /** 지형지물 (바위·나무) */
+  obstacles: {
+    /** 이 높이(m) 미만 바위는 밟고 넘어감, 이상은 돌아가야 하는 큰 바위 */
+    smallMaxHeight: 0.5,
+    /** 바위지대 칸 바위 중 큰 바위(메시 크기 1.4~2.3) 비율 */
+    bigChance: 0.12,
+    /** 바위지대 칸마다 바위가 놓일 확률 */
+    rockDensity: 0.38,
+    /** 충돌 반경 배율 (메시 바닥 둘레 대비) */
+    rockRadiusMul: 1,
+    treeRadiusMul: 1,
+    /** 경로탐색: 큰 바위 둘레에 더하는 여유 (m) */
+    pathMargin: 0.6,
+    /** 병사 충돌 반경: 보병 / 기병(말) */
+    footRadius: 0.32,
+    horseRadius: 0.75,
+    /** 작은 바위를 밟고 지나갈 때 속도 배율 */
+    smallRockSpeed: 0.85,
+    /** 회피 조향: 앞을 내다보는 거리 (보병 / 기병) */
+    lookFoot: 2.2,
+    lookHorse: 5,
+    /** 기병이 큰 바위를 정면으로 들이받음: 이 속도 이상이면 멈추고 피해 */
+    crashSpeed: 3.5,
+    crashDamage: 8,
+    /** 기병이 작은 바위를 뛰어넘는 동작 (초, 높이 m) */
+    hopTime: 0.45,
+    hopHeight: 0.35,
+  },
   pathfind: {
     /** 직선 경로의 최대 칸 비용이 출발·도착보다 이 배 이상이면 우회 경로 탐색 */
     detourThreshold: 1.25,
@@ -524,7 +552,7 @@ export const CONFIG = {
     directRange: 22,
   },
   /** 디버그 표시 (설정 메뉴) */
-  debug: { stamina: false, targets: false, cavPath: false },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {
     /** 애니메이션 LOD 거리 배율 (작을수록 가까운 병사만 매 프레임 포즈 계산) */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CONFIG } from '../core/config';
 import { getHeight } from '../core/Terrain';
+import { segmentBlocked } from '../core/Obstacles';
 import type { Soldier } from '../units/Soldier';
 
 /**
@@ -66,6 +67,8 @@ export class ArrowSystem {
   /** 발사한 총 화살 수 (통계) */
   fired = 0;
   hits = 0;
+  /** 바위·나무에 막힌 화살 수 */
+  blocked = 0;
 
   constructor(scene: THREE.Scene) {
     const max = CONFIG.projectiles.maxArrows;
@@ -154,10 +157,24 @@ export class ArrowSystem {
         let removed = false;
         for (let k = 0; k < steps; k++) {
           a.vy -= c.gravity * h;
+          const px = a.x;
+          const py = a.y;
+          const pz = a.z;
           a.x += a.vx * h;
           a.y += a.vy * h;
           a.z += a.vz * h;
           const g = getHeight(a.x, a.z);
+          // 큰 바위·나무 줄기에 맞으면 거기 박혀 멈춤 → 바위 뒤는 엄폐
+          if (a.y - g < 6 && segmentBlocked(px, py, pz, a.x, a.y, a.z)) {
+            this.orient(a);
+            a.x = px + (a.x - px) * 0.5;
+            a.y = py + (a.y - py) * 0.5;
+            a.z = pz + (a.z - pz) * 0.5;
+            a.stuck = true;
+            a.t = 0;
+            this.blocked++;
+            break;
+          }
           if (a.vy < 0 && a.y - g < 2.8 && hitTest(a)) {
             this.hits++;
             removed = true;

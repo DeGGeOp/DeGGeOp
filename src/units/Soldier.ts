@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG, cavSpeedForRadius, cavTurnRadius, UnitTypeConfig } from '../core/config';
-import { cellIndex, cellSlope, cellSlopeAlong, cellType, getHeight, isImpassable, slopeAlong, terrainInfo } from '../core/Terrain';
+import { cellIndex, cellSlope, cellSlopeAlong, cellType, isImpassable, slopeAlong, terrainInfo } from '../core/Terrain';
+import { avoidSteer, groundHeight, hitInfo, resolveCircle, smallRockHeight, steerOut } from '../core/Obstacles';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
@@ -109,6 +110,10 @@ export class Soldier {
   private gaitPhase = Math.random() * Math.PI * 2;
   /** 말 위치 (살아있을 땐 병사 위치와 같고, 죽으면 기수와 따로 남음) */
   readonly horsePos = new THREE.Vector3();
+  /** 발밑 작은 바위 높이 (밟고 지나가는 중이면 > 0) */
+  rockH = 0;
+  /** 말이 작은 바위를 뛰어넘는 동작 경과 (-1 = 없음) */
+  hopT = -1;
   horseHeading = 0;
   private horseFallT = -1;
   private horseSide = 1;
@@ -329,6 +334,36 @@ export class Soldier {
     else this.speed *= 0.5;
   }
 
+  /**
+   * 큰 바위·나무 밖으로 밀어냄 (표면을 따라 미끄러짐). 넉백·밀치기·돌파·시체 모두 적용.
+   * moving: 자기 이동 중 — 기병이 정면으로 들이받으면 멈추고 소량 피해
+   */
+  resolveObstacles(moving = false) {
+    const oc = CONFIG.obstacles;
+    const p = this.position;
+    if (!resolveCircle(p.x, p.z, this.mounted ? oc.horseRadius : oc.footRadius, OBS_TMP)) return;
+    p.x = OBS_TMP.x;
+    p.z = OBS_TMP.z;
+    const nx = hitInfo.nx;
+    const nz = hitInfo.nz;
+    // 바위 쪽으로 향하던 넉백 속도는 없앰 (튕겨 나가지 않고 멈춤)
+    const kn = this.knockVX * nx + this.knockVZ * nz;
+    if (kn < 0) {
+      this.knockVX -= kn * nx;
+      this.knockVZ -= kn * nz;
+    }
+    if (moving && this.alive && this.mounted && this.speed > oc.crashSpeed && hitInfo.kind === 'large') {
+      const head = Math.sin(this.heading) * nx + Math.cos(this.heading) * nz;
+      if (head < -0.8) {
+        // 정면 충돌: 말이 멈춰 서며 앞발을 듦, 기수·말 소량 피해
+        this.speed *= 0.15;
+        this.hp = Math.max(1, this.hp - oc.crashDamage * (0.7 + Math.random() * 0.6));
+        this.turnMotion = 'rear';
+        this.turnMotionT = 0;
+      } else this.speed *= 0.97;
+    }
+  }
+
   /** 지형 칸 갱신: 칸이 바뀔 때만 타입·경사 조회 */
   updateTerrainCell() {
     const ci = cellIndex(this.position.x, this.position.z);
@@ -510,14 +545,15 @@ export class Soldier {
       if (!dm.settled) {
         this.applyKnock(dt);
         dm.update(dt, this.pose, this);
-        if (dm.kind !== 'launched' && dm.kind !== 'stagger') this.position.y = getHeight(this.position.x, this.position.z);
+        this.resolveObstacles();
+        if (dm.kind !== 'launched' && dm.kind !== 'stagger') this.position.y = groundHeight(this.position.x, this.position.z);
       }
       // 시체 정리: 일정 시간 후(또는 시체 수 초과 시) 땅으로 가라앉음
       if (this.sinkT < 0 && this.deathT > CONFIG.corpseTime) this.sinkT = 0;
       if (this.sinkT >= 0) {
         this.sinkT += dt;
-        this.position.y = getHeight(this.position.x, this.position.z) - (this.sinkT / CONFIG.corpseSinkTime) * 0.6;
-        if (this.mounted) this.horsePos.y = getHeight(this.horsePos.x, this.horsePos.z) - (this.sinkT / CONFIG.corpseSinkTime) * 1.0;
+        this.position.y = groundHeight(this.position.x, this.position.z) - (this.sinkT / CONFIG.corpseSinkTime) * 0.6;
+        if (this.mounted) this.horsePos.y = groundHeight(this.horsePos.x, this.horsePos.z) - (this.sinkT / CONFIG.corpseSinkTime) * 1.0;
         if (this.sinkT >= CONFIG.corpseSinkTime) this.visible = false;
       }
       return;
@@ -751,6 +787,23 @@ export class Soldier {
       }
     }
 
+    // --- 지형지물 회피: 앞에 큰 바위·나무가 있으면 옆으로 비켜 감 (바위 표면을 따라 미끄러지듯) ---
+    if (desiredSpeed > 0 && !down) {
+      const ml = Math.hypot(moveX, moveZ);
+      if (ml > 1e-3) {
+        const oc = CONFIG.obstacles;
+        const look = Math.min(this.mounted ? oc.lookHorse : oc.lookFoot, 0.8 + this.speed * (this.mounted ? 0.9 : 0.6));
+        if (avoidSteer(this.position.x, this.position.z, moveX, moveZ, this.mounted ? oc.horseRadius : oc.footRadius, look)) {
+          moveX = steerOut.x * ml;
+          moveZ = steerOut.z * ml;
+          // 싸우는 중이 아니면 몸도 비켜 가는 쪽으로 (기병은 머리 방향으로만 달리므로 필수)
+          if (!inCombat || this.mounted) face = Math.atan2(steerOut.x, steerOut.z);
+        }
+      }
+    }
+    // 작은 바위를 밟고 지나가는 중: 조금 느려짐
+    if (this.rockH > 0.04 && desiredSpeed > 0) desiredSpeed *= CONFIG.obstacles.smallRockSpeed;
+
     // --- 지형·경사: 이동 속도 배율, 돌진력 ---
     if (this.terrainCell < 0) this.updateTerrainCell();
     {
@@ -825,7 +878,9 @@ export class Soldier {
     if (desiredSpeed > 0) this.moveBy(moveX * step, moveZ * step);
     else if (this.speed > 0) this.moveBy(Math.sin(this.heading) * step, Math.cos(this.heading) * step);
     this.applyKnock(dt);
-    this.position.y = getHeight(this.position.x, this.position.z);
+    this.resolveObstacles(true);
+    this.rockH = smallRockHeight(this.position.x, this.position.z);
+    this.position.y = groundHeight(this.position.x, this.position.z);
     this.updateTerrainCell();
     // 모멘텀: 최근 최고 속도 비율을 기억하고 서서히 잊음
     this.momentum = Math.max(this.speed / this.maxSpeed, this.momentum - CONFIG.momentum.decay * dt);
@@ -851,6 +906,35 @@ export class Soldier {
         // 경사를 따라 말 몸을 기울임 (오르막 = 앞이 들림)
         if (this.slope > 0.03) this.horsePose.pitch += Math.atan(slopeAlong(this.position.x, this.position.z, Math.sin(this.heading), Math.cos(this.heading))) * 0.9;
       }
+      // 작은 바위 뛰어넘기: 앞 1.3m 에 작은 바위가 있고 속보 이상이면 가볍게 도약
+      const oc = CONFIG.obstacles;
+      if (this.hopT < 0 && !down && this.speed > this.type.walkSpeed * 1.1) {
+        // 말 앞발 자리: 정면 1.3m, 좌우 ±0.35m
+        const fx = Math.sin(this.heading);
+        const fz = Math.cos(this.heading);
+        for (const side of [0, -0.35, 0.35]) {
+          if (smallRockHeight(this.position.x + fx * 1.3 + fz * side, this.position.z + fz * 1.3 - fx * side) > 0.1) {
+            this.hopT = 0;
+            break;
+          }
+        }
+      }
+      if (this.hopT >= 0) {
+        const u = this.hopT / oc.hopTime;
+        if (poseNow) {
+          const arc = Math.sin(Math.PI * u);
+          this.horsePose.bob += oc.hopHeight * arc;
+          this.horsePose.pitch += 0.3 * Math.sin(Math.PI * 2 * u); // 앞이 먼저 들렸다가 내려옴
+          this.horsePose.hipFL += 0.7 * arc;
+          this.horsePose.hipFR += 0.7 * arc;
+          this.horsePose.kneeFL += 1.1 * arc;
+          this.horsePose.kneeFR += 1.1 * arc;
+          this.horsePose.hipBL -= 0.4 * Math.sin(Math.PI * Math.min(1, u * 1.4));
+          this.horsePose.hipBR -= 0.4 * Math.sin(Math.PI * Math.min(1, u * 1.4));
+        }
+        this.hopT += dt;
+        if (this.hopT >= oc.hopTime) this.hopT = -1;
+      }
       // 회전 동작 (앞발 들기·고개 흔들기 등)
       if (this.turnMotion) {
         if (poseNow) horseTurnOverlay(this.horsePose, this.turnMotion, this.turnMotionT, this.seed);
@@ -862,7 +946,20 @@ export class Soldier {
       const free = (this.actionKind === 'attack' && this.action.playing) || this.actionKind === 'down';
       this.lanceLock += ((free ? 0 : 1) - this.lanceLock) * Math.min(1, dt * 10);
     }
-    if (poseNow) this.composePose(wRun);
+    if (poseNow) {
+      this.composePose(wRun);
+      // 작은 바위 위: 발을 딛느라 무릎을 굽히고 몸이 좌우로 살짝 흔들림 (간단한 발 높이 보정)
+      if (!this.mounted && this.rockH > 0.04) {
+        const k = Math.min(1, this.rockH / 0.35);
+        this.pose.kneeL += 0.35 * k * (0.6 + 0.4 * Math.sin(this.phase));
+        this.pose.kneeR += 0.35 * k * (0.6 - 0.4 * Math.sin(this.phase));
+        this.pose.hipL -= 0.15 * k;
+        this.pose.hipR -= 0.15 * k;
+        this.pose.pelvisY -= 0.05 * k;
+        this.pose.bodyRoll += 0.09 * k * Math.sin(this.phase + this.seed * 6);
+        this.pose.torsoRoll -= 0.05 * k * Math.sin(this.phase + this.seed * 6);
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -944,7 +1041,7 @@ export class Soldier {
       face = Math.atan2(-e.ux, -e.uz);
     }
     this.heading = turnTowards(this.heading, face, 14 * dt);
-    this.position.y = getHeight(this.position.x, this.position.z) + up;
+    this.position.y = groundHeight(this.position.x, this.position.z) + up;
     this.speed = 0;
     this.knockVX = this.knockVZ = 0;
     this.action.advance(dt);
@@ -1096,3 +1193,5 @@ export function turnTowards(cur: number, target: number, maxStep: number): numbe
   if (Math.abs(d) <= maxStep) return target;
   return cur + Math.sign(d) * maxStep;
 }
+
+const OBS_TMP = { x: 0, z: 0 };

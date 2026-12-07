@@ -141,6 +141,7 @@ export class SettingsMenu {
             ${chk('debugStamina', '스태미나·사기 수치 표시', '깃발에 기력(기병은 말 기력도)·사기 숫자')}
             ${chk('debugTargets', '공격 목표 선 표시', '선택한 부대 병사 → 목표 (초록: 지정 부대, 노랑: 길막 적, 빨강: 그 외)')}
             ${chk('debugCavPath', '기병 예정 경로 표시', '선택한 기병 대형의 앞으로 6초 기동 경로 (주황 → 노랑)')}
+            ${chk('debugColliders', '충돌체 표시', '큰 바위(빨강)·나무 줄기(주황) 충돌 범위, 작은 바위(하늘색, 밟고 넘어감)')}
           </section>
           ${
             touch

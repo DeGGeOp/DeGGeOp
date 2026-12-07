@@ -140,7 +140,7 @@ export class Markers {
   }
 
   /** 미리보기 슬롯 표시. front: 앞줄 여부 배열 (밝게) */
-  showPreview(points: { x: number; z: number; front: boolean }[]) {
+  showPreview(points: { x: number; z: number; front: boolean; blocked?: boolean }[]) {
     const c = new THREE.Color();
     let n = 0;
     for (const pt of points) {
@@ -148,10 +148,12 @@ export class Markers {
       this.p.set(pt.x, getHeight(pt.x, pt.z) + 0.06, pt.z);
       this.m.compose(this.p, this.q, this.s);
       this.preview.setMatrixAt(n, this.m);
-      // 지형 경고: 이동 불가 = 빨강, 습지 = 갈색, 여울 = 청록, 숲 = 짙은 녹색, 바위 = 회색
+      // 지형 경고: 이동 불가 = 빨강, 바위에 막혀 옮긴 자리 = 주황, 습지 = 갈색, 여울 = 청록, 숲 = 짙은 녹색, 바위 = 회색
       const ci = cellIndex(pt.x, pt.z);
       const tt = cellType(ci);
       if (isImpassable(ci)) c.set(0xff3030);
+      // 큰 바위·나무에 막혀 옆으로 옮겨진 슬롯: 주황
+      else if (pt.blocked) c.set(0xff9a1a);
       else if (tt === TT.Mud) c.set(pt.front ? 0xc89050 : 0x8a5a2a);
       else if (tt === TT.Ford) c.set(pt.front ? 0x80e0e0 : 0x30a0b0);
       else if (tt === TT.Forest) c.set(pt.front ? 0x80c070 : 0x2f6a2a);

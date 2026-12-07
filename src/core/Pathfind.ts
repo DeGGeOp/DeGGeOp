@@ -5,6 +5,7 @@
  *  - 결과는 시야(LOS) 기준으로 단순화한 웨이포인트 (월드 좌표).
  */
 import { CONFIG } from './config';
+import { obstacleBlocksCell } from './Obstacles';
 import { CELL, cellCenterX, cellCenterZ, cellIndex, cellSlope, cellType, GRID, isImpassable, terrainInfo, terrainVersion } from './Terrain';
 
 const N = GRID * GRID;
@@ -19,7 +20,7 @@ function ensureCosts() {
   costFoot = new Float32Array(N);
   costCav = new Float32Array(N);
   for (let i = 0; i < N; i++) {
-    if (isImpassable(i)) {
+    if (isImpassable(i) || obstacleBlocksCell(i)) {
       costFoot[i] = costCav[i] = Infinity;
       continue;
     }

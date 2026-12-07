@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from '../core/config';
+import { Obstacle, obstacles } from '../core/Obstacles';
 import {
   CELL,
   cellIndex,
   cellSlope,
   isImpassable,
-  currentMap,
   getHeight,
   getNormal,
   GRID,
@@ -254,39 +254,13 @@ export function buildMapProps(lowRes = false): THREE.Group {
   group.name = 'props';
   const rand = rng(1234);
   const density = lowRes ? 0.6 : 1;
-  const def = currentMap();
 
-  // --- 나무 위치 ---
-  const trees: { x: number; z: number; s: number }[] = [];
-  for (let i = 0; i < GRID * GRID; i++) {
-    const { x, z } = cellCenter(i);
-    if (terrainAt(x, z) !== TT.Forest) continue;
-    if (rand() > 0.2 * density) continue;
-    trees.push({ x: x + (rand() - 0.5) * CELL, z: z + (rand() - 0.5) * CELL, s: 0.75 + rand() * 0.6 });
-  }
-  let guard = 0;
-  let scattered = 0;
-  while (scattered < def.scatterTrees * density && guard++ < 5000) {
-    const x = (rand() * 2 - 1) * (MAP_HALF - 10);
-    const z = (rand() * 2 - 1) * (MAP_HALF - 10);
-    if (Math.hypot(x, z) < def.flatRadius * 1.4) continue;
-    const t = terrainAt(x, z);
-    if (t !== TT.Grass) continue;
-    trees.push({ x, z, s: 0.8 + rand() * 0.7 });
-    scattered++;
-  }
+  // --- 나무·바위: 충돌 판정과 같은 데이터(core/Obstacles)에서 생성 → 보이는 것과 판정이 일치 ---
+  const obs = obstacles();
+  const trees = obs.filter((o) => o.kind === 'tree');
   group.add(treeMeshes(trees, rand));
 
-  // --- 바위 ---
-  const rocks: { x: number; z: number; s: number; big: boolean }[] = [];
-  for (let i = 0; i < GRID * GRID; i++) {
-    const { x, z } = cellCenter(i);
-    const t = terrainAt(x, z);
-    const p = t === TT.Rock ? 0.45 : t === TT.Sand ? 0.05 : t === TT.Ford && nearFord(x, z) ? 0.5 : 0;
-    if (!p || rand() > p * density) continue;
-    const big = t === TT.Rock && rand() < 0.12;
-    rocks.push({ x: x + (rand() - 0.5) * CELL, z: z + (rand() - 0.5) * CELL, s: big ? 1.4 + rand() * 0.9 : t === TT.Rock ? 0.35 + rand() * 0.7 : 0.15 + rand() * 0.2, big });
-  }
+  const rocks = obs.filter((o) => o.kind !== 'tree');
   if (rocks.length) {
     const geo = new THREE.DodecahedronGeometry(1, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
@@ -299,13 +273,13 @@ export function buildMapProps(lowRes = false): THREE.Group {
     const pv = new THREE.Vector3();
     const col = new THREE.Color();
     rocks.forEach((r, i) => {
-      e.set((rand() - 0.5) * 0.6, rand() * Math.PI * 2, (rand() - 0.5) * 0.6);
+      e.set(r.rotX, r.rotY, r.rotZ);
       q.setFromEuler(e);
-      sv.set(r.s * (0.9 + rand() * 0.5), r.s * (0.55 + rand() * 0.35), r.s * (0.9 + rand() * 0.4));
-      pv.set(r.x, getHeight(r.x, r.z) + sv.y * 0.35, r.z);
+      sv.set(r.sx, r.sy, r.sz);
+      pv.set(r.x, r.ground + r.sy * 0.35, r.z);
       m.compose(pv, q, sv);
       im.setMatrixAt(i, m);
-      col.setHSL(0.09, 0.06 + rand() * 0.06, 0.42 + rand() * 0.16);
+      col.setHSL(0.09, 0.06 + r.shade * 0.06, 0.42 + r.shade * 0.16);
       im.setColorAt(i, col);
     });
     im.instanceMatrix.needsUpdate = true;
@@ -378,19 +352,13 @@ export function buildMapProps(lowRes = false): THREE.Group {
   return group;
 }
 
-/** 여울 근처 (자갈·징검돌) */
-function nearFord(x: number, z: number) {
-  for (const s of streams()) for (const f of s.def.fords) if (Math.hypot(x - f.x, z - f.z) < f.r) return true;
-  return false;
-}
-
 function nearType(x: number, z: number, t: number) {
   for (let dz = -CELL; dz <= CELL; dz += CELL) for (let dx = -CELL; dx <= CELL; dx += CELL) if (terrainAt(x + dx, z + dz) === t) return true;
   return false;
 }
 
 /** 나무: 줄기(원기둥) + 잎(이코사헤드론 3덩이). InstancedMesh 로 한 번에 그린다 */
-function treeMeshes(list: { x: number; z: number; s: number }[], rand: () => number): THREE.Group {
+function treeMeshes(list: Obstacle[], rand: () => number): THREE.Group {
   const group = new THREE.Group();
   group.name = 'trees';
   const count = list.length;
@@ -413,10 +381,10 @@ function treeMeshes(list: { x: number; z: number; s: number }[], rand: () => num
   const up = new THREE.Vector3(0, 1, 0);
   const leafColor = new THREE.Color();
   list.forEach((t, i) => {
-    const y = getHeight(t.x, t.z);
-    const scale = t.s;
-    q.setFromAxisAngle(up, rand() * Math.PI * 2);
-    s.set(scale, scale * (0.9 + rand() * 0.3), scale);
+    const y = t.ground;
+    const scale = t.sx;
+    q.setFromAxisAngle(up, t.rotY);
+    s.set(scale, t.sy, scale);
     p.set(t.x, y - 0.1, t.z);
     m.compose(p, q, s);
     trunks.setMatrixAt(i, m);
@@ -487,4 +455,33 @@ export function buildTerrainOverlay(): THREE.Mesh {
   mesh.visible = false;
   mesh.name = 'terrain-overlay';
   return mesh;
+}
+
+/** 디버그: 충돌체 원 (큰 바위 빨강, 나무 주황, 작은 바위 하늘색) */
+export function buildColliderDebug(): THREE.LineSegments {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const C = { large: [1, 0.2, 0.2], tree: [1, 0.6, 0.1], small: [0.3, 0.85, 1] } as const;
+  const SEG = 16;
+  for (const o of obstacles()) {
+    const c = C[o.kind];
+    for (let i = 0; i < SEG; i++) {
+      for (const k of [i, i + 1]) {
+        const a = (k / SEG) * Math.PI * 2;
+        const x = o.x + Math.sin(a) * o.r;
+        const z = o.z + Math.cos(a) * o.r;
+        pos.push(x, getHeight(x, z) + 0.15, z);
+        col.push(c[0], c[1], c[2]);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const mat = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.renderOrder = 5;
+  lines.visible = false;
+  lines.name = 'collider-debug';
+  return lines;
 }

@@ -339,6 +339,8 @@ export class Battle implements UnitWorld, SoldierWorld {
     this.arrows.update(dt, this.arrowHit);
     this.dust.update(dt);
     this.separate();
+    // 밀치기·돌파로 밀려난 병사도 바위·나무를 뚫지 않게
+    for (const x of this.soldiers) if (x.alive && !x.exec) x.resolveObstacles();
     for (const h of this.heads) h.update(dt);
     this.manageCorpses();
   }

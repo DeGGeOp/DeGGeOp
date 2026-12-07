@@ -6,7 +6,7 @@ import { pickGround, screenRay } from './Picking';
 import { DragMode, PointerInfo, PointerInput } from './PointerInput';
 import { RtsCamera } from './RtsCamera';
 import { Renderer } from '../render/Renderer';
-import { buildMapProps, buildTerrain, buildTerrainOverlay, buildWater } from '../render/MapBuilder';
+import { buildColliderDebug, buildMapProps, buildTerrain, buildTerrainOverlay, buildWater } from '../render/MapBuilder';
 import { TerrainTip } from '../ui/TerrainTip';
 import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
@@ -55,6 +55,7 @@ export class Game {
   private cam: RtsCamera;
   private hud = new Hud();
   private overlay!: THREE.Mesh;
+  private colliderDebug!: THREE.LineSegments;
   private terrainTip!: TerrainTip;
   private timer = new THREE.Timer();
   readonly battle: Battle;
@@ -111,6 +112,8 @@ export class Game {
     scene.add(buildMapProps(lowRes));
     this.overlay = buildTerrainOverlay();
     scene.add(this.overlay);
+    this.colliderDebug = buildColliderDebug();
+    scene.add(this.colliderDebug);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
@@ -295,6 +298,26 @@ export class Game {
       this.cam.target.set(0, 3, -24);
       this.cam.yaw = -Math.PI / 2 - 0.3;
       this.cam.setDistance(80);
+      return;
+    }
+    if (kind === 'rocks') {
+      // 바위지대 통과: 보병과 기병이 큰 바위(돌아감)·작은 바위(밟고 넘음)가 섞인 바위지대 건너편으로 이동
+      const inf = this.addUnit(PLAYER, 'sword', -64, -134, 0);
+      const cav = this.addUnit(PLAYER, 'cavalry', -48, -140, 0);
+      const arch = this.addUnit('red', 'archer', -60, -66, Math.PI);
+      this.start0 = { blue: inf.aliveCount + cav.aliveCount, red: arch.aliveCount };
+      this.setSelection([inf, cav]);
+      this.screens.scenarioBar('바위 테스트 · 보병·기병이 바위지대를 지나 궁병 공격 (바위 뒤는 화살 엄폐)', {
+        charge: () => {
+          if (inf.alive && arch.alive) inf.orderAttack(arch);
+          if (cav.alive && arch.alive) cav.orderAttack(arch);
+        },
+        reset: () => this.startScenario(kind),
+        menu: () => this.showMainMenu(),
+      });
+      this.cam.target.set(-60, 0, -104);
+      this.cam.yaw = -Math.PI / 2 - 0.4;
+      this.cam.setDistance(55);
       return;
     }
     if (kind === 'marsh') {
@@ -677,12 +700,12 @@ export class Game {
   }
 
   private showFormationPreview() {
-    const pts: { x: number; z: number; front: boolean }[] = [];
-    const tmp: { x: number; y: number; z: number }[] = [];
+    const pts: { x: number; z: number; front: boolean; blocked?: boolean }[] = [];
+    const tmp: { x: number; y: number; z: number; moved?: boolean }[] = [];
     for (const { unit, f } of this.dragFormations) {
       computeSlots(f, unit.aliveCount, tmp);
       const cols = Math.min(f.cols, unit.aliveCount);
-      tmp.forEach((s, i) => pts.push({ x: s.x, z: s.z, front: i < cols }));
+      tmp.forEach((s, i) => pts.push({ x: s.x, z: s.z, front: i < cols, blocked: s.moved }));
     }
     this.markers.showPreview(pts);
   }
@@ -903,6 +926,7 @@ export class Game {
     this.markers.updateSelection(this.battle.units);
     this.markers.updateTargetLines(CONFIG.debug.targets ? this.selected : [], CONFIG.debug.cavPath ? this.selected : []);
     this.flags.update(this.cam.camera);
+    this.colliderDebug.visible = CONFIG.debug.colliders;
     this.panel.update(this.selected, this.mode);
 
     this.renderer.updateShadowFocus(this.cam.target, this.cam.distance);

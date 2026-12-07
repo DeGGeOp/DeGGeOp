@@ -22,6 +22,7 @@ export interface GameSettings {
   debugTargets: boolean;
   /** 디버그: 선택한 기병의 예정 회전 경로 */
   debugCavPath: boolean;
+  debugColliders: boolean;
 }
 
 export const QUALITY_PRESETS: Record<Quality, { label: string; pixelRatio: number; shadow: number; lodScale: number }> = {
@@ -50,6 +51,7 @@ export function defaultSettings(): GameSettings {
     debugStamina: false,
     debugTargets: false,
     debugCavPath: false,
+    debugColliders: false,
   };
 }
 
@@ -82,4 +84,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.stamina = s.debugStamina;
   CONFIG.debug.targets = s.debugTargets;
   CONFIG.debug.cavPath = !!s.debugCavPath;
+  CONFIG.debug.colliders = !!s.debugColliders;
 }
