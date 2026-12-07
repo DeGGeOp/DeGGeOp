@@ -1,6 +1,7 @@
 import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
 import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
+import type { ChapterDef } from '../tutorial/data';
 
 /**
  * 캠페인 화면들 (HTML 오버레이): 메인 메뉴 → 장 소개 → 모병 → (배치 막대) → (전투 막대) → 결과.
@@ -84,7 +85,8 @@ export class Screens {
     h: {
       campaign: () => void;
       resume: () => void;
-      free: () => void;
+      tutorial: () => void;
+    free: () => void;
       settings: () => void;
       reset: () => void;
       scenario: (kind: ScenarioKind) => void;
@@ -98,6 +100,7 @@ export class Screens {
         <div class="sc-col">
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
+          <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
           <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
           <div class="sc-row">
             <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
@@ -134,11 +137,49 @@ export class Screens {
     this.on('[data-a=campaign]', h.campaign);
     this.on('[data-a=resume]', h.resume);
     this.on('[data-a=free]', h.free);
+    this.on('[data-a=tutorial]', h.tutorial);
     this.on('[data-a=settings]', h.settings);
     this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as ScenarioKind));
     this.on('[data-a=reset]', () => {
       if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
     });
+  }
+
+  /** 튜토리얼 챕터 목록 (완료 표시) */
+  tutorialMenu(chapters: ChapterDef[], done: number[], h: { start: (id: number) => void; back: () => void }) {
+    const firstTodo = chapters.find((c) => !done.includes(c.id))?.id ?? chapters[0].id;
+    this.show(`
+      <div class="sc-panel sc-tut">
+        <h2>튜토리얼</h2>
+        <p class="sc-sub">순서대로 따라 하면 기본 전투를 익힐 수 있어요</p>
+        <div class="sc-col">${chapters
+          .map(
+            (c) => `<button class="sc-btn ${c.id === firstTodo ? 'primary' : ''}" data-ch="${c.id}">
+              <span class="tut-ck">${done.includes(c.id) ? '✔' : c.id}</span> ${c.id}. ${esc(c.title)} <small>${esc(c.desc)} · ${c.steps.length}단계${done.includes(c.id) ? ' · 완료' : ''}</small></button>`,
+          )
+          .join('')}</div>
+        <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
+      </div>`);
+    this.on('[data-ch]', (el) => h.start(Number(el.dataset.ch)));
+    this.on('[data-a=back]', h.back);
+  }
+
+  /** 챕터 완료 */
+  tutorialDone(ch: ChapterDef, next: ChapterDef | null, h: { next?: () => void; campaign?: () => void; list: () => void; menu: () => void }) {
+    this.show(`
+      <div class="sc-panel sc-result win">
+        <h1>${next ? `챕터 ${ch.id} 완료!` : '훈련 완료!'}</h1>
+        <p class="sc-sub">${esc(ch.doneText)}</p>
+        <div class="sc-actions">
+          <button class="sc-btn" data-a="menu">메인 메뉴</button>
+          ${next ? '<button class="sc-btn" data-a="list">튜토리얼 목록</button>' : ''}
+          ${next ? `<button class="sc-btn primary" data-a="next">다음: ${esc(next.title)} →</button>` : '<button class="sc-btn primary" data-a="campaign">캠페인 시작</button>'}
+        </div>
+      </div>`);
+    this.on('[data-a=menu]', h.menu);
+    this.on('[data-a=list]', h.list);
+    if (h.next) this.on('[data-a=next]', h.next);
+    if (h.campaign) this.on('[data-a=campaign]', h.campaign);
   }
 
   stageIntro(stage: StageDef, h: { next: () => void; back: () => void }) {

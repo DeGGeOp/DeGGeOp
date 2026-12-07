@@ -130,7 +130,7 @@ export class CommandPanel {
         ${rangedU.length ? `<div><label>화살</label><b>${ammo}</b>/${ammoMax}</div><div></div>` : ''}
         <div class="bar"><label>체력</label><i style="--v:${(hp * 100).toFixed(0)}%;--c:#e25555"></i></div>
         <div class="bar" title="${flank ? `측면·후방에서 공격받는 중 (${flank}명)` : ''}"><label>사기</label><i style="--v:${morale.toFixed(0)}%;--c:${ms.color}"></i><em style="color:${ms.color}">${ms.name}${flank ? ' ⚠' : ''}</em></div>
-        <div class="bar" title="${act} · 효율 ${Math.round(st.efficiency * 100)}%"><label>${cav.length === live.length ? '기수' : '스태미나'}</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
+        <div class="bar" data-hl="stamina" title="${act} · 효율 ${Math.round(st.efficiency * 100)}%"><label>${cav.length === live.length ? '기수' : '스태미나'}</label><i style="--v:${stam.toFixed(0)}%;--c:${st.color}"></i><em style="color:${st.color}">${st.name}</em></div>
         ${horse >= 0 ? `<div class="bar" title="말 스태미나: 이동 속도·돌격력"><label>말</label><i style="--v:${horse.toFixed(0)}%;--c:${hst.color}"></i><em style="color:${hst.color}">${hst.name}</em></div>` : ''}
         <div class="cp-terrain" title="${tMods.join(' · ')}"><label>지형</label><b>${terrTxt}</b> <span>${tMods.join(' · ') || '효과 없음'}</span></div>
         ${act ? `<div class="cp-act">${act} · 효율 ${Math.round(st.efficiency * 100)}%</div>` : ''}

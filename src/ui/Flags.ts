@@ -72,6 +72,18 @@ export class Flags {
     });
   }
 
+  remove(u: Unit) {
+    const f = this.flags.find((x) => x.unit === u);
+    if (!f) return;
+    f.root.remove();
+    this.flags = this.flags.filter((x) => x !== f);
+  }
+
+  /** 부대 깃발 DOM (튜토리얼 강조용) */
+  elementOf(u: Unit): HTMLElement | null {
+    return this.flags.find((x) => x.unit === u)?.root ?? null;
+  }
+
   clear() {
     for (const f of this.flags) f.root.remove();
     this.flags = [];

@@ -702,3 +702,79 @@ body.phase-menu #paused-banner { display: none !important; }
 @media (max-height: 500px) {
   .flag-cd { width: 11px; height: 11px; left: 34px; top: -5px; }
 }
+
+/* ---------------- 튜토리얼 ---------------- */
+body.tutorial #hud { display: none; }
+.tut-bubble {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 3200; max-width: min(640px, calc(100vw - 360px)); min-width: 300px;
+  padding: 10px 14px; border-radius: 14px; background: rgba(250, 247, 236, 0.97); color: #1d2430;
+  box-shadow: 0 6px 22px #0006; border: 2px solid #ffd84a; font-size: 15px; line-height: 1.45;
+}
+.tut-bubble::after {
+  content: ''; position: absolute; left: 50%; bottom: -10px; margin-left: -9px;
+  border: 9px solid transparent; border-bottom: 0; border-top-color: #ffd84a;
+}
+.tut-bubble.pop { animation: tut-pop 0.25s ease-out; }
+@keyframes tut-pop { from { transform: translateX(-50%) scale(0.92); opacity: 0.3; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+.tut-text { font-weight: 600; }
+.tut-btns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; flex-wrap: wrap; }
+.tut-btns button {
+  min-height: 34px; padding: 4px 12px; border-radius: 9px; border: 1px solid #0002; background: #e9e4d2; color: #333;
+  font-size: 13px; cursor: pointer; touch-action: manipulation;
+}
+.tut-btns .tut-main { background: #2f7bff; color: #fff; border-color: #2f7bff; font-weight: bold; font-size: 14px; padding: 4px 18px; }
+.tut-btns .tut-quit { background: transparent; border-color: transparent; color: #888; }
+.tut-goals {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); z-index: 3100;
+  min-width: 190px; max-width: 250px; padding: 8px 12px; border-radius: 12px; background: rgba(20, 24, 31, 0.85); color: #eef2f7;
+  border: 1px solid #ffffff22; font-size: 13px;
+}
+.tut-goals .tut-ch { font-weight: bold; color: #ffd84a; margin-bottom: 4px; }
+.tut-goals ul { list-style: none; margin: 0; padding: 0; }
+.tut-goals li { display: flex; align-items: center; gap: 7px; padding: 2px 0; opacity: 0.55; }
+.tut-goals li i {
+  width: 15px; height: 15px; flex-shrink: 0; border-radius: 4px; border: 2px solid #ffffff88;
+  font-style: normal; font-size: 11px; line-height: 12px; text-align: center; color: #1d2430;
+}
+.tut-goals li.cur { opacity: 1; font-weight: bold; }
+.tut-goals li.cur i { border-color: #ffd84a; }
+.tut-goals li.done { opacity: 0.8; text-decoration: line-through; text-decoration-color: #ffffff66; }
+.tut-goals li.done i { background: #5ee07a; border-color: #5ee07a; }
+.tut-extra { margin-top: 6px; padding-top: 6px; border-top: 1px solid #ffffff22; font-size: 13px; }
+.tut-arrow {
+  position: fixed; left: 0; top: 0; z-index: 3150; pointer-events: none; display: none;
+  font-size: 30px; color: #ffd84a; text-shadow: 0 0 6px #000, 0 2px 0 #7a5b00;
+}
+.tut-arrow::before { content: ''; }
+.tut-arrow { margin: -38px 0 0 -12px; animation: tut-bob 0.8s ease-in-out infinite alternate; }
+@keyframes tut-bob { from { margin-top: -44px; } to { margin-top: -34px; } }
+.tut-praise {
+  position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%); z-index: 3150; pointer-events: none;
+  font-size: 34px; font-weight: 900; color: #ffd84a; text-shadow: 0 3px 10px #000a, 0 0 2px #000; opacity: 0; white-space: nowrap;
+}
+.tut-praise.show { animation: tut-praise 1.4s ease-out; }
+@keyframes tut-praise {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.8); }
+  15% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -70%) scale(1); }
+}
+.tut-glow:not(.flag), .flag.tut-glow .flag-banner { animation: tut-glow 0.9s ease-in-out infinite alternate !important; }
+.flag.tut-glow { z-index: 2000 !important; }
+@keyframes tut-glow {
+  from { box-shadow: 0 0 0 2px #ffd84a, 0 0 8px 2px #ffd84a88; }
+  to { box-shadow: 0 0 0 3px #fff3b0, 0 0 22px 8px #ffd84acc; }
+}
+
+.sc-btn.tut { border-color: #ffd84a; box-shadow: 0 0 0 1px #ffd84a66; }
+.sc-tut .tut-ck {
+  display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px;
+  background: #ffffff22; margin-right: 6px; font-size: 13px;
+}
+@media (max-height: 500px) {
+  .tut-bubble { font-size: 13px; padding: 7px 10px; max-width: calc(100vw - 300px); min-width: 240px; }
+  .tut-btns button { min-height: 32px; }
+  .tut-goals { font-size: 11.5px; min-width: 150px; max-width: 190px; padding: 6px 8px; }
+  .tut-praise { font-size: 26px; }
+}

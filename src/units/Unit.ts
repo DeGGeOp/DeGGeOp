@@ -13,6 +13,7 @@ import {
 } from './Formation';
 import { Team } from './Materials';
 import { Soldier } from './Soldier';
+import { tutorialMods } from '../tutorial/mods';
 
 export type OrderKind = 'hold' | 'move' | 'attack';
 
@@ -233,6 +234,9 @@ export class Unit {
   readonly vel = { x: 0, z: 0 };
   private prevCX = NaN;
   private prevCZ = 0;
+
+  /** 튜토리얼 스크립트용: 대기 중 다가온 적과 싸우지 않음 */
+  passive = false;
 
   /** 처음 병력 (모병 때 정한 인원) */
   readonly size: number;
@@ -785,11 +789,11 @@ export class Unit {
     let d = 0;
     if (combat) d -= c.combatDrain * w;
     if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
-    d *= this.tStamina; // 지형·오르막 배율
+    d *= this.tStamina * tutorialMods.staminaDrain; // 지형·오르막 배율 (튜토리얼 배율은 평소 1)
     // 회복: 숲 그늘에서 쉬면 +20%, 습지·여울 안에서는 -50%
     const tr = this.tRecover > 1 ? (isMoving || combat ? 1 : this.tRecover) : this.tRecover;
     const recov = (running ? c.recoverRunningRatio : isMoving ? c.recoverMovingRatio : 1) * tr;
-    if (!combat) d += c.recoverIdle * recov;
+    if (!combat) d += c.recoverIdle * recov * tutorialMods.staminaRecover;
     this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, 100);
 
     if (this.isCavalry) {
@@ -1080,7 +1084,8 @@ export class Unit {
     let contact = false;
     for (const s of this.soldiers) if (s.alive && s.target) contact = true;
     const more = contact ? CONFIG.combat.holdContactExtra : 0;
-    const holdEngageRadius = CONFIG.combat.holdEngageRadius + extra + more;
+    // 튜토리얼 스크립트: 가만히 서서 싸우지 않는 적
+    const holdEngageRadius = this.passive ? 0 : CONFIG.combat.holdEngageRadius + extra + more;
     const holdLeash = CONFIG.combat.holdLeash + extra + more;
     const slots = this.slots;
 

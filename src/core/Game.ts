@@ -1,6 +1,9 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
 import { DefenseIgnoreDebug } from '../render/DefenseIgnoreDebug';
 import { ignoreStats } from '../combat/Melee';
+import { Tutorial, TutorialHost } from '../tutorial/Tutorial';
+import { CHAPTERS, ChapterDef } from '../tutorial/data';
+import { loadTutorialDone, markTutorialDone } from '../tutorial/progress';
 import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, UnitTypeId } from './config';
@@ -104,6 +107,8 @@ export class Game {
   private start0 = { blue: 0, red: 0 };
   /** 테스트 화면의 양측 손실 표시용 이름 */
   private sideNames = { blue: '', red: '' };
+  /** 진행 중인 튜토리얼 */
+  private tutorial: Tutorial | null = null;
   /** 테스트 시나리오 진행 중 (결과 화면 없음) */
   private scenario: ScenarioKind | null = null;
 
@@ -201,8 +206,73 @@ export class Game {
     this.phase = p;
     document.body.classList.toggle('phase-menu', p === 'menu' || p === 'result');
     this.settingsMenu.setLeave(
-      p === 'deploy' || p === 'battle' ? { label: p === 'battle' ? '전투 포기' : '메인 메뉴로', fn: () => this.leaveBattle() } : null,
+      p === 'deploy' || p === 'battle' ? { label: this.tutorial ? '튜토리얼 나가기' : p === 'battle' ? '전투 포기' : '메인 메뉴로', fn: () => this.leaveBattle() } : null,
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // 튜토리얼
+  // -------------------------------------------------------------------------
+
+  private showTutorialMenu() {
+    this.clearBattle();
+    this.setPhase('menu');
+    this.screens.hideBar();
+    this.screens.tutorialMenu(CHAPTERS, loadTutorialDone(), {
+      start: (id) => this.startTutorial(id),
+      back: () => this.showMainMenu(),
+    });
+  }
+
+  private startTutorial(id: number) {
+    const ch = CHAPTERS.find((c) => c.id === id);
+    if (!ch) return;
+    this.screens.hide();
+    this.clearBattle();
+    this.scenario = null;
+    this.stage = null;
+    this.screens.hideBar();
+    this.paused = false;
+    this.speed = 1;
+    this.toolbar.update(this.paused, this.speed, false);
+    this.cam.yaw = -Math.PI / 2 - 0.35;
+    const host: TutorialHost = {
+      scene: this.renderer.scene,
+      cam: this.cam,
+      units: () => this.battle.units,
+      selected: () => this.selected,
+      setSelection: (us) => this.setSelection(us),
+      mode: () => this.mode,
+      addUnit: (team, type, x, z, facing, size) => this.addUnit(team, type, x, z, facing, size),
+      removeUnit: (u) => {
+        this.setSelection(this.selected.filter((x) => x !== u));
+        this.battle.removeUnit(u);
+        this.flags.remove(u);
+      },
+      placeUnit: (u, x, z, facing) =>
+        u.teleportTo(formationFromCenter(x, z, facing, u.baseCols, u.aliveCount, u.type.spacingX, u.type.spacingZ)),
+      flagElement: (u) => this.flags.elementOf(u),
+      onEnd: (c, finished) => this.endTutorial(c, finished),
+    };
+    this.tutorial = new Tutorial(host, ch);
+    this.setPhase('battle');
+  }
+
+  private endTutorial(ch: ChapterDef, finished: boolean) {
+    if (!finished) {
+      this.showMainMenu();
+      return;
+    }
+    markTutorialDone(ch.id);
+    const next = CHAPTERS.find((c) => c.id === ch.id + 1);
+    this.clearBattle();
+    this.setPhase('menu');
+    this.screens.tutorialDone(ch, next ?? null, {
+      next: next ? () => this.startTutorial(next.id) : undefined,
+      campaign: next ? undefined : () => this.showIntro(STAGES[0]),
+      list: () => this.showTutorialMenu(),
+      menu: () => this.showMainMenu(),
+    });
   }
 
   private showMainMenu() {
@@ -224,6 +294,7 @@ export class Game {
         if (p && st) this.startDeploy(st, p.army);
       },
       free: () => this.startDeploy(null, FREE_ARMY),
+      tutorial: () => this.showTutorialMenu(),
       settings: () => this.settingsMenu.show(),
       scenario: (k) => this.startScenario(k),
       reset: () => {
@@ -254,6 +325,10 @@ export class Game {
   }
 
   private clearBattle() {
+    if (this.tutorial) {
+      this.tutorial.dispose();
+      this.tutorial = null;
+    }
     this.setSelection([]);
     this.battle.clear();
     this.flags.clear();
@@ -588,7 +663,7 @@ export class Game {
 
   /** 전투 종료 판정 → 2.5초 뒤 결과 */
   private checkEnd(dt: number) {
-    if (this.phase !== 'battle' || this.scenario) return;
+    if (this.phase !== 'battle' || this.scenario || this.tutorial) return;
     // 싸울 수 있는 부대 = 살아있고 패주 중이 아닌 부대
     const active = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && !u.routing).length;
     const anyAlive = (t: Team) => this.battle.unitsOf(t).some((u) => u.alive);
@@ -1032,6 +1107,7 @@ export class Game {
     this.cam.update(dt, this.input);
     this.cam.camera.updateMatrixWorld();
     // 일시정지/설정 메뉴 중엔 시간 정지 (카메라는 계속 움직임). 배속은 0.05초 단위로 나눠 계산.
+    const t0 = this.battle.time;
     if (!this.paused && !this.settingsMenu.open) {
       let left = dt * this.speed;
       while (left > 1e-6) {
@@ -1043,6 +1119,7 @@ export class Game {
         left -= step;
       }
     }
+    this.tutorial?.update(dt, this.battle.time - t0);
     if (this.phase === 'menu') this.cam.yaw += dt * 0.05; // 메뉴 배경: 천천히 회전
     if (this.phase === 'battle') {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);

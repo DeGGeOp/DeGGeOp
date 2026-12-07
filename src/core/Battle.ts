@@ -116,6 +116,24 @@ export class Battle implements UnitWorld, SoldierWorld {
     return u;
   }
 
+  /** 부대를 전장에서 없앰 (튜토리얼 단계 전환용) */
+  removeUnit(u: Unit) {
+    const keep = <T>(arr: T[], ok: (x: T) => boolean) => {
+      const k = arr.filter(ok);
+      arr.length = 0;
+      arr.push(...k);
+    };
+    const gone = new Set(u.soldiers);
+    // 남은 병사들이 사라진 병사를 계속 노리지 않게
+    for (const s of u.soldiers) s.alive = false;
+    u.aliveCount = 0;
+    for (const s of this.soldiers) if (s.target && gone.has(s.target)) s.target = null;
+    keep(this.units, (x) => x !== u);
+    keep(this.soldiers, (s) => !gone.has(s));
+    this.corpses = this.corpses.filter((s) => !gone.has(s));
+    keep(this.heads, (h) => !gone.has(h.owner));
+  }
+
   unitsOf(team: Team) {
     return this.units.filter((u) => u.team === team);
   }
