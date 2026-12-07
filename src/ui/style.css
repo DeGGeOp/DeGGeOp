@@ -1,0 +1,24 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #9fd3f5;
+  font-family: 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  user-select: none;
+}
+#app canvas { display: block; }
+#hud {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  padding: 10px 14px;
+  background: rgba(20, 24, 32, 0.62);
+  color: #f2f2f2;
+  font-size: 13px;
+  line-height: 1.55;
+  border-radius: 8px;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+#hud b { color: #ffd56a; }
+#hud .fps { color: #8ef59a; font-weight: 600; }
