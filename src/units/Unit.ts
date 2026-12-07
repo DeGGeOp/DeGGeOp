@@ -66,6 +66,10 @@ interface NavState {
   /** 개별 회전 중 (앵커 대기) / 경과 시간 */
   wheel: boolean;
   wheelT: number;
+  /** 재정비 exit 경과 시간 */
+  exitT: number;
+  /** 적과 붙은 채 큰 방향 전환이 필요 → 근접전 전환 요청 */
+  wantStand: boolean;
   /** 현재 대형 중심 (개별 회전 시작 위치) */
   cx: number;
   cz: number;
@@ -976,7 +980,7 @@ export class Unit {
    *  wheel:    앵커가 현재 대형 중심에서 새 방향으로 바로 바뀌고 멈춤 → 기병이 각자 감속·회전해 새 슬롯으로 →
    *            방향을 다 튼 비율(aligned)이 regroupRatio 이상이면 가속 시작.
    */
-  private navStep(n: NavState, tgt: Unit, dt: number, speedMul = 1, aligned = 1) {
+  private navStep(n: NavState, tgt: Unit, dt: number, speedMul = 1, aligned = 1, contact = false) {
     const nc = CONFIG.cavalryNav;
     const b = CONFIG.breakthrough;
     const walk = this.type.walkSpeed;
@@ -1013,29 +1017,46 @@ export class Unit {
       n.wheelT = 0;
       diff = 0;
     };
-    // 통과 방향 기준 적 진형 중심에서 얼마나 지나왔나
-    const relPast = (n.x - n.ex) * n.dx + (n.z - n.ez) * n.dz;
+    // 통과 방향 기준 (지금) 적 진형 중심에서 우리 대형 중심이 얼마나 지나왔나 — 적이 따라오면 더 달림
+    const relPast = (n.cx - tgt.center.x) * n.dx + (n.cz - tgt.center.z) * n.dz;
 
     if (n.wheel) {
       // 기병들이 각자 도는 중: 앵커는 대기, 다 돈 비율이 차면 출발
       n.wheelT += dt;
       if ((n.wheelT > 0.4 && aligned >= nc.regroupRatio) || n.wheelT > nc.regroupMaxTime) n.wheel = false;
+      // 도는 중 적이 들이닥침: 접근 중이면 근접전, 재정비 중이면 다시 빠져나감
+      if (contact && n.wheelT > 0.3) {
+        n.wheel = false;
+        if (n.mode === 'reform') {
+          n.phase = 'exit';
+          n.exitT = 0;
+          n.dx = Math.sin(n.heading);
+          n.dz = Math.cos(n.heading);
+        } else n.wantStand = true;
+      }
     } else if (n.mode === 'break') {
       n.breakT += dt;
       targetSpeed = vmax * eff;
       if ((n.breakT > 0.5 && relPast > n.edepth / 2 + n.depth * 0.5 + 3) || n.breakT > b.maxTime) {
         n.mode = 'reform';
         n.phase = 'exit';
+        n.exitT = 0;
         n.cd = b.cooldown;
       }
     } else if (n.mode === 'reform') {
       targetSpeed = walk * b.reformSpeed * eff;
       if (n.phase === 'exit') {
-        // 진형을 통과한 뒤 exitRun 만큼만 직진 → 각자 감속하며 적 쪽으로 회전
-        if (relPast > n.edepth / 2 + b.exitRun) {
+        // 진형을 통과한 뒤 exitRun 만큼만 직진 → 각자 감속하며 적 쪽으로 회전.
+        // 적과 붙어 있으면 돌지 않고 계속 빠져나감 (적에게 둘러싸인 채 도는 것 방지)
+        n.exitT += dt;
+        if (contact) targetSpeed = vmax * eff;
+        else if (relPast > n.edepth / 2 + n.depth / 2 + b.exitRun || n.exitT > b.exitMaxTime) {
           n.phase = 'hold';
           beginWheel(want);
         }
+      } else if (contact) {
+        // 재정비 중 적이 따라붙음: 기다리지 않고 바로 맞받아 돌격 (붙은 채면 근접전으로 이어짐)
+        n.mode = 'approach';
       } else if (Math.abs(diff) > nc.bigTurnAngle) beginWheel(want);
       else {
         cmd = steerTo(diff);
@@ -1047,8 +1068,11 @@ export class Unit {
       // 접근: 돌격 거리 안이면 전속력, 밖이면 걷기(달리기 켜면 달리기)
       const run = dist < CONFIG.cavalry.chargeDistance || this.running;
       targetSpeed = (run ? vmax : walk) * eff;
-      if (Math.abs(diff) > nc.bigTurnAngle) beginWheel(want);
-      else cmd = steerTo(diff); // 작은 방향 변화는 멈추지 않고 부드럽게
+      if (Math.abs(diff) > nc.bigTurnAngle) {
+        // 적과 붙은 채로 목표가 옆·뒤 → 도는 대신 그 자리 근접전
+        if (contact) n.wantStand = true;
+        else beginWheel(want);
+      } else cmd = steerTo(diff); // 작은 방향 변화는 멈추지 않고 부드럽게
     }
 
     // 맵 경계: 앞쪽 예상 지점이 경계 여유를 넘으면 맵 안쪽으로 조향 + 감속
@@ -1116,6 +1140,8 @@ export class Unit {
         phase: 'exit',
         wheel: false,
         wheelT: 0,
+        exitT: 0,
+        wantStand: false,
         cx: this.center.x,
         cz: this.center.z,
         cd: this.breakCooldown,
@@ -1155,7 +1181,13 @@ export class Unit {
     let turned = 0;
     for (const s of this.soldiers) if (s.alive && s.cavState === 0) turned++;
     const aligned = turned / Math.max(1, this.aliveCount);
-    this.navStep(n, tgt, dt, n.wheel ? 1 : lagMul, n.wheel ? aligned : 1);
+    // 적과 접촉 중인가 (대형 중심 근처 적 병사 수)
+    const contact = world.countNear(this.center.x, this.center.z, Math.max(8, depth * 0.6 + 4), this.team).enemy >= 3;
+    this.navStep(n, tgt, dt, n.wheel ? 1 : lagMul, n.wheel ? aligned : 1, contact);
+    if (n.wantStand) {
+      this.enterStandFight();
+      return;
+    }
     this.breakCooldown = n.cd;
     if (wasBreaking && n.mode !== 'break') this.breaking = false;
     this.chargeTimer = n.speed > this.type.walkSpeed * 1.5 ? CONFIG.cavalry.chargeSustain : 0;
