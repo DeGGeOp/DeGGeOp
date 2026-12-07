@@ -421,15 +421,16 @@ export class Game {
     const st = { ...this.settings };
     const qi = QUALITY_ORDER.indexOf(st.quality);
     if (qi > 0) st.quality = QUALITY_ORDER[qi - 1];
-    else if (st.ragdoll || st.maxCorpses > 80) {
+    else if (st.ragdoll || st.executions || st.maxCorpses > 80) {
       // 최저 품질에서도 느리면 연출을 줄인다
       st.ragdoll = false;
+      st.executions = false;
       st.maxCorpses = Math.min(st.maxCorpses, 80);
     } else return;
     this.settings = st;
     this.settingsMenu.sync(st);
     this.applySettings(); // 자동 조정은 저장하지 않음 (다음 실행 때 다시 판단)
-    toast(qi > 0 ? `프레임 저하 → 그래픽 품질 '${QUALITY_PRESETS[st.quality].label}'(으)로 낮춤` : '프레임 저하 → 래그돌/시체 수 줄임');
+    toast(qi > 0 ? `프레임 저하 → 그래픽 품질 '${QUALITY_PRESETS[st.quality].label}'(으)로 낮춤` : '프레임 저하 → 래그돌·킬 모션 끄고 시체 수 줄임');
   }
 
   private handleKeys() {

@@ -9,6 +9,7 @@ export interface GameSettings {
   autoQuality: boolean;
   ragdoll: boolean;
   decapitation: boolean;
+  executions: boolean;
   maxCorpses: number;
   edgeScroll: boolean;
   /** 카메라 이동 속도 배율 */
@@ -34,6 +35,7 @@ export function defaultSettings(): GameSettings {
     autoQuality: mobile,
     ragdoll: true,
     decapitation: true,
+    executions: true,
     maxCorpses: mobile ? 120 : 300,
     edgeScroll: !mobile,
     cameraSpeed: 1,
@@ -65,6 +67,7 @@ export function saveSettings(s: GameSettings) {
 export function applyGameplaySettings(s: GameSettings) {
   CONFIG.effects.ragdoll = s.ragdoll;
   CONFIG.effects.decapitation = s.decapitation;
+  CONFIG.effects.executions = s.executions;
   CONFIG.effects.maxCorpses = s.maxCorpses;
   CONFIG.render.lodScale = QUALITY_PRESETS[s.quality].lodScale;
 }

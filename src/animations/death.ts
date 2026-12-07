@@ -255,13 +255,15 @@ export class DeathMotion {
     pushX: number,
     pushZ: number,
     readonly ragdoll: boolean,
+    /** 사전 동작 생략 (처형 연출이 이미 그 역할을 한 경우) */
+    skipPre = false,
   ) {
     copyPose(startPose, this.start);
     copyPose(startPose, this.cur);
     const rnd = Math.random;
     this.stiffness = 45 + rnd() * 45;
     this.damping = 2 * Math.sqrt(this.stiffness) * (0.3 + rnd() * 0.3); // 감쇠비 0.3~0.6 → 살짝 출렁
-    this.preT = PRE_TIME[kind] * (0.85 + rnd() * 0.3);
+    this.preT = skipPre ? 0 : PRE_TIME[kind] * (0.85 + rnd() * 0.3);
     this.headless = kind === 'decapitated';
 
     // 쓰러지는 축/방향 결정

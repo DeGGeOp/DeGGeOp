@@ -142,6 +142,8 @@ export const CONFIG = {
     maxHitChance: 0.92,
     /** 공격 애니메이션 길이 (초), 0.5 지점에 타격 판정 */
     attackAnimTime: 0.75,
+    /** 킬 모션(처형): 마무리 일격 시 발동 확률, 동시 재생 최대 수 */
+    execution: { chance: 0.12, maxActive: 3 },
   },
   /** 시체가 남아있는 시간 (초) → 이후 땅으로 가라앉아 사라짐 */
   corpseTime: 35,
@@ -155,6 +157,8 @@ export const CONFIG = {
     decapitation: true,
     /** 동시에 남는 최대 시체 수 (넘으면 오래된 것부터 가라앉음) */
     maxCorpses: 300,
+    /** 킬 모션(처형 연출) */
+    executions: true,
   },
   /** 렌더 품질 (설정 메뉴에서 변경) */
   render: {

@@ -115,6 +115,7 @@ export class SettingsMenu {
           <section>
             <h3>전투 연출</h3>
             ${chk('ragdoll', '래그돌 사망', '관절이 흐느적거리며 쓰러짐')}
+            ${chk('executions', '킬 모션 (처형 연출)', '마무리 일격 때 가끔 특별한 연출 (카메라 근처)')}
             ${chk('decapitation', '머리 분리 사망', '마네킹 머리가 떨어져 굴러감 (피 없음)')}
             <label class="st-row"><span>최대 시체 수<small>넘으면 오래된 시체부터 땅으로 가라앉음</small></span>
               <span class="st-range"><input type="range" min="50" max="600" step="10" data-r="maxCorpses" value="${s.maxCorpses}"><em>${s.maxCorpses}</em></span></label>

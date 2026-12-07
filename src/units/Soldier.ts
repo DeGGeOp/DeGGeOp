@@ -3,7 +3,8 @@ import { CONFIG, UnitTypeConfig } from '../core/config';
 import { getHeight } from '../core/Terrain';
 import { pickAttack } from '../animations/attacks';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
-import { chooseDeath, DeathCause, DeathMotion } from '../animations/death';
+import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
+import { ExecutionDef, executionStats, ExecutionState } from '../animations/executions';
 import { COMBAT_FIDGETS, FIDGETS, pickFrom } from '../animations/idle';
 import { guardPose, idlePose, runPose, supportPose, walkPose, WeaponStance } from '../animations/locomotion';
 import { applyHitReaction, defenseClip } from '../animations/reactions';
@@ -27,7 +28,15 @@ export interface SoldierWorld {
   allyBetween(s: Soldier, t: Soldier): boolean;
 }
 
-type ActionKind = 'attack' | 'defend' | 'fidget';
+type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec';
+
+/** 사망 방식 강제 (처형 연출 등) */
+export interface DieOptions {
+  kind?: DeathKind;
+  skipPre?: boolean;
+  /** 머리가 날아갈 방향 (월드) */
+  headDir?: [number, number];
+}
 
 /** 머리 분리 사망 시 호출 (Battle이 떨어진 머리 오브젝트를 만든다) */
 export type DecapHandler = (s: Soldier, pushX: number, pushZ: number) => void;
@@ -119,6 +128,11 @@ export class Soldier {
   /** 시체가 가라앉기 시작한 시각 (-1 = 아직) */
   sinkT = -1;
 
+  // --- 킬 모션 (처형) ---
+  exec: ExecutionState | null = null;
+  execRole: 'attacker' | 'victim' | null = null;
+  execPartner: Soldier | null = null;
+
   constructor(
     readonly unit: Unit,
     readonly team: Team,
@@ -163,7 +177,7 @@ export class Soldier {
   }
 
   takeHit(damage: number, from: Soldier, knockback = 0, cause: DeathCause = 'melee') {
-    if (!this.alive) return;
+    if (!this.alive || this.execRole === 'victim') return; // 처형당하는 중엔 다른 공격 무시
     this.hp -= damage;
     // 피격 반응: 맞은 방향으로 휘청 + 뒤로 밀림
     [this.hitLX, this.hitLZ] = this.localDir(from);
@@ -175,14 +189,14 @@ export class Soldier {
     this.knockVX += (dx / d) * push;
     this.knockVZ += (dz / d) * push;
     if (knockback > 1) this.cooldown = Math.max(this.cooldown, 0.6); // 밀치기: 잠깐 경직
-    // 방어/잔동작 중이었다면 끊김
-    if (this.actionKind !== 'attack') this.action.stop();
+    // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
+    if (this.actionKind !== 'attack' && this.actionKind !== 'exec') this.action.stop();
     if (this.hp <= 0) this.die(from, cause, knockback);
   }
 
   /** 공격을 막거나 피했을 때 */
   onDefended(from: Soldier) {
-    if (!this.alive || this.attacking) return;
+    if (!this.alive || this.attacking || this.exec) return;
     const [, lz] = this.localDir(from);
     // 앞쪽에서 온 공격이면 무기별 방어 모션, 아니면 피하기
     const clip = lz < -0.2 ? defenseClip(this.stance) : defenseClip('none');
@@ -195,8 +209,9 @@ export class Soldier {
     this.knockVZ += (dz / d) * 0.5;
   }
 
-  die(from: Soldier | null, cause: DeathCause = 'melee', knockback = 0) {
+  die(from: Soldier | null, cause: DeathCause = 'melee', knockback = 0, opts: DieOptions = {}) {
     if (!this.alive) return;
+    if (this.exec) this.abortExecution();
     this.alive = false;
     this.hp = 0;
     this.deathT = 0;
@@ -219,9 +234,12 @@ export class Soldier {
       pz = dz / d;
     }
     const fx = CONFIG.effects;
-    const kind = chooseDeath(cause, lz, knockback, fx.decapitation);
-    this.death = new DeathMotion(kind, this.pose, lx, lz, px, pz, fx.ragdoll);
-    if (kind === 'decapitated') Soldier.onDecapitate?.(this, px, pz);
+    const kind = opts.kind ?? chooseDeath(cause, lz, knockback, fx.decapitation);
+    this.death = new DeathMotion(kind, this.pose, lx, lz, px, pz, fx.ragdoll, opts.skipPre);
+    if (kind === 'decapitated') {
+      const [hx, hz] = opts.headDir ?? [px, pz];
+      Soldier.onDecapitate?.(this, hx, hz);
+    }
     this.knockVX *= 0.5;
     this.knockVZ *= 0.5;
     this.unit.onSoldierDied(this);
@@ -268,6 +286,11 @@ export class Soldier {
         this.position.y = getHeight(this.position.x, this.position.z) - (this.sinkT / CONFIG.corpseSinkTime) * 0.6;
         if (this.sinkT >= CONFIG.corpseSinkTime) this.visible = false;
       }
+      return;
+    }
+
+    if (this.exec) {
+      this.updateExecution(dt, poseNow);
       return;
     }
 
@@ -387,6 +410,159 @@ export class Soldier {
     const stride = THREE.MathUtils.lerp(WALK_STRIDE, RUN_STRIDE, wRun);
     this.phase += (step / stride) * Math.PI * 2;
     if (poseNow) this.composePose(wRun);
+  }
+
+  // -------------------------------------------------------------------------
+  // 킬 모션 (처형)
+  // -------------------------------------------------------------------------
+
+  /** 이 병사(공격자)가 victim 을 처형하기 시작 */
+  beginExecution(victim: Soldier, def: ExecutionDef) {
+    let ux = victim.position.x - this.position.x;
+    let uz = victim.position.z - this.position.z;
+    const d = Math.hypot(ux, uz);
+    if (d < 1e-4) {
+      ux = Math.sin(this.heading);
+      uz = Math.cos(this.heading);
+    } else {
+      ux /= d;
+      uz /= d;
+    }
+    const e: ExecutionState = {
+      def,
+      t: 0,
+      killed: false,
+      mx: (this.position.x + victim.position.x) / 2,
+      mz: (this.position.z + victim.position.z) / 2,
+      ux,
+      uz,
+      ax0: this.position.x,
+      az0: this.position.z,
+      vx0: victim.position.x,
+      vz0: victim.position.z,
+    };
+    for (const [s, role, partner, clip] of [
+      [this, 'attacker', victim, def.attacker],
+      [victim, 'victim', this, def.victim],
+    ] as const) {
+      s.exec = e;
+      s.execRole = role;
+      s.execPartner = partner;
+      s.action.play(clip, 1);
+      s.actionKind = 'exec';
+      s.attackTarget = null;
+      s.knockVX = s.knockVZ = 0;
+      s.hitT = -1;
+      s.speed = 0;
+    }
+    victim.hp = 0; // 이미 죽은 것과 같음 (연출이 끝나면 사망)
+    victim.target = null;
+    this.target = victim;
+    executionStats.active++;
+    executionStats.total++;
+  }
+
+  private updateExecution(dt: number, poseNow: boolean) {
+    const e = this.exec!;
+    const def = e.def;
+    const attacker = this.execRole === 'attacker';
+    if (attacker) e.t += dt;
+    const t = e.t;
+    // 처음 0.22초 동안 정해진 간격으로 마주 보게 정렬
+    const align = EASE.inOut(Math.min(1, t / 0.22));
+    let tx: number;
+    let tz: number;
+    let up = 0;
+    let face: number;
+    if (attacker) {
+      const f = def.attackerRoot?.(t) ?? 0;
+      tx = e.mx - e.ux * (def.dist / 2 - f);
+      tz = e.mz - e.uz * (def.dist / 2 - f);
+      this.position.x = e.ax0 + (tx - e.ax0) * align;
+      this.position.z = e.az0 + (tz - e.az0) * align;
+      face = Math.atan2(e.ux, e.uz);
+    } else {
+      const r = def.victimRoot?.(t) ?? { back: 0, up: 0 };
+      tx = e.mx + e.ux * (def.dist / 2 + r.back);
+      tz = e.mz + e.uz * (def.dist / 2 + r.back);
+      this.position.x = e.vx0 + (tx - e.vx0) * align;
+      this.position.z = e.vz0 + (tz - e.vz0) * align;
+      up = r.up;
+      face = Math.atan2(-e.ux, -e.uz);
+    }
+    this.heading = turnTowards(this.heading, face, 14 * dt);
+    this.position.y = getHeight(this.position.x, this.position.z) + up;
+    this.speed = 0;
+    this.knockVX = this.knockVZ = 0;
+    this.action.advance(dt);
+    if (this.hitT >= 0) {
+      this.hitT += dt;
+      if (this.hitT > 0.6) this.hitT = -1;
+    }
+    if (poseNow) this.composePose(0);
+
+    if (!attacker) return;
+    // 사망 순간
+    if (!e.killed && t >= def.killTime) this.killExecutionVictim();
+    // 연출 끝 → 일반 전투로 복귀
+    if (t >= def.attacker.duration) this.endExecution();
+  }
+
+  private killExecutionVictim() {
+    const e = this.exec!;
+    const v = this.execPartner!;
+    const def = e.def;
+    e.killed = true;
+    v.exec = null;
+    v.execRole = null;
+    v.execPartner = null;
+    v.action.stop();
+    v.actionKind = null;
+    let headDir: [number, number] | undefined;
+    if (def.headSide) {
+      // 공격자 기준 왼쪽(가로베기가 끝나는 쪽) + 약간 앞으로
+      const lx = Math.cos(this.heading) * def.headSide + e.ux * 0.5;
+      const lz = -Math.sin(this.heading) * def.headSide + e.uz * 0.5;
+      const l = Math.hypot(lx, lz) || 1;
+      headDir = [lx / l, lz / l];
+    }
+    const kind = def.death[Math.floor(Math.random() * def.death.length)];
+    v.die(this, 'melee', 0, { kind, skipPre: def.skipPre, headDir });
+    v.knockVX = e.ux * def.push;
+    v.knockVZ = e.uz * def.push;
+  }
+
+  private endExecution() {
+    this.exec = null;
+    this.execRole = null;
+    this.execPartner = null;
+    if (this.actionKind === 'exec') {
+      this.action.stop();
+      this.actionKind = null;
+    }
+    this.cooldown = 0.4 + Math.random() * 0.4;
+    executionStats.active--;
+  }
+
+  /** 처형 도중 한쪽이 죽거나 중단될 때 */
+  private abortExecution() {
+    const e = this.exec!;
+    const p = this.execPartner;
+    const wasAttacker = this.execRole === 'attacker';
+    this.exec = null;
+    this.execRole = null;
+    this.execPartner = null;
+    this.action.stop();
+    this.actionKind = null;
+    executionStats.active--;
+    if (!p || p.exec !== e) return;
+    p.exec = null;
+    p.execRole = null;
+    p.execPartner = null;
+    p.action.stop();
+    p.actionKind = null;
+    // 공격자가 먼저 죽으면 희생자도 (이미 치명상) 그대로 쓰러짐
+    if (wasAttacker && !e.killed) p.die(this);
   }
 
   private applyKnock(dt: number) {

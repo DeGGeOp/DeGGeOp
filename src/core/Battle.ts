@@ -89,7 +89,7 @@ export class Battle implements UnitWorld, SoldierWorld {
     let best: Soldier | null = null;
     let bestScore = Infinity;
     this.hash.query(x, z, r, (t) => {
-      if (!t.alive || t.team === s.team) return;
+      if (!t.alive || t.team === s.team || t.execRole === 'victim') return;
       const others = t.attackerCount - (s.target === t ? 1 : 0);
       if (others >= cap) return;
       const sc = this.targetScore(s, t);
@@ -168,7 +168,7 @@ export class Battle implements UnitWorld, SoldierWorld {
     const r = CONFIG.movement.separationRadius;
     const r2 = r * r;
     for (const a of this.soldiers) {
-      if (!a.alive) continue;
+      if (!a.alive || a.exec) continue; // 처형 중인 둘은 위치가 연출로 고정됨
       this.hash.query(a.position.x, a.position.z, r, (b) => {
         if (b === a || !b.alive) return;
         const dx = a.position.x - b.position.x;
@@ -184,6 +184,11 @@ export class Battle implements UnitWorld, SoldierWorld {
         const k = ((r - d) / d) * (a.team !== b.team ? 0.5 : 0.35);
         a.position.x += dx * k;
         a.position.z += dz * k;
+        if (b.exec) {
+          a.position.x += dx * k;
+          a.position.z += dz * k;
+          return;
+        }
         b.position.x -= dx * k;
         b.position.z -= dz * k;
       });
