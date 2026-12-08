@@ -757,7 +757,7 @@ export class Unit {
   }
 
   get isCavalry() {
-    return this.type.id === 'cavalry';
+    return this.type.cls === 'cavalry';
   }
 
   // -------------------------------------------------------------------------
@@ -766,12 +766,12 @@ export class Unit {
 
   /** 이 병과의 특수능력 (없으면 null → '준비 중') */
   get ability(): 'spearWall' | 'wedge' | null {
-    return this.type.id === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
+    return this.type.cls === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
   }
 
   /** 창벽진 진행도 (창병만) */
   get wallP() {
-    return this.type.id === 'spear' ? this.abilityP : 0;
+    return this.type.cls === 'spear' ? this.abilityP : 0;
   }
 
   /** 쐐기대형 진행도 (기병만) */
@@ -781,7 +781,7 @@ export class Unit {
 
   /** 창벽진이 켜져 있거나 창을 거두는 중 → 이동·방향 전환 불가 */
   get immobile() {
-    return this.type.id === 'spear' && (this.abilityOn || this.abilityP > 0);
+    return this.type.cls === 'spear' && (this.abilityOn || this.abilityP > 0);
   }
 
   /** 특수능력 켜기/끄기 */

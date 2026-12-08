@@ -13,7 +13,7 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
   const att = a.shooter;
   const r = att.type.ranged;
   if (!r || !def.alive) return;
-  if (def.stance === 'sword') {
+  if (def.shielded) {
     const hv = Math.hypot(a.vx, a.vz) || 1;
     // 화살이 날아오는 방향과 병사 정면의 내적 (> 0 이면 정면에서 옴)
     const front = -(a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / hv;
@@ -24,7 +24,7 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
     }
   }
   if (Math.random() < def.unit.stats.defense / c.armorDivisor) return;
-  const bonus = att.type.bonusVs[def.type.id] ?? 1;
+  const bonus = att.type.bonusVs[def.type.cls] ?? 1;
   // 등 뒤로 날아온 화살은 더 아픔
   const fromBehind = (a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / (Math.hypot(a.vx, a.vz) || 1) > 0.5;
   // 창벽진: 움직이지 못하고 빽빽이 모여 있어 화살에 취약

@@ -66,7 +66,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
 
   const c = CONFIG.combat;
   const m = CONFIG.momentum;
-  const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.id] ?? 0.3);
+  const kType = att.stance === 'dagger' ? m.factor.archer : (m.factor[att.type.cls] ?? 0.3);
   // 돌진력: 지형(숲·습지·여울에서 약해짐) × 내리막 보너스
   let momK = kType * mom * att.chargeMul * (att.mounted ? CONFIG.cavalry.cavalryChargeMultiplier * (1 + CONFIG.abilities.wedge.chargeDamage * att.unit.wedgeP) : 1);
 
@@ -112,7 +112,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
     def.onDefended(att);
     return;
   }
-  const bonus = att.type.bonusVs[def.type.id] ?? 1;
+  const bonus = att.type.bonusVs[def.type.cls] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
   let dmg = att.type.damage * att.unit.stats.damageMul * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * att.unit.ambushMul * def.unit.hitTakenMul * (1 + momK) * (0.85 + Math.random() * 0.3);
   if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);

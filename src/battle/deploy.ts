@@ -53,11 +53,11 @@ export function autoPlacements(army: { type: UnitTypeId; size: number }[], zone:
       front -= d + 5;
     }
   };
-  const inf = items.filter((it) => !it.t.ranged && it.t.id !== 'cavalry');
+  const inf = items.filter((it) => !it.t.ranged && it.t.cls !== 'cavalry');
   const arch = items.filter((it) => it.t.ranged);
-  const cav = items.filter((it) => it.t.id === 'cavalry');
+  const cav = items.filter((it) => it.t.cls === 'cavalry');
   // 보병 정렬: 창병-검병 교차, 가운데에 검병
-  inf.sort((a, b) => (a.t.id === b.t.id ? 0 : a.t.id === 'sword' ? -1 : 1));
+  inf.sort((a, b) => (a.t.cls === b.t.cls ? 0 : a.t.cls === 'sword' ? -1 : 1));
   const order: Item[] = [];
   inf.forEach((u, k) => (k % 2 === 0 ? order.push(u) : order.unshift(u)));
   placeRows(order);

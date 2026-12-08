@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Materials, Team, teamMaterial } from './Materials';
 import { Pose } from './Pose';
-import { createBow, createDagger, createLance, createShield, createSpear, createSword, WeaponType } from './Weapons';
+import { createAxe, createBow, createDagger, createLance, createPitchfork, createShield, createSickle, createSpear, createSword, WeaponType } from './Weapons';
+import type { UnitLook, WeaponModel } from '../core/config';
 
 /**
  * 졸라맨 리그 (Group 계층 기반) — 둥글통통한 마네킹 스타일.
@@ -94,6 +95,38 @@ const G = {
   band: new THREE.TorusGeometry(HEAD_R * 0.99, 0.014, 5, 24).rotateX(Math.PI / 2),
 };
 
+/** 농민 조끼: 몸통보다 조금 큰 서양배 껍데기, 앞(+Z)이 트여 있음 */
+function vestGeometry() {
+  const prof: [number, number][] = [
+    [0.236, 0.02],
+    [0.24, 0.13],
+    [0.222, 0.23],
+    [0.2, 0.32],
+    [0.172, 0.4],
+  ];
+  const gap = 0.75; // 앞 트임 폭 (라디안)
+  const g = new THREE.LatheGeometry(
+    prof.map(([r, y]) => new THREE.Vector2(r, y)),
+    16,
+    gap / 2,
+    Math.PI * 2 - gap,
+  );
+  g.scale(1, 1, 0.88);
+  return g;
+}
+
+/** 농민군 외형용 공유 지오메트리 */
+const PG = {
+  hatBrim: new THREE.CylinderGeometry(HEAD_R * 1.75, HEAD_R * 1.85, 0.025, 20),
+  hatCrown: new THREE.CylinderGeometry(HEAD_R * 0.62, HEAD_R * 0.86, 0.15, 16),
+  hatBand: new THREE.CylinderGeometry(HEAD_R * 0.87, HEAD_R * 0.89, 0.04, 16, 1, true),
+  vest: vestGeometry(),
+  /** 등에 덧댄 천 조각 */
+  patch: new THREE.PlaneGeometry(0.13, 0.11),
+  /** 허리에 두른 천 (팀 색 띠 대신 너덜한 끈) */
+  sash: new THREE.TorusGeometry(0.226, 0.026, 5, 20).scale(1, 1, 0.86).rotateX(Math.PI / 2),
+};
+
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = true;
@@ -130,7 +163,14 @@ export class Stickman {
   weapon: WeaponType | null = null;
   private weaponObjs: THREE.Object3D[] = [];
 
-  constructor(readonly team: Team) {
+  /**
+   * look: 외형 (없으면 정규군), variant: 같은 외형 안에서 조금씩 다른 모양 (조끼 색 등, 0 또는 1)
+   */
+  constructor(
+    readonly team: Team,
+    readonly look?: UnitLook,
+    readonly variant = 0,
+  ) {
     const body = Materials.body;
     // (torsoMesh 는 아래에서 할당)
     const tm = teamMaterial(team);
@@ -142,13 +182,30 @@ export class Stickman {
     this.torso = joint('torso', this.pelvis, 0, 0, 0);
     this.torsoMesh = part(G.torso, body, this.torso);
     part(G.belt, tm, this.torsoMesh).position.y = 0.04;
+    if (look === 'peasant') {
+      // 조끼 (갈색 / 바랜 파랑) + 등에 덧댄 천 조각
+      part(PG.vest, variant ? Materials.clothBlue : Materials.clothBrown, this.torsoMesh);
+      const p = part(PG.patch, Materials.patch, this.torsoMesh);
+      p.position.set(variant ? 0.05 : -0.06, variant ? 0.24 : 0.14, -0.212);
+      p.rotation.set(0, Math.PI, variant ? 0.3 : -0.2);
+    }
 
     // 머리: 목 없이 몸통 위에 바로 + 팀 색 머리띠
     this.head = joint('head', this.torso, 0, HEAD_Y, 0);
     part(G.head, body, this.head);
-    const band = part(G.band, tm, this.head);
-    band.position.y = HEAD_R * 0.3;
-    band.rotation.x = -0.15;
+    if (look === 'peasant') {
+      // 밀짚모자 (팀 색 띠로 진영 구분) — 머리 위에 살짝 기울여 씀
+      const hat = joint('hat', this.head, 0, HEAD_R * 0.62, -0.01);
+      hat.rotation.x = -0.12 + (variant ? 0.08 : 0);
+      hat.rotation.z = variant ? 0.06 : -0.05;
+      part(PG.hatBrim, Materials.straw, hat);
+      part(PG.hatCrown, Materials.strawDark, hat).position.y = 0.085;
+      part(PG.hatBand, tm, hat).position.y = 0.04;
+    } else {
+      const band = part(G.band, tm, this.head);
+      band.position.y = HEAD_R * 0.3;
+      band.rotation.x = -0.15;
+    }
 
     // 팔: 어깨 구체로 몸통과 이음매를 메움
     this.shoulderL = joint('shoulderL', this.torso, SHOULDER_W, SHOULDER_Y, 0);
@@ -193,10 +250,25 @@ export class Stickman {
     return this.weapon === 'lance' ? (this.weaponObjs[0] ?? null) : null;
   }
 
-  setWeapon(type: WeaponType | null) {
+  setWeapon(type: WeaponType | null, model?: WeaponModel) {
     for (const o of this.weaponObjs) o.removeFromParent();
     this.weaponObjs = [];
     this.weapon = type;
+    if (type === 'spear' && model === 'pitchfork') {
+      const fork = createPitchfork();
+      fork.rotation.x = -0.15;
+      this.handR.add(fork);
+      this.weaponObjs.push(fork);
+      return;
+    }
+    if (type === 'sword' && model === 'farmTool') {
+      // 방패 없이 낫 또는 도끼 (variant)
+      const tool = this.variant ? createAxe() : createSickle();
+      tool.rotation.x = -0.25;
+      this.handR.add(tool);
+      this.weaponObjs.push(tool);
+      return;
+    }
     switch (type) {
       case 'sword': {
         const sword = createSword();

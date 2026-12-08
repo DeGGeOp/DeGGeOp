@@ -127,3 +127,61 @@ export function createBow(): THREE.Group {
   g.add(arc, str, grip);
   return g;
 }
+
+// ---------------------------------------------------------------------------
+// 농민군 농기구
+// ---------------------------------------------------------------------------
+
+/** 쇠스랑: 창과 같은 자세 (팔뚝 방향 -Y 로 뻗음). 자루 + 가로대 + 갈퀴 3개 */
+export function createPitchfork(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'pitchfork';
+  const len = 2.25;
+  const base = -len * 0.18;
+  const shaft = mesh(new THREE.CylinderGeometry(0.022, 0.024, len, 6), Materials.wood);
+  shaft.position.y = base;
+  const end = base - len / 2;
+  const bar = mesh(new THREE.BoxGeometry(0.26, 0.035, 0.03), Materials.iron);
+  bar.position.y = end - 0.01;
+  g.add(shaft, bar);
+  for (const x of [-0.11, 0, 0.11]) {
+    const tine = mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.32, 4), Materials.iron);
+    tine.position.set(x, end - 0.17, 0);
+    const tip = mesh(new THREE.ConeGeometry(0.01, 0.06, 4), Materials.iron);
+    tip.rotation.x = Math.PI;
+    tip.position.set(x, end - 0.36, 0);
+    g.add(tine, tip);
+  }
+  return g;
+}
+
+/** 낫: 짧은 나무 손잡이 + 끝에서 바깥(+X)으로 휘는 날. 검처럼 +Z 방향 */
+export function createSickle(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'sickle';
+  const grip = mesh(new THREE.CylinderGeometry(0.024, 0.026, 0.42, 6), Materials.wood);
+  grip.rotation.x = Math.PI / 2;
+  grip.position.z = 0.1;
+  // 날: 반원 고리 일부 (XZ 평면), 손잡이 끝에서 시작해 앞·바깥으로 굽음
+  const blade = mesh(new THREE.TorusGeometry(0.2, 0.022, 4, 14, Math.PI * 1.05), Materials.iron);
+  blade.rotation.x = Math.PI / 2;
+  blade.scale.set(1, 1, 0.35);
+  blade.position.set(0.2, 0, 0.31);
+  g.add(grip, blade);
+  return g;
+}
+
+/** 도끼: 나무 자루 + 쐐기 모양 쇠 머리 (날이 +X). 검처럼 +Z 방향 */
+export function createAxe(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'axe';
+  const handle = mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.72, 6), Materials.wood);
+  handle.rotation.x = Math.PI / 2;
+  handle.position.z = 0.22;
+  const head = mesh(new THREE.BoxGeometry(0.2, 0.04, 0.12), Materials.iron);
+  head.position.set(0.08, 0, 0.52);
+  const edge = mesh(new THREE.BoxGeometry(0.03, 0.025, 0.2), Materials.iron);
+  edge.position.set(0.18, 0, 0.52);
+  g.add(handle, head, edge);
+  return g;
+}

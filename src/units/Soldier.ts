@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG, cavSpeedForRadius, cavTurnRadius, UnitTypeConfig } from '../core/config';
+import { CONFIG, cavSpeedForRadius, cavTurnRadius, hasShield, UnitTypeConfig } from '../core/config';
 import { cellIndex, cellSlope, cellSlopeAlong, cellType, isImpassable, slopeAlong, terrainInfo } from '../core/Terrain';
 import { avoidSteer, groundHeight, hitInfo, resolveCircle, smallRockHeight, steerOut } from '../core/Obstacles';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
@@ -163,6 +163,8 @@ export class Soldier {
 
   // --- 개체 차이 (똑같이 움직이지 않게) ---
   readonly seed = Math.random();
+  /** 외형 변형 (농민군 조끼 색·무기 모양 등, 0 또는 1) */
+  readonly variant = Math.random() < 0.5 ? 0 : 1;
   /** 애니메이션 속도 ±15% */
   readonly animSpeed = 0.85 + Math.random() * 0.3;
   get phaseSeed() {
@@ -248,8 +250,13 @@ export class Soldier {
     this.stance = type.weapon;
     this.weapon = type.weapon;
     this.ammo = type.ranged?.ammo ?? 0;
-    this.mounted = type.id === 'cavalry';
+    this.mounted = type.cls === 'cavalry';
     if (this.mounted) this.riderLift = SADDLE_LIFT;
+  }
+
+  /** 방패를 들고 있음 (검 자세 + 방패 있는 병과) — 정면 화살 막기·방패막기 동작 */
+  get shielded() {
+    return this.stance === 'sword' && hasShield(this.type);
   }
 
   get target(): Soldier | null {
@@ -271,7 +278,7 @@ export class Soldier {
 
   /** 화살 명중 판정용 몸 높이 */
   get bodyHeight() {
-    return (this.type.id === 'cavalry' ? 2.7 : 1.75) * this.scaleH;
+    return (this.type.cls === 'cavalry' ? 2.7 : 1.75) * this.scaleH;
   }
 
   /** 근접 공격이 닿는 중심 간 거리 (상대 몸 크기 고려, 말은 큼) */
@@ -478,12 +485,12 @@ export class Soldier {
       // 소리: 정면이면 방패(검병) 또는 무기로 막음, 그 밖은 피함(소리 없음)
       const [, fz] = this.localDir(from);
       const front = fz < -0.2 || arrow;
-      sfx.defended(this, front && this.stance === 'sword', front && !arrow && this.stance !== 'none', arrow);
+      sfx.defended(this, front && this.shielded, front && !arrow && this.stance !== 'none', arrow);
     }
     if (this.attacking || this.exec || this.actionKind === 'down') return;
     const [, lz] = this.localDir(from);
     // 앞쪽에서 온 공격이면 무기별 방어 모션, 아니면 피하기
-    const clip = lz < -0.2 ? defenseClip(this.stance) : defenseClip('none');
+    const clip = lz < -0.2 ? defenseClip(this.stance === 'sword' && !this.shielded ? 'none' : this.stance) : defenseClip('none');
     this.action.play(clip, this.animSpeed);
     this.actionKind = 'defend';
     const dx = this.position.x - from.position.x;

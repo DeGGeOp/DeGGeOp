@@ -7,7 +7,7 @@ import { LooseHead } from '../units/LooseHead';
 import { HorseRig } from '../units/Horse';
 import { createPose } from '../units/Pose';
 import { idlePose, seatPose } from '../animations/locomotion';
-import { CONFIG } from '../core/config';
+import { CONFIG, UnitLook, WeaponModel } from '../core/config';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -105,12 +105,15 @@ export class SoldierRenderer {
     });
   }
 
-  private getTemplate(team: Team, weapon: WeaponType, ghost = false): Template {
-    const key = team + '|' + weapon + (ghost ? '|ghost' : '');
+  /**
+   * 템플릿 = 팀 × 무기 × (무기 모양) × (외형·변형). 농민군처럼 외형이 다른 병과는 따로 만든다.
+   */
+  private getTemplate(team: Team, weapon: WeaponType, ghost = false, look?: UnitLook, variant = 0, model?: WeaponModel): Template {
+    const key = team + '|' + weapon + '|' + (model ?? '') + '|' + (look ?? '') + (look ? variant : '') + (ghost ? '|ghost' : '');
     let t = this.templates.get(key);
     if (!t) {
-      const rig = new Stickman(team);
-      rig.setWeapon(weapon);
+      const rig = new Stickman(team, look, variant);
+      rig.setWeapon(weapon, model);
       if (ghost) this.ghostify(rig.root);
       const parts: Template['parts'] = [];
       rig.root.traverse((o) => {
@@ -201,7 +204,9 @@ export class SoldierRenderer {
         this.pushParts(h.parts);
       }
 
-      const t = this.getTemplate(s.team, s.weapon, ghost);
+      const ty = s.type;
+      // 궁병 단검 전환 등 기본 무기가 아닐 때는 무기 모양을 쓰지 않음
+      const t = this.getTemplate(s.team, s.weapon, ghost, ty.look, ty.look ? s.variant : 0, s.weapon === ty.weapon ? ty.model : undefined);
       const root = t.rig.root;
       root.position.copy(s.position);
       root.position.y += s.riderLift;

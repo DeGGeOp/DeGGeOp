@@ -6,13 +6,14 @@ import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import type { Unit } from '../units/Unit';
 import { BattleCtx, BattleSetup, down, nearestUnit, Placement } from './BattleSetup';
 
-export type TestCategory = 'cavalry' | 'ability' | 'terrain' | 'morale' | 'tech' | 'perf';
+export type TestCategory = 'cavalry' | 'ability' | 'terrain' | 'morale' | 'tech' | 'faction' | 'perf';
 export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
   { id: 'cavalry', label: '기병' },
   { id: 'ability', label: '특수능력' },
   { id: 'terrain', label: '지형' },
   { id: 'morale', label: '보병·사기' },
   { id: 'tech', label: '테크' },
+  { id: 'faction', label: '진영' },
   { id: 'perf', label: '성능·사운드' },
 ];
 

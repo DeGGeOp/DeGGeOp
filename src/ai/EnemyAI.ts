@@ -159,11 +159,11 @@ export class EnemyAI {
         }
         continue;
       }
-      const bonus = u.type.bonusVs[f.type.id] ?? 1;
+      const bonus = u.type.bonusVs[f.type.cls] ?? 1;
       s -= (bonus - 1) * 25; // 상성 좋으면 가산
-      const theirs = f.type.bonusVs[u.type.id] ?? 1;
+      const theirs = f.type.bonusVs[u.type.cls] ?? 1;
       s += (theirs - 1) * 25; // 상성 나쁘면 감점
-      if (avoidSpears && f.type.id === 'spear') s += 60;
+      if (avoidSpears && f.type.cls === 'spear') s += 60;
       // 기병: 돌격이 안 먹히는 지형(숲·습지·여울)의 적은 피함
       if (u.isCavalry && terrainInfo(f.terrainType).charge < CONFIG.terrain.breakthroughMinCharge) s += 70;
       // 고지의 적은 덜 매력적
@@ -199,7 +199,7 @@ export class EnemyAI {
     const memo = this.m(u);
     if (u.fightingCount > 0) return;
     // 창병: 다가오는 적 기병에 창벽 (쉬움은 안 함, 어려움은 창벽진까지)
-    if (u.type.id === 'spear' && this.difficulty !== 'easy' && !(u.order === 'attack' && u.engaged)) {
+    if (u.type.cls === 'spear' && this.difficulty !== 'easy' && !(u.order === 'attack' && u.engaged)) {
       const cav = foes.filter((f) => f.isCavalry && dist(f, u) < 38).sort((a, b) => dist(a, u) - dist(b, u))[0];
       if (this.difficulty === 'hard' && u.ability === 'spearWall') {
         // 기병이 정면 쪽에서 오면 창벽진, 기병이 없어지면 해제
@@ -275,7 +275,7 @@ export class EnemyAI {
       return;
     }
     const archers = foes.filter((f) => f.type.ranged);
-    const spears = foes.filter((f) => f.type.id === 'spear');
+    const spears = foes.filter((f) => f.type.cls === 'spear');
 
     if (memo.cav === 'withdraw') {
       // 물러나는 중: 목적지에 거의 오면 다시 공격
@@ -292,7 +292,7 @@ export class EnemyAI {
     const open = archers.filter((a) => !this.blocked(u, a, foes) && terrainInfo(a.terrainType).charge >= CONFIG.terrain.breakthroughMinCharge).sort((a, b) => dist(a, u) - dist(b, u));
     if (open.length) target = open[0];
     else {
-      const engaged = foes.filter((f) => f.fightingCount > f.aliveCount * 0.3 && f.type.id !== 'spear' && terrainInfo(f.terrainType).charge >= CONFIG.terrain.breakthroughMinCharge);
+      const engaged = foes.filter((f) => f.fightingCount > f.aliveCount * 0.3 && f.type.cls !== 'spear' && terrainInfo(f.terrainType).charge >= CONFIG.terrain.breakthroughMinCharge);
       if (engaged.length) target = engaged.sort((a, b) => dist(a, u) - dist(b, u))[0];
       else if (this.advancing) target = this.pick(u, foes, load, true);
     }
@@ -300,7 +300,7 @@ export class EnemyAI {
     // 붙잡혀 오래 싸우면(또는 창병에 붙으면) 빠졌다가 재돌격
     if (u.fightingCount > 0) {
       memo.stuckT += step;
-      const vsSpear = u.attackTarget?.type.id === 'spear' || spears.some((s) => dist(s, u) < 8);
+      const vsSpear = u.attackTarget?.type.cls === 'spear' || spears.some((s) => dist(s, u) < 8);
       if ((memo.stuckT > 9 || vsSpear) && u.horseStamina > 30 && u.aliveCount > Math.max(2, u.size * 0.3)) {
         memo.stuckT = 0;
         this.withdraw(u, foes);
@@ -368,11 +368,11 @@ export class EnemyAI {
     const L2 = bx * bx + bz * bz || 1;
     for (const f of foes) {
       if (f === target || f.type.ranged || f.isCavalry) continue;
-      if (f.fightingCount > f.aliveCount * 0.4 && f.type.id !== 'spear') continue; // 바쁜 검병은 무시
+      if (f.fightingCount > f.aliveCount * 0.4 && f.type.cls !== 'spear') continue; // 바쁜 검병은 무시
       const t = Math.max(0, Math.min(1, ((f.center.x - ax) * bx + (f.center.z - az) * bz) / L2));
       const px = ax + bx * t - f.center.x;
       const pz = az + bz * t - f.center.z;
-      if (px * px + pz * pz < (f.type.id === 'spear' ? 16 : 12) ** 2) return true;
+      if (px * px + pz * pz < (f.type.cls === 'spear' ? 16 : 12) ** 2) return true;
     }
     return false;
   }

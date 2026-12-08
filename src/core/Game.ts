@@ -768,7 +768,7 @@ export class Game {
       }
           };
     // 보병 정렬: 창병-검병 교차, 가운데에 검병
-    inf.sort((a, b) => (a.type.id === b.type.id ? 0 : a.type.id === 'sword' ? -1 : 1));
+    inf.sort((a, b) => (a.type.cls === b.type.cls ? 0 : a.type.cls === 'sword' ? -1 : 1));
     const order: Unit[] = [];
     inf.forEach((u, k) => (k % 2 === 0 ? order.push(u) : order.unshift(u)));
     placeRows(order);

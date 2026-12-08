@@ -3,12 +3,40 @@
  */
 import type { WeaponType } from '../units/Weapons';
 
-export type UnitTypeId = 'spear' | 'sword' | 'archer' | 'cavalry';
+/**
+ * 병과 계열 (전투 동작·상성·AI 판단의 기준). 진영마다 병과가 달라도 계열이 같으면 같은 규칙으로 싸운다.
+ * 예: 농민 창병(peasantSpear)은 창병 계열 → 창벽진·2열 찌르기·기병 상성이 그대로 적용.
+ */
+export type UnitClass = 'spear' | 'sword' | 'archer' | 'cavalry';
+
+/** 병과 id. 새 진영 병과는 여기에 추가하고 UNIT_TYPES 에 데이터를 넣는다 */
+export type UnitTypeId = UnitClass | 'peasantSpear' | 'peasantScythe';
+
+/** 진영 (외형·이름표·모병 가능 여부 구분). 나중에 귀족군·바르크 왕국군 등을 추가 */
+export type FactionId = 'edel' | 'peasant';
+export const FACTIONS: Record<FactionId, { name: string; desc: string }> = {
+  edel: { name: '에델 왕국군', desc: '왕국 정규군. 갑옷과 방패를 갖춘 훈련된 병사' },
+  peasant: { name: '농민군', desc: '반란을 일으킨 농민들. 농기구를 들고 갑옷이 없으며 사기가 쉽게 꺾인다' },
+};
+
+/** 외형 (졸라맨 위에 덧붙이는 옷·모자). 없으면 정규군 기본 외형 */
+export type UnitLook = 'peasant';
+/** 무기 모양 바꾸기 (동작은 weapon 그대로). 농민 창병 = 쇠스랑, 농민 낫병 = 낫·도끼 */
+export type WeaponModel = 'pitchfork' | 'farmTool';
 
 export interface UnitTypeConfig {
   id: UnitTypeId;
+  /** 전투 규칙 계열 */
+  cls: UnitClass;
+  faction: FactionId;
   name: string;
   weapon: WeaponType;
+  /** 무기 모양 (없으면 weapon 기본 모양) */
+  model?: WeaponModel;
+  /** 외형 (없으면 정규군) */
+  look?: UnitLook;
+  /** 방패 (없으면 검 계열만 있음). 방패가 없으면 정면 화살도 못 막고 방패막기 동작 대신 피함 */
+  shield?: boolean;
   /** 1부대 기본 병력 (모병 기본값, 비용 기준) */
   unitSize: number;
   /** 모병 시 정할 수 있는 병력 범위 */
@@ -33,8 +61,8 @@ export interface UnitTypeConfig {
   runMultiplier?: number;
   /** 모병 비용 */
   cost: number;
-  /** 상대 병과별 피해 배율 */
-  bonusVs: Partial<Record<UnitTypeId, number>>;
+  /** 상대 병과 계열별 피해 배율 */
+  bonusVs: Partial<Record<UnitClass, number>>;
   /** 장비 무게 → 스태미나 소모 배율 (기병은 기수만, 말은 따로 계산) */
   weight: number;
   /** 몸 반경 (없으면 0.35, 기병은 말 크기) */
@@ -62,6 +90,8 @@ export interface UnitTypeConfig {
 export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   spear: {
     id: 'spear',
+    cls: 'spear',
+    faction: 'edel',
     name: '창병',
     weapon: 'spear',
     unitSize: 30,
@@ -82,6 +112,8 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   },
   sword: {
     id: 'sword',
+    cls: 'sword',
+    faction: 'edel',
     name: '검병',
     weapon: 'sword',
     unitSize: 30,
@@ -102,6 +134,8 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   },
   archer: {
     id: 'archer',
+    cls: 'archer',
+    faction: 'edel',
     name: '궁병',
     weapon: 'bow',
     unitSize: 30,
@@ -123,6 +157,8 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   },
   cavalry: {
     id: 'cavalry',
+    cls: 'cavalry',
+    faction: 'edel',
     name: '기병',
     weapon: 'lance',
     unitSize: 20,
@@ -146,7 +182,65 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     spacingZ: 3.2,
     implemented: true,
   },
+
+  // --- 농민군: 정규군의 약 70~80% (갑옷·훈련 부족), 방패 없음, 사기 낮음 (CONFIG.morale.resist) ---
+  peasantSpear: {
+    id: 'peasantSpear',
+    cls: 'spear',
+    faction: 'peasant',
+    name: '농민 창병',
+    weapon: 'spear',
+    model: 'pitchfork',
+    look: 'peasant',
+    unitSize: 30,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
+    hp: 85,
+    attack: 32,
+    defense: 44,
+    damage: 11.5,
+    reach: 1.75,
+    attackInterval: 1.45,
+    walkSpeed: 1.45,
+    cost: 250,
+    bonusVs: { cavalry: 1.6 },
+    weight: 0.8,
+    implemented: true,
+  },
+  peasantScythe: {
+    id: 'peasantScythe',
+    cls: 'sword',
+    faction: 'peasant',
+    name: '농민 낫병',
+    weapon: 'sword',
+    model: 'farmTool',
+    look: 'peasant',
+    shield: false,
+    unitSize: 30,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
+    hp: 82,
+    attack: 44,
+    defense: 18,
+    damage: 14.5,
+    reach: 1.1,
+    attackInterval: 1.15,
+    walkSpeed: 1.55,
+    cost: 300,
+    bonusVs: { spear: 1.15 },
+    weight: 0.75,
+    implemented: true,
+  },
 };
+
+/** 계열이 같은 병과인지 */
+export const isClass = (t: { cls: UnitClass }, c: UnitClass) => t.cls === c;
+/** 방패를 든 병과인지 */
+export const hasShield = (t: UnitTypeConfig) => t.shield ?? t.weapon === 'sword';
+/** 진영의 병과 목록 */
+export const factionTypes = (f: FactionId) => (Object.values(UNIT_TYPES) as UnitTypeConfig[]).filter((t) => t.faction === f);
 
 export interface TerrainTypeConfig {
   name: string;
@@ -531,7 +625,7 @@ export const CONFIG = {
     calmRadius: 22,
     recover: 2.2,
     /** 병과별 사기 하락 배율 (낮을수록 단단함) */
-    resist: { spear: 0.9, sword: 0.85, archer: 1.25, cavalry: 0.95 } as Record<string, number>,
+    resist: { spear: 0.9, sword: 0.85, archer: 1.25, cavalry: 0.95, peasantSpear: 1.25, peasantScythe: 1.2 } as Record<string, number>,
     /** 동요(이 값 미만)하면 공격·방어 배율 */
     waverAt: 20,
     waverEfficiency: 0.88,

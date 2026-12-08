@@ -9,6 +9,13 @@ export const Materials = {
   darkWood: new THREE.MeshStandardMaterial({ color: 0x5c3f27, roughness: 0.8 }),
   leather: new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.9 }),
   string: new THREE.MeshBasicMaterial({ color: 0xeeeeee }),
+  /** 농민군: 밀짚모자, 조끼 천 (갈색 / 바랜 파랑), 덧댄 천 조각, 녹슨 쇠 */
+  straw: new THREE.MeshStandardMaterial({ color: 0xe8c65a, roughness: 0.95 }),
+  strawDark: new THREE.MeshStandardMaterial({ color: 0xc9a443, roughness: 0.95 }),
+  clothBrown: new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.95, side: THREE.DoubleSide }),
+  clothBlue: new THREE.MeshStandardMaterial({ color: 0x55708c, roughness: 0.95, side: THREE.DoubleSide }),
+  patch: new THREE.MeshStandardMaterial({ color: 0xb59a6e, roughness: 0.95, side: THREE.DoubleSide }),
+  iron: new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: 0.55, metalness: 0.5 }),
 };
 
 export type Team = 'blue' | 'red';

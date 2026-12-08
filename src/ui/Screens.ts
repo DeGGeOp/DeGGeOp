@@ -22,6 +22,8 @@ const DESC: Record<UnitTypeId, string> = {
   sword: '창병에 강함(×1.25). 방패로 정면 화살을 막음. 근접전의 주력.',
   archer: '70m 포물선 사격, 화살 20발(소진 시 단검). 근접전·기병에 약함.',
   cavalry: '가장 빠름. 돌격으로 보병을 날려버림. 궁병 사냥(×1.5). 창병벽에 약함.',
+  peasantSpear: '쇠스랑을 든 농민. 기병에 강하지만 갑옷이 없고 사기가 쉽게 꺾임.',
+  peasantScythe: '낫·도끼를 든 농민. 공격은 매섭지만 방패도 갑옷도 없음.',
 };
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);

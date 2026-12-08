@@ -47,7 +47,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
       const a = CONFIG.abilities.spearWall;
       foot.takeHit(c.chargeDamage * 0.4 * k * (1 - a.chargeReduce * wp), cav, 0.6, 'melee', true);
       if (wp > 0 && cav.alive) {
-        const full = c.chargeDamage * mul * k * cav.unit.horseEfficiency * (cav.type.bonusVs[foot.type.id] ?? 1);
+        const full = c.chargeDamage * mul * k * cav.unit.horseEfficiency * (cav.type.bonusVs[foot.type.cls] ?? 1);
         cav.takeHit(full * a.chargeReduce * a.reflectCavalry * wp * (0.85 + Math.random() * 0.3), foot, 1, 'charge', true);
       }
       cav.unit.drainHorse(CONFIG.stamina.horse.chargeImpact * 1.5);
@@ -64,7 +64,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   const sideMul = side === 'front' ? 1 : sw.chargeSideMul[side];
   const sideMorale = side === 'front' ? 1 : sw.chargeSideMorale[side];
 
-  const bonus = cav.type.bonusVs[foot.type.id] ?? 1;
+  const bonus = cav.type.bonusVs[foot.type.cls] ?? 1;
   // 이미 쓰러진 병사: 말발굽에 밟힘 (피해는 작게, 다시 넘어뜨리진 않음)
   if (foot.lieAmount > 0.3) {
     foot.takeHit(c.chargeDamage * mul * k * CONFIG.momentum.trampleMul * bonus * (0.85 + Math.random() * 0.3), cav, 0.3, 'charge', true);
