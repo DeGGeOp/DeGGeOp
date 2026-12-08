@@ -1,12 +1,15 @@
-// 웹 폰트 (번들 포함 — 오프라인 앱에서도 동작, 유니코드 범위별로 필요한 글자만 내려받음)
-import '@fontsource/cormorant-garamond/latin-500.css';
-import '@fontsource/cormorant-garamond/latin-700.css';
-import '@fontsource/nanum-myeongjo/400.css';
-import '@fontsource/nanum-myeongjo/700.css';
-import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './ui/style.css';
+
 import { Game } from './core/Game';
 import { sfx } from './audio/Sound';
+
+// 웹 폰트: public/fonts/ 에서 직접 제공 (CDN 없음, 오프라인 앱 대응, SIL OFL)
+{
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = `${import.meta.env.BASE_URL}fonts/fonts.css`;
+  document.head.appendChild(link);
+}
 
 // iOS Safari 핀치 확대 / 더블탭 확대 방지
 for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {

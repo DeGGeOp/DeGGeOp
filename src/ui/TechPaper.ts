@@ -138,7 +138,7 @@ function compassSvg(): string {
       <polygon points="${pts(24, 6, 4, -Math.PI / 4)}"/>
     </g>
     <polygon points="50,12 54,50 50,50" fill="${ink}"/><polygon points="50,88 46,50 50,50" fill="${ink}"/>
-    <text x="50" y="7.5" text-anchor="middle" font-size="7" fill="${ink}" font-family="${S.fonts.serif.replace(/"/g, "'")}">N</text>
+    <text x="50" y="7.5" text-anchor="middle" font-size="7" fill="${ink}" font-family="${S.fonts.body}">북</text>
   </svg>`;
 }
 
@@ -149,7 +149,7 @@ function scaleSvg(): string {
   const w = d.scaleWidth;
   const seg = w / 4;
   const blocks = Array.from({ length: 4 }, (_, i) => `<rect x="${i * seg}" y="10" width="${seg}" height="4" fill="${i % 2 ? 'none' : ink}" stroke="${ink}" stroke-width="0.8"/>`).join('');
-  const font = S.fonts.serif.replace(/"/g, "'");
+  const font = `${S.fonts.number}, serif`;
   return `<svg class="tt-scale" viewBox="-6 0 ${w + 12} 26" width="${w + 12}" height="26" aria-hidden="true" opacity="${d.scaleOpacity}">
     ${blocks}
     <g font-size="8" fill="${ink}" font-family="${font}" text-anchor="middle">
@@ -161,7 +161,8 @@ function scaleSvg(): string {
 
 /** 배경 레이어 HTML (양피지 캔버스 자리 + 장식). 양피지는 mountPaper 로 채움 */
 export function paperLayerHtml(): string {
-  return `<div class="tt-paper" aria-hidden="true">${gridSvg()}${compassSvg()}${scaleSvg()}</div>`;
+  const d = S.deco;
+  return `<div class="tt-paper" aria-hidden="true">${d.showGrid ? gridSvg() : ''}${d.showCompass ? compassSvg() : ''}${d.showScale ? scaleSvg() : ''}</div>`;
 }
 
 /** 양피지 캔버스를 레이어 맨 아래에 붙임 (크기가 바뀌면 다시) */

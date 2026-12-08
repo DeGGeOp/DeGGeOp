@@ -17,12 +17,27 @@ export const TECHTREE_STYLE = {
     seal: '#8E2A22',
     /** 바랜 금색: 구매한 단계·마스터 */
     gold: '#B08A3E',
+    /** 연필 회색: 아직 사지 않은 단계 눈금 */
+    pencil: '#8E8577',
   },
+  /** 폰트 (public/fonts/, 모두 OFL). 화면 글자 대부분이 한국어라 한국어 글꼴이 먼저 */
   fonts: {
-    /** 제목·숫자(큰 골드 액수): 옛 스타일 세리프 (라틴 글자) → 한국어는 명조 */
-    serif: "'Cormorant Garamond', 'Nanum Myeongjo', serif",
-    /** 본문·작은 숫자: 산세리프 */
-    sans: "'Pretendard Variable', Pretendard, sans-serif",
+    /** 제목·병과 이름 후보 (붓맛·새긴 맛이 있는 한국어 세리프) — 스타일 시트에서 비교 */
+    titleCandidates: {
+      songMyung: { label: '송명 (Song Myung)', family: "'Song Myung'", weight: 400 },
+      hahmlet: { label: '함렡 (Hahmlet) 600', family: "'Hahmlet'", weight: 600 },
+      gowunBatang: { label: '고운바탕 볼드', family: "'Gowun Batang'", weight: 700 },
+    },
+    /** 선택한 제목 글꼴 (titleCandidates 의 키) */
+    title: 'songMyung' as 'songMyung' | 'hahmlet' | 'gowunBatang',
+    /** 숫자·골드 액수: 올드스타일 숫자 라틴 세리프.
+     *  IM Fell English 는 기본 숫자가 올드스타일. (배포용 EB Garamond 서브셋은 onum 기능이 빠져 있어 줄맞춤 숫자로 나옴) */
+    number: "'IM Fell English'",
+    numberCandidates: { ebGaramond: "'EB Garamond'", imFell: "'IM Fell English'" },
+    /** 작은 라벨·본문: 부드러운 휴머니스트 산세리프 */
+    body: "'Gowun Dodum', sans-serif",
+    /** 제목 자간 */
+    titleTracking: '0.05em',
   },
   /** 양피지 텍스처 (SVG feTurbulence → 캔버스에 한 번 그려 캐시) */
   paper: {
@@ -50,6 +65,10 @@ export const TECHTREE_STYLE = {
   },
   /** 지도 장식 (노드 연결선보다 훨씬 옅고 얇게, 노드에서 끝나지 않게 화면 끝에서 끝까지) */
   deco: {
+    /** 장식 켜기/끄기 (나침반·축척·격자선은 삭제 요청으로 꺼 둠) */
+    showGrid: false,
+    showCompass: false,
+    showScale: false,
     /** 위도선·경도선 */
     gridOpacity: 0.06,
     gridWidth: 0.8,
@@ -77,6 +96,48 @@ export const TECHTREE_STYLE = {
     border: 1.5,
     radius: 2,
   },
+  /**
+   * 노드 그림 — 모두 같은 깃펜·같은 잉크·같은 종이. 외곽선은 노드 id 를 시드로 살짝 불규칙 (항상 같은 결과).
+   * 크기는 1배 기준 px (스타일 시트는 2배)
+   */
+  nodeArt: {
+    /** 깃펜 선 굵기 (모든 노드 공통) */
+    pen: 1.5,
+    /** 보조선: 해칭·각인·분할선 */
+    penFine: 0.8,
+    /** 외곽선 흔들림 (크기 비율) */
+    wobble: 0.022,
+    /** 한 번 더 그은 선의 불투명도 (손으로 두 번 따라 그은 느낌) */
+    retrace: 0.45,
+    /** 해칭 간격·불투명도 */
+    hatchGap: 3.4,
+    hatchOpacity: 0.5,
+    /** 병과 방패 */
+    shield: { width: 74, washOpacity: 0.35, divisionOpacity: 0.45, selectedGap: 1.1, ribbonFont: 12 },
+    /** 능력치 밀랍 인장 */
+    seal: {
+      size: 56,
+      /** 일부 구매(1~4) 적갈색 밀랍 · 마스터 금색 밀랍 */
+      waxPartial: '#7A2E22',
+      waxMaster: '#B08A3E',
+      /** 울퉁불퉁한 가장자리 정도 */
+      bumps: 0.075,
+      /** 안쪽 볼록한 링 반지름 비율 */
+      ring: 0.7,
+      /** 빈 자리(0/5) 스케치 불투명도 */
+      emptyOpacity: 0.42,
+      /** 점묘 그림자 점 수 */
+      stipple: 46,
+      /** 골드 부족: 노드 불투명도 */
+      poorOpacity: 0.7,
+    },
+    /** 단계 눈금 (탈리 막대) */
+    tally: { length: 13, gap: 4.2 },
+    /** 특수 능력: 봉인된 명령서 */
+    order: { width: 50, lockedOpacity: 0.55 },
+    /** 비용 글자 크기 */
+    costSize: 15,
+  },
   /** 페이지 전환 시간 (ms) */
   pageTurnMs: 250,
 };
@@ -93,8 +154,13 @@ export function applyTechtreeStyle(el: HTMLElement) {
     '--tt-royal': p.royal,
     '--tt-seal': p.seal,
     '--tt-gold': p.gold,
-    '--tt-serif': s.fonts.serif,
-    '--tt-sans': s.fonts.sans,
+    // 제목: 라틴 글자·숫자는 숫자용 세리프, 한글은 선택한 제목 글꼴
+    '--tt-serif': `${s.fonts.number}, ${s.fonts.titleCandidates[s.fonts.title].family}, serif`,
+    '--tt-title-weight': s.fonts.titleCandidates[s.fonts.title].weight,
+    '--tt-num': `${s.fonts.number}, serif`,
+    '--tt-sans': s.fonts.body,
+    '--tt-tracking': s.fonts.titleTracking,
+    '--tt-pencil': p.pencil,
     '--tt-gold-size': `${s.header.goldSize}px`,
     '--tt-page-size': `${s.header.pageSize}px`,
     '--tt-diamond': `${s.header.diamond}px`,
