@@ -105,7 +105,7 @@ export class Screens {
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
           <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
-          <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파</small></button>
+          <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파 · 화력 집중 · 망치와 모루 · 거짓 후퇴</small></button>
           <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
           <div class="sc-row">
             <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>

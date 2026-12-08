@@ -381,6 +381,92 @@ class SoundSystem {
   }
 
   // ---------------------------------------------------------------------------
+  // 합성음 (파일 없이 오실레이터·노이즈로 만듦)
+  // ---------------------------------------------------------------------------
+
+  private noiseBuf: AudioBuffer | null = null;
+  private noise(): AudioBuffer {
+    const ctx = this.ctx!;
+    if (!this.noiseBuf) {
+      const b = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.25), ctx.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      this.noiseBuf = b;
+    }
+    return this.noiseBuf;
+  }
+
+  /** 은폐 부대가 발견됨: 짧은 두 음 '띵-딩' (화면 효과음, 위치 없음) */
+  spotted(enemy: boolean) {
+    const ctx = this.ctx;
+    if (!ctx || this.suspended) return;
+    const now = ctx.currentTime;
+    const notes = enemy ? [880, 1175] : [660, 523];
+    notes.forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const t = now + i * 0.09;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.22, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      o.connect(g).connect(this.out);
+      o.start(t);
+      o.stop(t + 0.25);
+    });
+  }
+
+  /** 매복 발동: 낮은 북소리 */
+  ambush() {
+    const ctx = this.ctx;
+    if (!ctx || this.suspended) return;
+    const now = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(120, now);
+    o.frequency.exponentialRampToValueAtTime(45, now + 0.35);
+    g.gain.setValueAtTime(0.5, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    o.connect(g).connect(this.out);
+    o.start(now);
+    o.stop(now + 0.5);
+  }
+
+  /** 나무 다리 발소리 (합성: 짧은 대역 노이즈 '똑' + 낮은 판자 울림). vol 0~1 */
+  woodStep(x: number, y: number, z: number, vol: number) {
+    const ctx = this.ctx;
+    if (!ctx || this.suspended || vol <= 0.01) return;
+    const now = ctx.currentTime + Math.random() * 0.15;
+    const p = this.panner(x, y, z);
+    p.connect(this.out);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise();
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 700 + Math.random() * 500;
+    bp.Q.value = 3;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(0.5 * vol, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    src.connect(bp).connect(g).connect(p);
+    src.start(now, Math.random() * 0.1, 0.1);
+    const o = ctx.createOscillator();
+    const og = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150 + Math.random() * 40, now);
+    o.frequency.exponentialRampToValueAtTime(90, now + 0.12);
+    og.gain.setValueAtTime(0.35 * vol, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    o.connect(og).connect(p);
+    o.start(now);
+    o.stop(now + 0.16);
+  }
+
+  // ---------------------------------------------------------------------------
   // 매 프레임: 청취자, 줌, 화살 창, 배경 소음, 말발굽 루프, 발소리, 돌격 소리
   // ---------------------------------------------------------------------------
 
@@ -603,6 +689,11 @@ class SoundSystem {
     const people = (u.aliveCount * moving) / n;
     const layers = Math.max(1, Math.min(c.maxLayers, Math.round(Math.log2(people + 1) / 2)));
     const vol = Math.min(1.3, 0.5 + Math.sqrt(people) * 0.1) * (0.85 + run * 0.3);
+    // 나무 다리 위: 합성 나무 발소리 (판자 '똑똑')
+    if (key === 'bridge') {
+      for (let i = 0; i < layers + 1; i++) this.woodStep(u.center.x + rnd(-2, 2), u.center.y + 0.3, u.center.z + rnd(-3, 3), (vol * 0.8) / Math.sqrt(layers));
+      return;
+    }
     for (let i = 0; i < layers; i++) {
       const g = groups[Math.floor(Math.random() * groups.length)];
       if (

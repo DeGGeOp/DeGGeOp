@@ -18,8 +18,9 @@ export const TT = {
   Ford: 4,
   Rock: 5,
   Sand: 6,
+  Bridge: 7,
 } as const;
-export const TERRAIN_KEYS = ['grass', 'road', 'forest', 'mud', 'ford', 'rock', 'sand'] as const;
+export const TERRAIN_KEYS = ['grass', 'road', 'forest', 'mud', 'ford', 'rock', 'sand', 'bridge'] as const;
 export type TerrainKey = (typeof TERRAIN_KEYS)[number];
 export const TERRAIN_COUNT = TERRAIN_KEYS.length;
 
@@ -160,6 +161,28 @@ export interface StreamInfo {
 }
 let streamInfos: StreamInfo[] = [];
 
+/** 다리 (판정용: 중심·방향·반폭·반길이·상판 높이) */
+export interface BridgeInfo {
+  x: number;
+  z: number;
+  /** 길이 방향 단위 벡터 */
+  ax: number;
+  az: number;
+  hw: number;
+  hl: number;
+  deck: number;
+}
+let bridgeInfos: BridgeInfo[] = [];
+export function bridges(): BridgeInfo[] {
+  return bridgeInfos;
+}
+/** (x,z) 의 다리 좌표계 (lx: 폭 방향, lz: 길이 방향) */
+export function bridgeLocal(b: BridgeInfo, x: number, z: number) {
+  const dx = x - b.x;
+  const dz = z - b.z;
+  return { lx: dx * b.az - dz * b.ax, lz: dx * b.ax + dz * b.az };
+}
+
 /** 타원 영역 소속도 (<1 이면 안쪽), 가장자리는 노이즈로 흔듦 */
 function blobDist(b: { x: number; z: number; rx: number; rz: number; rot?: number }, x: number, z: number, seed: number): number {
   const c = Math.cos(b.rot ?? 0);
@@ -211,6 +234,7 @@ export function generateTerrain(def: MapDef) {
   gradX = new Float32Array(GRID * GRID);
   gradZ = new Float32Array(GRID * GRID);
   blocked = new Uint8Array(GRID * GRID);
+  bridgeInfos = [];
   terrainVersion++;
   const strs = def.streams.map((s) => ({ def: s, l: makeLine(s.pts) }));
   const roads = def.roads.map((r) => ({ def: r, l: makeLine(r.pts) }));
@@ -242,7 +266,16 @@ export function generateTerrain(def: MapDef) {
     }
   }
 
-  // 타입: 우선순위 여울 > 도로 > 습지 > 바위 > 숲 > 모래 > 평지
+  // 다리: 상판 높이 = 양끝 지면 중 높은 쪽 + 0.3
+  bridgeInfos = (def.bridges ?? []).map((b) => {
+    const ax = Math.sin(b.rot ?? 0);
+    const az = Math.cos(b.rot ?? 0);
+    const hl = b.length / 2;
+    const deck = Math.max(rawHeight(b.x + ax * hl, b.z + az * hl), rawHeight(b.x - ax * hl, b.z - az * hl)) + 0.3;
+    return { x: b.x, z: b.z, ax, az, hw: b.width / 2, hl, deck };
+  });
+
+  // 타입: 우선순위 다리 > 여울 > 도로 > 습지 > 바위 > 숲 > 모래 > 평지
   for (let cz = 0; cz < GRID; cz++) {
     for (let cx = 0; cx < GRID; cx++) {
       const x = -MAP_HALF + (cx + 0.5) * CELL;
@@ -261,7 +294,16 @@ export function generateTerrain(def: MapDef) {
       }
       let onRoad = false;
       for (const r of roads) if (lineDist(r.l, x, z, r.def.width) <= r.def.width / 2) onRoad = true;
-      if (inStream) t = TT.Ford;
+      // 다리 상판 아래 칸: 물 위라도 걸어서 지나감
+      let onBridge = false;
+      for (const b of bridgeInfos) {
+        const l = bridgeLocal(b, x, z);
+        if (Math.abs(l.lx) <= b.hw + 0.6 && Math.abs(l.lz) <= b.hl) onBridge = true;
+      }
+      if (onBridge) {
+        t = TT.Bridge;
+        blocked[cz * GRID + cx] = 0;
+      } else if (inStream) t = TT.Ford;
       else if (onRoad) t = TT.Road;
       else if (def.marshes.some((m) => blobDist(m, x, z, seed + 3) < 1)) t = TT.Mud;
       else if (def.rocks.some((m) => blobDist(m, x, z, seed + 5) < 1)) t = TT.Rock;
@@ -283,8 +325,22 @@ export function generateTerrain(def: MapDef) {
 // 조회 (빠름: 격자 인덱스)
 // ---------------------------------------------------------------------------
 
-/** 월드 좌표 (x, z)의 지면 높이 (1m 높이맵 쌍선형 보간) */
+/** 월드 좌표 (x, z)의 지면 높이 — 다리 위면 상판 높이 */
 export function getHeight(x: number, z: number): number {
+  const h = rawHeight(x, z);
+  for (let i = 0; i < bridgeInfos.length; i++) {
+    const b = bridgeInfos[i];
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const lx = dx * b.az - dz * b.ax;
+    const lz = dx * b.ax + dz * b.az;
+    if (Math.abs(lx) <= b.hw + 1 && Math.abs(lz) <= b.hl + 0.5) return Math.max(h, b.deck);
+  }
+  return h;
+}
+
+/** 지형 자체 높이 (다리 무시, 1m 높이맵 쌍선형 보간) — 지형·물 메시용 */
+export function rawHeight(x: number, z: number): number {
   let gx = (x + MAP_HALF) / HSTEP;
   let gz = (z + MAP_HALF) / HSTEP;
   gx = gx < 0 ? 0 : gx > HN - 1.001 ? HN - 1.001 : gx;
@@ -378,8 +434,8 @@ export function streams(): StreamInfo[] {
 /** 지면 법선 (유한 차분) */
 export function getNormal(x: number, z: number, out: { x: number; y: number; z: number }) {
   const e = 0.5;
-  const hx = getHeight(x + e, z) - getHeight(x - e, z);
-  const hz = getHeight(x, z + e) - getHeight(x, z - e);
+  const hx = rawHeight(x + e, z) - rawHeight(x - e, z);
+  const hz = rawHeight(x, z + e) - rawHeight(x, z - e);
   const nx = -hx;
   const ny = 2 * e;
   const nz = -hz;

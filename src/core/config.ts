@@ -566,8 +566,6 @@ export const CONFIG = {
   terrain: {
     /** 지형 타입 칸 크기 (m) */
     cell: 2,
-    /** 숲 은폐: 이 거리 안에 적 부대가 없으면 안 보임 (궁병 조준·적 AI·깃발) */
-    concealRange: 40,
     /** 돌진력이 이 값 미만인 지형에선 기병 돌파 발동 불가 */
     breakthroughMinCharge: 0.5,
     types: {
@@ -578,6 +576,7 @@ export const CONFIG = {
       ford: { name: '얕은 여울', icon: '🌊', color: 0x6f8f9c, speed: 0.55, stamina: 1.7, charge: 0.2, defense: 0.8, moraleDrain: 0.4, recover: 0.5 },
       rock: { name: '바위지대', icon: '🪨', color: 0x8f8a80, speed: 0.75, stamina: 1.3, charge: 0.5, tripChance: 0.015, spacing: 1.15 },
       sand: { name: '모래/자갈', icon: '🏖', color: 0xc9b98a, speed: 0.85, stamina: 1.2, charge: 0.8 },
+      bridge: { name: '나무 다리', icon: '🌉', color: 0x8a6a45, speed: 1, stamina: 1, charge: 0.8 },
     } as Record<string, TerrainTypeConfig>,
     /** 경사·고지 (적용은 지형 효과 단계에서) */
     slope: {
@@ -662,6 +661,32 @@ export const CONFIG = {
    *  2) 등을 보임: 공격이 바라보는 방향에서 rearAngle(도) 바깥(뒤쪽 120° 범위)에서 들어옴
    * 이면 방어력·막기 확률·막기 모션 모두 0 → 무조건 명중, 막는 모션 없이 바로 피격. 측면·후방 피해 보너스는 따로 그대로.
    */
+  /**
+   * 숲 은폐: 병사 절반 이상이 숲 칸에 있는 부대는 상대 진영에게 안 보임
+   * (병사·깃발 렌더링 생략, 선택·공격 지정·적 AI·궁병 조준 불가).
+   * 상대 병사 한 명이라도 sightRange 안에 들면 부대 전체가 발견됨 (달리는 부대는 runSightMul 배).
+   * 근접 공격·화살 발사 후 exposeTime 초 동안 노출.
+   */
+  conceal: {
+    sightRange: 25,
+    runSightMul: 1.5,
+    exposeTime: 5,
+    /** 판정 주기 (초) */
+    interval: 0.2,
+    /** 아군 은폐 부대 반투명도 */
+    allyOpacity: 0.45,
+    /** 이 시간(초) 넘게 숨어 있다가 드러나야 '!' 발견 알림 */
+    spotMinHidden: 1,
+    ambush: {
+      /** 은폐 상태가 끝난 뒤에도 이 시간(초) 안에 첫 공격이 들어가면 매복 */
+      window: 12,
+      /** 매복 공격 지속 시간 (초) / 공격 배율 */
+      duration: 8,
+      attackMul: 1.2,
+      /** 매복당한 부대 사기 하락 (한 번) */
+      moraleShock: 35,
+    },
+  },
   defenseIgnore: {
     rearAngle: 120,
     /** 이 속도(m/s) 이상으로 움직이면 이동 중 (근접전 옆걸음 0.7) */
@@ -671,7 +696,7 @@ export const CONFIG = {
     /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
     engageGrace: 0.6,
   },
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

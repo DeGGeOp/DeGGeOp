@@ -1,5 +1,6 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
 import { DefenseIgnoreDebug } from '../render/DefenseIgnoreDebug';
+import { ConcealDebug } from '../render/ConcealDebug';
 import { ignoreStats } from '../combat/Melee';
 import { Tutorial, TutorialHost } from '../tutorial/Tutorial';
 import { CHAPTERS, ChapterDef } from '../tutorial/data';
@@ -21,7 +22,7 @@ import { pickGround, screenRay } from './Picking';
 import { DragMode, PointerInfo, PointerInput } from './PointerInput';
 import { RtsCamera } from './RtsCamera';
 import { Renderer } from '../render/Renderer';
-import { buildColliderDebug, buildMapProps, buildTerrain, buildTerrainOverlay, buildWater } from '../render/MapBuilder';
+import { buildBridges, buildColliderDebug, buildMapProps, buildTerrain, buildTerrainOverlay, buildWater, waterTime } from '../render/MapBuilder';
 import { TerrainTip } from '../ui/TerrainTip';
 import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
@@ -73,6 +74,8 @@ export class Game {
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
   private readonly ignoreDebug = new DefenseIgnoreDebug();
+  private readonly concealDebug = new ConcealDebug();
+  private spotSfxT = 0;
   private terrainTip!: TerrainTip;
   private timer = new THREE.Timer();
   readonly battle: Battle;
@@ -136,6 +139,7 @@ export class Game {
     this.buildMap();
     scene.add(this.spearWallDebug.group);
     scene.add(this.ignoreDebug.mesh);
+    scene.add(this.concealDebug.group);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
@@ -148,6 +152,17 @@ export class Game {
     });
     // 창벽진 중 이동·공격·진형 명령 → 안내 (연타해도 1초에 한 번)
     let lockT = 0;
+    // 숲 은폐: 발견되는 순간 효과음 (깃발 '!' 는 Flags), 매복 발동 알림
+    Unit.onSpotted = (u) => {
+      if (this.battle.peaceful || this.battle.time - this.spotSfxT < 0.6) return;
+      this.spotSfxT = this.battle.time;
+      sfx.spotted(u.team !== PLAYER);
+    };
+    Unit.onAmbush = (u) => {
+      if (this.battle.peaceful) return;
+      sfx.ambush();
+      toast(u.team === PLAYER ? '매복 공격! 첫 8초 공격 +20%' : '적의 매복!');
+    };
     Unit.onLocked = (u) => {
       if (u.team !== PLAYER) return;
       const now = performance.now();
@@ -297,7 +312,7 @@ export class Game {
     this.overlay = buildTerrainOverlay();
     this.overlay.visible = overlayOn;
     this.colliderDebug = buildColliderDebug();
-    this.mapObjs = [buildTerrain(lowRes), buildWater(), buildMapProps(lowRes), this.overlay, this.colliderDebug];
+    this.mapObjs = [buildTerrain(lowRes), buildWater(), buildBridges(), buildMapProps(lowRes), this.overlay, this.colliderDebug];
     for (const o of this.mapObjs) scene.add(o);
   }
 
@@ -362,7 +377,7 @@ export class Game {
     for (const h of r.newHints) t.hud.showHint(h);
     r.newHints.length = 0;
     const h = t.hud.currentHint;
-    t.hud.update(simDt, h?.arrow ? h.arrow(r.ctx) : null, this.cam.camera, getHeight);
+    t.hud.update(simDt, h?.arrow ? h.arrow(r.ctx) : null, this.cam.camera, getHeight, r.result ? null : (t.ch.marker?.(r.ctx) ?? null));
     t.hud.setStatus(r.result ? null : (t.ch.status?.(r.ctx) ?? null));
     if (r.result && this.endT < 0) {
       this.endT = 2.5;
@@ -465,6 +480,7 @@ export class Game {
       this.tac.hud.dispose();
       this.tac = null;
       resetTutorialMods();
+      Unit.rangedPick = null;
     }
     this.setSelection([]);
     this.battle.clear();
@@ -1285,6 +1301,8 @@ export class Game {
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
     this.ignoreDebug.update(dt);
+    waterTime.value += dt;
+    this.concealDebug.update(this.battle.units);
     this.panel.update(this.selected, this.mode);
 
     this.renderer.updateShadowFocus(this.cam.target, this.cam.distance);

@@ -174,6 +174,10 @@ export class Unit {
   shattered = false;
   /** 재집결 횟수 */
   rallies = 0;
+  /** 근접·돌격으로 받는 피해 배율 (기본 1, 전술 교본 장이 자기 부대에만 바꿈) */
+  hitTakenMul = 1;
+  /** 사기 하락 배율 (기본 1, 전술 교본 장이 바꿈) */
+  moraleLossMul = 1;
   /** 전장을 이탈한 병사 수 */
   fled = 0;
   /** 최근 손실 (반감기 감쇠) */
@@ -217,8 +221,22 @@ export class Unit {
   tUp = 0;
   /** 근처 적보다 높은 곳(+1) / 낮은 곳(-1) / 비슷(0) */
   highGround = 0;
-  /** 숲에 숨어 적에게 잘 안 보임 (가까운 적이 없을 때) */
+  /** 병사 절반 이상이 숲 칸 (은폐 가능) */
+  inForest = false;
+  /** 숲에 은폐 중: 상대 진영에게 안 보임 (Battle.updateConcealment 가 판정) */
   hidden = false;
+  /** 공격·사격으로 노출된 남은 시간 (초) */
+  exposeT = 0;
+  /** 마지막으로 은폐 상태였던 전투 시각 (매복 판정, -1 = 없음) */
+  hiddenAt = -1;
+  /** 은폐가 시작된 시각 (발견 알림 판정) */
+  hiddenSince = -1;
+  /** 매복 공격 남은 시간 (초, 공격 배율) */
+  ambushT = 0;
+  /** 이번 은폐로 매복을 이미 썼음 */
+  ambushUsed = false;
+  /** 은폐 → 발견된 순간 (깃발 '!' 표시용, 전투 시각) */
+  spottedAt = -1;
   /** 지형 경로 (웨이포인트). tx,tz = 이 경로를 계산한 목표 지점 */
   private route: { pts: number[]; i: number; tx: number; tz: number } | null = null;
   private routeT = 0;
@@ -318,13 +336,65 @@ export class Unit {
     if (this.routing || amount <= 0 || !this.alive) return;
     const m = CONFIG.morale;
     const k = (m.resist[this.type.id] ?? 1) * (1 + (1 - this.efficiency) * m.fatigueMul) * (this.highGround > 0 ? 1 - CONFIG.terrain.slope.highGroundMorale : 1);
-    this.morale = Math.max(0, this.morale - amount * k);
+    this.morale = Math.max(0, this.morale - amount * k * this.moraleLossMul);
   }
 
   gainMorale(amount: number) {
     if (this.routing || !this.alive) return;
     this.morale = Math.min(this.moraleCap, this.morale + amount);
   }
+
+  // -------------------------------------------------------------------------
+  // 은폐 · 매복
+  // -------------------------------------------------------------------------
+
+  /** 전투 시각 (Battle.step 이 갱신, 은폐·매복 판정용) */
+  static now = 0;
+
+  /**
+   * 이 부대가 공격함 (근접 타격·돌격 충돌·화살 발사): 노출 시간 시작.
+   * 은폐 중이었거나 은폐가 끝난 지 얼마 안 됐으면(매복 창) 첫 공격에 매복 발동 → 공격 +20% · 상대 사기 급락.
+   */
+  markAttack(target: Unit | null, melee: boolean) {
+    const c = CONFIG.conceal;
+    this.exposeT = c.exposeTime;
+    if (this.hidden) this.hiddenAt = Unit.now;
+    this.hidden = false;
+    if (!melee || !target || this.ambushUsed || this.hiddenAt < 0) return;
+    if (Unit.now - this.hiddenAt > c.ambush.window) return;
+    this.ambushUsed = true;
+    this.ambushT = c.ambush.duration;
+    target.loseMorale(c.ambush.moraleShock);
+    Unit.onAmbush?.(this, target);
+  }
+
+  /** 매복 공격 배율 (매복 발동 후 duration 초) */
+  get ambushMul() {
+    return this.ambushT > 0 ? CONFIG.conceal.ambush.attackMul : 1;
+  }
+
+  /** 은폐 판정 결과 반영 (Battle 이 interval 마다 호출) */
+  setHidden(h: boolean) {
+    if (h) {
+      if (!this.hidden) {
+        this.hiddenSince = Unit.now;
+        this.ambushUsed = false;
+      }
+      this.hiddenAt = Unit.now;
+    } else if (this.hidden && Unit.now - this.hiddenSince >= CONFIG.conceal.spotMinHidden) {
+      this.spottedAt = Unit.now;
+      Unit.onSpotted?.(this);
+    }
+    this.hidden = h;
+  }
+
+  /** 궁병 자동 조준 규칙 (사거리 안 후보 중 고름, null 이면 가장 가까운 적). 전술 교본 장이 잠깐 설정 */
+  static rangedPick: ((archer: Unit, inRange: Unit[]) => Unit | null) | null = null;
+
+  /** 매복 발동 알림 (효과음 등) */
+  static onAmbush: ((u: Unit, target: Unit) => void) | null = null;
+  /** 은폐 부대가 발견됨 */
+  static onSpotted: ((u: Unit) => void) | null = null;
 
   /** 손실 비율만큼 낮아지는 사기 상한 */
   get moraleCap() {
@@ -407,11 +477,10 @@ export class Unit {
     }
     const dh = near ? this.center.y - near.center.y : 0;
     this.highGround = dh >= sc.highGroundDiff ? 1 : dh <= -sc.highGroundDiff ? -1 : 0;
-    // 은폐: 절반 이상이 숲이고 가까운 적 부대가 없음
-    const conceal = !!terrainInfo(best).conceal && cnt[best] >= n * 0.5;
-    let seen = false;
-    if (conceal) for (const e of world.enemyUnits(this.team)) if (distXZ(e.center, this.center) < CONFIG.terrain.concealRange) seen = true;
-    this.hidden = conceal && !seen;
+    // 은폐 가능: 절반 이상이 숲 칸 (실제 은폐/발견은 Battle.updateConcealment)
+    let forest = 0;
+    for (let t = 0; t < cnt.length; t++) if (terrainInfo(t).conceal) forest += cnt[t];
+    this.inForest = forest >= n * 0.5;
   }
 
   /** 궁병 사거리: 높은 곳에서 쏘면 +20%, 낮은 곳에서 위로 쏘면 -15% */
@@ -605,8 +674,8 @@ export class Unit {
     if (!this.isCavalry) this.moveDest = this.formation;
   }
 
-  /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로. 적과 접촉 시 교전 */
-  orderMove(cx: number, cz: number) {
+  /** 이동: 현재 진형 모양(열 수)을 유지한 채 (cx,cz)로 (cols 를 주면 그 열 수로). 적과 접촉 시 교전 */
+  orderMove(cx: number, cz: number, cols?: number) {
     if (this.routing) return;
     if (this.immobile) {
       Unit.onLocked?.(this);
@@ -621,14 +690,15 @@ export class Unit {
     this.attackTarget = null;
     this.engaged = false;
     const prev = this.formation;
-    this.setFormation(this.fromCenter(cx, cz, facing));
+    this.setFormation(this.fromCenter(cx, cz, facing, cols ?? this.formation.cols));
     this.startTravel(prev);
     if (!this.isCavalry) this.moveDest = this.formation;
   }
 
   /** 공격: 대상 부대를 향해 진격 */
   orderAttack(target: Unit) {
-    if (this.routing || target.team === this.team || !target.alive) return;
+    // 숲에 은폐한 적은 공격 대상으로 지정 불가
+    if (this.routing || target.team === this.team || !target.alive || target.hidden) return;
     if (this.immobile) {
       Unit.onLocked?.(this);
       return;
@@ -906,6 +976,8 @@ export class Unit {
     this.updateCenter();
     if (!this.alive) return;
     this.updateAbility(dt);
+    if (this.exposeT > 0) this.exposeT -= dt;
+    if (this.ambushT > 0) this.ambushT -= dt;
     // 근접전이 계속된 시간 (창벽: 오래 싸운 진형은 흐트러져 효과 절반)
     this.meleeT = this.engaged || this.fightingCount > 0 ? this.meleeT + dt : 0;
     if (dt > 0) {
@@ -944,7 +1016,7 @@ export class Unit {
     // 기병 공격 명령: 곡선 돌격 → 돌파 → 크게 돌아 재정비 → 쿨다운 후 재돌격 (반복)
     if (this.isCavalry && this.order === 'attack' && !this.standFight) {
       const tgt = this.attackTarget;
-      if (tgt && tgt.alive && !(tgt.routing && !this.chaseRouted)) {
+      if (tgt && tgt.alive && !tgt.hidden && !(tgt.routing && !this.chaseRouted)) {
         this.updateCavalryCharge(dt, world, tgt);
         return;
       }
@@ -996,17 +1068,21 @@ export class Unit {
       let best: Unit | null = null;
       if (!busy && this.ammoLeft > 0 && (this.order !== 'hold' || this.formed)) {
         const tgt = this.attackTarget;
-        if (this.order === 'attack' && tgt && tgt.alive && distXZ(tgt.center, this.center) <= range) best = tgt;
+        if (this.order === 'attack' && tgt && tgt.alive && !tgt.hidden && distXZ(tgt.center, this.center) <= range) best = tgt;
         else {
           let bestD = range;
+          const inRange: Unit[] = [];
           for (const e of world.enemyUnits(this.team)) {
             if (e.hidden) continue; // 숲에 숨은 부대는 멀리서 안 보임
             const d = distXZ(e.center, this.center) * (this.rangeTo(e) > 0 ? this.type.ranged!.range / this.rangeTo(e) : 1);
+            if (d <= range) inRange.push(e);
             if (d <= bestD) {
               bestD = d;
               best = e;
             }
           }
+          // 장별 자동 조준 규칙 (전술 교본 등) — 없으면 가장 가까운 적
+          if (Unit.rangedPick && inRange.length) best = Unit.rangedPick(this, inRange) ?? best;
         }
       }
       this.fireUnit = best;
@@ -1016,8 +1092,8 @@ export class Unit {
 
   private updateAttackOrder(dt: number) {
     const tgt = this.attackTarget;
-    if (!tgt || !tgt.alive || (tgt.routing && !this.chaseRouted)) {
-      // 목표 전멸/패주 → 현재 자리에서 대기 (패주 중인 부대를 직접 지정했으면 추격)
+    if (!tgt || !tgt.alive || tgt.hidden || (tgt.routing && !this.chaseRouted)) {
+      // 목표 전멸/패주/숲으로 숨음 → 현재 자리에서 대기 (패주 중인 부대를 직접 지정했으면 추격)
       this.order = 'hold';
       this.attackTarget = null;
       this.engaged = false;

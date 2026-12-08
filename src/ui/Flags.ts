@@ -42,6 +42,7 @@ export class Flags {
         <span class="flag-stam"></span>
         <span class="flag-mor"><i></i></span>
       </div>
+      <span class="flag-spot">!</span>
       <span class="flag-cd"></span>
       <span class="flag-info"></span>
       <div class="flag-pole"></div>`;
@@ -105,6 +106,9 @@ export class Flags {
         continue;
       }
       f.root.style.display = '';
+      // 은폐 → 발견된 순간: 깃발 위 '!' (잠깐)
+      f.root.classList.toggle('spotted', u.spottedAt >= 0 && Unit.now - u.spottedAt < 1.8);
+      f.root.classList.toggle('concealed', u.hidden);
       const x = (this.v.x * 0.5 + 0.5) * w;
       const y = (-this.v.y * 0.5 + 0.5) * h;
       f.root.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -123,7 +127,7 @@ export class Flags {
       if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
       // 지형: 평지가 아니면 아이콘, 고지면 ⛰
       const ti = terrainInfo(u.terrainType);
-      const tparts = (u.terrainType !== 0 ? ti.icon : '') + (u.highGround > 0 ? '⛰' : '') + (u.hidden ? '👁' : '');
+      const tparts = (u.terrainType !== 0 ? ti.icon : '') + (u.highGround > 0 ? '⛰' : '') + (u.hidden ? '👁은폐' : '');
       if (tparts) parts.push(tparts);
       if (u.routing) parts.push(u.shattered ? '붕괴' : '패주');
       if (CONFIG.debug.stamina) {

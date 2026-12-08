@@ -6,7 +6,7 @@ import type { UnitTypeId } from '../../core/config';
 import { getHeight } from '../../core/Terrain';
 import { formationFromCenter } from '../../units/Formation';
 import type { Team } from '../../units/Materials';
-import type { Unit } from '../../units/Unit';
+import { Unit } from '../../units/Unit';
 import { resetTutorialMods, tutorialMods } from '../mods';
 import { down, Placement, TacCtx, TacHint, TacticsChapter } from './types';
 
@@ -42,6 +42,8 @@ export class TacticsRunner {
     const enemy = ch.enemy.map((p) => place('red', p));
     this.start = player.reduce((a, u) => a + u.aliveCount, 0);
     this.ctx = { time: 0, player, enemy, mem: {}, height: getHeight };
+    const pick = ch.rangedPick;
+    Unit.rangedPick = pick ? (a, l) => pick(a, l, this.ctx) : null;
   }
 
   /** 시뮬레이션 한 스텝 뒤 호출 (battle.step 과 같은 dt) */

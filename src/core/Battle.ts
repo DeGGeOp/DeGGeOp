@@ -310,15 +310,64 @@ export class Battle implements UnitWorld, SoldierWorld {
     return found;
   }
 
+  private concealT = 0;
+
+  /**
+   * 숲 은폐 판정 (interval 마다): 숲 밖·노출 중·패주 중이면 보임.
+   * 숲 안이면 상대 병사가 한 명이라도 시야 거리(달리는 부대는 ×1.5) 안에 들어왔을 때만 부대 전체가 드러남.
+   */
+  private updateConcealment(dt: number) {
+    this.concealT -= dt;
+    if (this.concealT > 0) return;
+    const c = CONFIG.conceal;
+    this.concealT = c.interval;
+    for (const u of this.units) {
+      if (!u.alive || u.routing || !u.inForest || u.exposeT > 0) {
+        if (u.hidden || u.alive) u.setHidden(false);
+        continue;
+      }
+      const r = c.sightRange * (u.running ? c.runSightMul : 1);
+      // 대략 거르기: 부대 중심끼리 멀면 병사 검사 생략
+      let near = false;
+      for (const e of this.units) {
+        if (e.team === u.team || !e.alive) continue;
+        const dx = e.center.x - u.center.x;
+        const dz = e.center.z - u.center.z;
+        if (dx * dx + dz * dz < (r + 40) * (r + 40)) {
+          near = true;
+          break;
+        }
+      }
+      let seen = false;
+      if (near)
+        for (const s of u.soldiers) {
+          if (!s.alive) continue;
+          this.hash.query(s.position.x, s.position.z, r, (o) => {
+            if (!o.alive || o.team === u.team) return;
+            const dx = o.position.x - s.position.x;
+            const dz = o.position.z - s.position.z;
+            if (dx * dx + dz * dz > r * r) return;
+            seen = true;
+            return true;
+          });
+          if (seen) break;
+        }
+      u.setHidden(!seen);
+    }
+  }
+
   /** 한 스텝 시뮬레이션 + 렌더 데이터 갱신 */
   update(dt: number, camera: THREE.Camera) {
     this.step(dt, camera);
     this.draw(camera);
   }
 
+  /** 화면을 보는 진영 (은폐한 상대 부대는 그리지 않고, 은폐한 자기 부대는 반투명) */
+  viewTeam: Team = 'blue';
+
   /** 렌더 데이터만 갱신 (일시정지 중) */
   draw(camera: THREE.Camera) {
-    this.renderer.update(this.soldiers, camera, this.heads);
+    this.renderer.update(this.soldiers, camera, this.heads, this.viewTeam);
     this.arrows.render();
     this.dust.render();
   }
@@ -336,7 +385,9 @@ export class Battle implements UnitWorld, SoldierWorld {
       if (s.alive && t && t.alive) t.attackerCount++;
     }
 
-    // 2) 부대 AI/명령 → 병사 목표 설정
+    // 2) 숲 은폐 판정 → 부대 AI/명령 → 병사 목표 설정
+    Unit.now = this.time;
+    this.updateConcealment(dt);
     for (const u of this.units) u.update(dt, this);
 
     // 3) 병사 이동/공격 (+ 거리 LOD: 먼 병사는 포즈를 덜 자주 계산)
@@ -455,6 +506,8 @@ export class Battle implements UnitWorld, SoldierWorld {
     const closest = new THREE.Vector3();
     for (const s of this.soldiers) {
       if (!s.alive) continue;
+      // 숲에 은폐한 상대 부대는 선택·공격 지정 불가
+      if (s.unit.hidden && s.team !== this.viewTeam) continue;
       p.set(s.position.x, s.position.y + (s.mounted ? 1.5 : 0.8), s.position.z);
       const t = ray.closestPointToPoint(p, closest).distanceTo(ray.origin);
       // 멀수록 판정 반경을 조금 키워서 탭하기 쉽게

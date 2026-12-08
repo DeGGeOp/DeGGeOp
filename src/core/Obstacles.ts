@@ -6,7 +6,7 @@
  *  - 나무: 줄기를 작은 원형 충돌체로 (병사는 나무 사이로 비켜 지나감, 화살도 줄기에 막힘)
  */
 import { CONFIG } from './config';
-import { CELL, cellCenterX, cellCenterZ, cellType, currentMap, getHeight, GRID, MAP_HALF, streams, terrainAt, terrainVersion, TT } from './Terrain';
+import { bridges, CELL, cellCenterX, cellCenterZ, cellType, currentMap, getHeight, GRID, MAP_HALF, streams, terrainAt, terrainVersion, TT } from './Terrain';
 
 export type ObstacleKind = 'small' | 'large' | 'tree';
 
@@ -239,6 +239,29 @@ export function resolveCircle(x: number, z: number, r: number, out: { x: number;
       }
     }
     if (!moved) break;
+  }
+  // 다리 난간: 다리 구간 안에서는 상판 폭 밖으로 못 나감 (옆으로 미끄러짐)
+  for (const b of bridges()) {
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const lz = dx * b.ax + dz * b.az;
+    if (Math.abs(lz) > b.hl - 0.3) continue;
+    const lx = dx * b.az - dz * b.ax;
+    const lim = b.hw - r;
+    if (Math.abs(lx) <= lim || Math.abs(lx) > b.hw + 3) continue;
+    const sgn = lx > 0 ? 1 : -1;
+    const pen = Math.abs(lx) - lim;
+    const nlx = sgn * lim;
+    x = b.x + nlx * b.az + lz * b.ax;
+    z = b.z - nlx * b.ax + lz * b.az;
+    if (pen > hitInfo.depth) {
+      hitInfo.hit = true;
+      hitInfo.depth = pen;
+      // 바깥 법선 = 다리 안쪽 방향
+      hitInfo.nx = -sgn * b.az;
+      hitInfo.nz = sgn * b.ax;
+      hitInfo.kind = 'tree';
+    }
   }
   out.x = x;
   out.z = z;

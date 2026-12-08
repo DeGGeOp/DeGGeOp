@@ -91,6 +91,10 @@ export interface TacticsChapter {
   speed?: number;
   /** 목표창 아래 상태 줄 (예: '다음 적까지 10초'), 없으면 null */
   status?: (c: TacCtx) => string | null;
+  /** 궁병 자동 조준 규칙 (사거리 안 후보 중 고름, null = 가장 가까운 적) — 이 장에서만 */
+  rangedPick?: (archer: Unit, inRange: Unit[], c: TacCtx) => Unit | null;
+  /** 땅 위 표시 지점 (예: 후퇴 지점) — 화면에 원형 마커, 없으면 null */
+  marker?: (c: TacCtx) => { x: number; z: number; r: number; label?: string } | null;
 }
 
 /** 목록에 보이는 장 (준비 중인 장은 chapter 없음) */

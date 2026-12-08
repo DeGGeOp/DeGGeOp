@@ -19,13 +19,19 @@ function runOnce(ch: TacticsChapter, st: Strategy) {
   const run = new TacticsRunner(ch, (team, type, x, z, facing, size) => battle.addUnit(team, type, x, z, facing, size));
   const dt = 0.05;
   const limit = ch.simLimit ?? 600;
+  let anvilBreak = -1;
   while (!run.result && battle.time < limit) {
     st.act(run.ctx, dt);
+    if (anvilBreak < 0 && run.ctx.player.some((u) => !u.isCavalry && !u.type.ranged && u.routing)) anvilBreak = battle.time;
     battle.step(dt, cam);
     run.update(dt, battle.time);
     run.newHints.length = 0;
   }
-  return { win: run.result === 'win', timeout: !run.result, time: battle.time, loss: run.lossRatio(), stars: run.stars() };
+  // 궁병 화살: 남은 비율 (궁병이 없으면 -1)
+  const arch = run.ctx.player.filter((u) => u.type.ranged);
+  const full = arch.reduce((a, u) => a + u.size * (u.type.ranged?.ammo ?? 0), 0);
+  const ammo = full ? arch.reduce((a, u) => a + u.ammoLeft, 0) / full : -1;
+  return { chased: !!run.ctx.mem.chaseStarted, anvilBreak, arrive: run.ctx.mem.s6_arrive ?? -1, win: run.result === 'win', timeout: !run.result, time: battle.time, loss: run.lossRatio(), stars: run.stars(), ammo };
 }
 
 const args = process.argv.slice(2);
@@ -33,6 +39,12 @@ const ri = args.indexOf('--runs');
 const RUNS = ri >= 0 ? Number(args[ri + 1]) : 10;
 const only = args.filter((a, i) => /^ch\d$/.test(a) && args[i - 1] !== '--runs');
 const onlyStrat = args.indexOf('--good') >= 0 ? true : args.indexOf('--bad') >= 0 ? false : null;
+
+/** 평균 시각 (없는 판 제외), 없으면 '없음' */
+const fmtT = (v: number[]) => {
+  const ok = v.filter((x) => x >= 0);
+  return ok.length ? `${(ok.reduce((a, b) => a + b, 0) / ok.length).toFixed(0)}초(${ok.length}판)` : '없음';
+};
 
 let ok = true;
 const t0 = Date.now();
@@ -46,15 +58,18 @@ for (const e of TACTICS) {
     const rs = Array.from({ length: RUNS }, () => runOnce(ch, st));
     const wins = rs.filter((r) => r.win).length;
     const rate = wins / RUNS;
-    const pass = st.good ? rate >= 0.8 : rate <= 0.2;
+    const pass = st.compare ? true : st.good ? rate >= 0.8 : rate <= 0.2;
     if (!pass) ok = false;
     const avg = (f: (r: (typeof rs)[0]) => number) => rs.reduce((a, r) => a + f(r), 0) / rs.length;
     const to = rs.filter((r) => r.timeout).length;
     console.log(
-      `  ${pass ? '✅' : '❌'} [${st.good ? '올바른' : '잘못된'} 전술] ${st.name}: 승률 ${Math.round(rate * 100)}% (${wins}/${RUNS})` +
+      `  ${st.compare ? '🔸' : pass ? '✅' : '❌'} [${st.compare ? '비교' : st.good ? '올바른' : '잘못된'} 전술] ${st.name}: 승률 ${Math.round(rate * 100)}% (${wins}/${RUNS})` +
         ` · 평균 ${avg((r) => r.time).toFixed(0)}초 · 아군 손실 ${Math.round(avg((r) => r.loss) * 100)}%` +
         (wins ? ` · 별 ${(rs.filter((r) => r.win).reduce((a, r) => a + r.stars, 0) / wins).toFixed(1)}` : '') +
-        (to ? ` · 시간 초과 ${to}` : ''),
+        (rs[0].ammo >= 0 ? ` · 남은 화살 ${Math.round(avg((r) => r.ammo) * 100)}% (바닥난 판 ${rs.filter((r) => r.ammo < 0.03).length})` : '') +
+        (to ? ` · 시간 초과 ${to}` : '') +
+        (ch.id === 'ch7' ? ` · 적 추격 발생 ${rs.filter((r) => r.chased).length}판` : '') +
+        (ch.id === 'ch6' ? ` · 첫 보병 패주 ${fmtT(rs.map((r) => r.anvilBreak))} · 기병 도착 ${fmtT(rs.map((r) => r.arrive))}` : ''),
     );
   }
 }

@@ -7,6 +7,7 @@ import { LooseHead } from '../units/LooseHead';
 import { HorseRig } from '../units/Horse';
 import { createPose } from '../units/Pose';
 import { idlePose, seatPose } from '../animations/locomotion';
+import { CONFIG } from '../core/config';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -37,7 +38,7 @@ interface Template {
 export class SoldierRenderer {
   private batches = new Map<string, Batch>();
   private templates = new Map<string, Template>();
-  private horses = new Map<Team, { rig: HorseRig; parts: { mesh: THREE.Mesh; batch: Batch }[] }>();
+  private horses = new Map<string, { rig: HorseRig; parts: { mesh: THREE.Mesh; batch: Batch }[] }>();
   private group = new THREE.Group();
   private frustum = new THREE.Frustum();
   private projView = new THREE.Matrix4();
@@ -85,12 +86,32 @@ export class SoldierRenderer {
     b.capacity = cap;
   }
 
-  private getTemplate(team: Team, weapon: WeaponType): Template {
-    const key = team + '|' + weapon;
+  /** 반투명 재질 (숲에 은폐한 아군) — 원본 재질마다 하나 */
+  private ghostMats = new Map<string, THREE.Material>();
+  private ghostify(root: THREE.Object3D) {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const m = mesh.material as THREE.Material;
+      let g = this.ghostMats.get(m.uuid);
+      if (!g) {
+        g = m.clone();
+        g.transparent = true;
+        g.opacity = CONFIG.conceal.allyOpacity;
+        g.depthWrite = false;
+        this.ghostMats.set(m.uuid, g);
+      }
+      mesh.material = g;
+    });
+  }
+
+  private getTemplate(team: Team, weapon: WeaponType, ghost = false): Template {
+    const key = team + '|' + weapon + (ghost ? '|ghost' : '');
     let t = this.templates.get(key);
     if (!t) {
       const rig = new Stickman(team);
       rig.setWeapon(weapon);
+      if (ghost) this.ghostify(rig.root);
       const parts: Template['parts'] = [];
       rig.root.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -123,17 +144,19 @@ export class SoldierRenderer {
     return t;
   }
 
-  private getHorse(team: Team) {
-    let h = this.horses.get(team);
+  private getHorse(team: Team, ghost = false) {
+    const key = team + (ghost ? '|ghost' : '');
+    let h = this.horses.get(key);
     if (!h) {
       const rig = new HorseRig(team);
+      if (ghost) this.ghostify(rig.root);
       const parts: { mesh: THREE.Mesh; batch: Batch }[] = [];
       rig.root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
       });
       h = { rig, parts };
-      this.horses.set(team, h);
+      this.horses.set(key, h);
     }
     return h;
   }
@@ -152,7 +175,7 @@ export class SoldierRenderer {
   private hm2 = new THREE.Matrix4();
   private hs = new THREE.Vector3();
 
-  update(soldiers: Soldier[], camera: THREE.Camera, heads: LooseHead[] = []) {
+  update(soldiers: Soldier[], camera: THREE.Camera, heads: LooseHead[] = [], view: Team = 'blue') {
     for (const b of this.batches.values()) b.count = 0;
     this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projView);
@@ -160,13 +183,16 @@ export class SoldierRenderer {
 
     for (const s of soldiers) {
       if (!s.visible) continue;
+      // 숲 은폐: 상대 부대는 그리지 않음, 자기 부대는 반투명
+      const ghost = s.alive && s.unit.hidden;
+      if (ghost && s.team !== view) continue;
       this.sphere.center.set(s.position.x, s.position.y + 1, s.position.z);
       this.sphere.radius = s.mounted ? 3.2 : 2.2;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       this.drawn++;
 
       if (s.mounted) {
-        const h = this.getHorse(s.team);
+        const h = this.getHorse(s.team, ghost);
         const hp = s.alive ? s.position : s.horsePos;
         h.rig.root.position.copy(hp);
         h.rig.root.rotation.set(0, s.alive ? s.heading : s.horseHeading, 0);
@@ -175,7 +201,7 @@ export class SoldierRenderer {
         this.pushParts(h.parts);
       }
 
-      const t = this.getTemplate(s.team, s.weapon);
+      const t = this.getTemplate(s.team, s.weapon, ghost);
       const root = t.rig.root;
       root.position.copy(s.position);
       root.position.y += s.riderLift;

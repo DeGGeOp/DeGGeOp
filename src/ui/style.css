@@ -831,3 +831,21 @@ body.tactics .tac-bubble::after { display: none; }
 }
 .sc-result .sc-sub { text-align: center; }
 .tac-status{margin-top:6px;padding:4px 8px;border-radius:6px;background:rgba(255,200,60,.18);color:#ffd56a;font-weight:700;font-size:14px;text-align:center}
+/* 숲 은폐: 은폐 중인 아군 깃발은 흐리게, 발견된 순간 '!' */
+.flag.concealed .flag-banner { opacity: .55; }
+.flag-spot { display: none; position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -4px); font: 900 26px/1 system-ui, sans-serif; color: #ffd23c; text-shadow: 0 0 6px #000, 0 2px 0 #7a3b00; pointer-events: none; }
+.flag.spotted .flag-spot { display: block; animation: spotPop .5s ease-out; }
+@keyframes spotPop { 0% { transform: translate(-50%, 8px) scale(.3); opacity: 0 } 60% { transform: translate(-50%, -8px) scale(1.25); opacity: 1 } 100% { transform: translate(-50%, -4px) scale(1) } }
+
+/* 전술 교본: 땅 위 표시 지점 (후퇴 지점 등) */
+.tac-marker { position: fixed; z-index: 30; pointer-events: none; transform: translate(-50%, -50%); }
+.tac-marker-ring {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+  border: 3px dashed #ffd45a; border-radius: 50%; background: rgba(255, 212, 90, 0.12);
+  box-shadow: 0 0 12px rgba(255, 212, 90, 0.5); animation: tacMarker 1.4s ease-in-out infinite;
+}
+.tac-marker-label {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap;
+  color: #ffe9a8; font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 6px #000;
+}
+@keyframes tacMarker { 50% { opacity: 0.55; } }

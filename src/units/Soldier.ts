@@ -783,7 +783,7 @@ export class Soldier {
     // --- 원거리 사격 (궁병): 근접 상대가 없고 거의 멈춰 있을 때 ---
     let shooting = false;
     const su = this.shootUnit;
-    if (!down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
+    if (!down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && !su.hidden && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
       shooting = true;
       face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
       desiredSpeed = 0;
@@ -810,6 +810,7 @@ export class Soldier {
       if (this.action.advance(dt)) {
         if (this.actionKind === 'attack' && this.attackTarget) resolveHit(this, this.attackTarget, clip);
         else if (this.actionKind === 'shoot' && this.shootTarget && this.ammo > 0) {
+          this.unit.markAttack(this.shootTarget.unit, false);
           world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1) * Math.min(this.tAccuracy, this.shootTarget.tAccuracy));
           this.ammo--;
         } else if (this.actionKind === 'swap') {

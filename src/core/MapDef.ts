@@ -20,6 +20,8 @@ export interface StreamDef {
   width: number;
   /** 깊이 (m): 일반 / 여울 */
   depth: number;
+  /** 수면 높이: 바닥에서 (m, 기본 0.38 — 깊은 강은 크게) */
+  level?: number;
   fordDepth: number;
   /** 둑 폭 (m): 일반(가파름) / 여울(완만) */
   bank: number;
@@ -31,6 +33,15 @@ export interface StreamDef {
 export interface RoadDef {
   pts: [number, number][];
   width: number;
+}
+
+/** 나무 다리: 중심 (x, z), 길이 방향 rot (0 = +Z 방향으로 놓임), 폭·길이 (m) */
+export interface BridgeDef {
+  x: number;
+  z: number;
+  length: number;
+  width: number;
+  rot?: number;
 }
 
 export interface MapDef {
@@ -48,6 +59,8 @@ export interface MapDef {
   sands: Blob[];
   streams: StreamDef[];
   roads: RoadDef[];
+  /** 나무 다리 (강 위로 걸어서 건넘, 난간 밖으로는 못 나감) */
+  bridges?: BridgeDef[];
   /** 지형과 상관없이 흩어 심는 나무 수 (전장 밖) */
   scatterTrees: number;
   /** AI 가 차지하려는 요충지 (고지) */

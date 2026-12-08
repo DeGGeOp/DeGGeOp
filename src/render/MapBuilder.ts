@@ -7,11 +7,13 @@ import {
   cellSlope,
   isImpassable,
   getHeight,
+  rawHeight,
   getNormal,
   GRID,
   MAP_HALF,
   MAP_SIZE,
   streams,
+  bridges,
   terrainAt,
   cellType as cellTypeAt,
   terrainInfo,
@@ -121,7 +123,9 @@ export function buildTerrain(lowRes = false): THREE.Group {
   const cellCol = new Float32Array(GRID * GRID * 3);
   for (let i = 0; i < GRID * GRID; i++) {
     const { x, z } = cellCenter(i);
-    typeColor(terrainAt(x, z), x, z, getHeight(x, z), c);
+    const tt = terrainAt(x, z);
+    // 다리 아래는 강바닥 색
+    typeColor(tt === TT.Bridge ? TT.Ford : tt, x, z, rawHeight(x, z), c);
     cellCol[i * 3] = c.r;
     cellCol[i * 3 + 1] = c.g;
     cellCol[i * 3 + 2] = c.b;
@@ -140,7 +144,7 @@ export function buildTerrain(lowRes = false): THREE.Group {
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
-        const y = getHeight(x, z);
+        const y = rawHeight(x, z);
         pos.setY(i, y);
         getNormal(x, z, nrm);
         nor.setXYZ(i, nrm.x, nrm.y, nrm.z);
@@ -176,6 +180,98 @@ export function buildTerrain(lowRes = false): THREE.Group {
 }
 
 /** 개울 물: 중심선을 따라가는 리본 (수면 = 바닥 + 일정 깊이) */
+/** 물결 애니메이션 시간 (Game 이 매 프레임 더함) */
+export const waterTime = { value: 0 };
+
+/**
+ * 나무 다리: 판자 상판(틈 있는 판자들) + 양옆 난간(기둥·가로대) + 상판 아래 보·받침 기둥.
+ * 위치·폭·길이는 Terrain.bridges() (판정과 같은 데이터).
+ */
+export function buildBridges(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'bridges';
+  const wood = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x5a3f26, roughness: 0.95, metalness: 0 });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const cyl = new THREE.CylinderGeometry(1, 1, 1, 8);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const sc = new THREE.Vector3();
+  const pv = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (const b of bridges()) {
+    const g = new THREE.Group();
+    g.position.set(b.x, 0, b.z);
+    g.rotation.y = Math.atan2(b.ax, b.az);
+    const W = b.hw * 2;
+    const L = b.hl * 2;
+    const rnd = rng(Math.round(b.x * 7 + b.z * 13));
+    // 상판: 폭 방향으로 놓인 판자 (길이 방향 0.5m 간격, 0.06m 틈)
+    const plankW = 0.5;
+    const nPl = Math.floor(L / plankW);
+    const planks = new THREE.InstancedMesh(box, wood, nPl);
+    for (let i = 0; i < nPl; i++) {
+      const lz = -b.hl + plankW * (i + 0.5);
+      pv.set((rnd() - 0.5) * 0.08, b.deck - 0.06, lz);
+      q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.02, (rnd() - 0.5) * 0.03, 0));
+      sc.set(W + 0.4, 0.12, plankW - 0.06);
+      planks.setMatrixAt(i, m.compose(pv, q, sc));
+      col.setHex(0x8a6a45).offsetHSL(0, (rnd() - 0.5) * 0.08, (rnd() - 0.5) * 0.1);
+      planks.setColorAt(i, col);
+    }
+    planks.castShadow = planks.receiveShadow = true;
+    g.add(planks);
+    // 상판 아래 보 (길이 방향 3줄)
+    const beams = new THREE.InstancedMesh(box, dark, 3);
+    [-b.hw + 0.4, 0, b.hw - 0.4].forEach((x, i) => {
+      beams.setMatrixAt(i, m.compose(pv.set(x, b.deck - 0.32, 0), q.identity(), sc.set(0.3, 0.4, L + 0.6)));
+    });
+    beams.castShadow = true;
+    g.add(beams);
+    // 난간: 기둥 2.5m 간격 + 위·가운데 가로대
+    const nPost = Math.floor(L / 2.5) + 1;
+    const posts = new THREE.InstancedMesh(box, dark, nPost * 2);
+    let k = 0;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < nPost; i++) {
+        const lz = -b.hl + (L / (nPost - 1)) * i;
+        posts.setMatrixAt(k++, m.compose(pv.set(side * (b.hw + 0.1), b.deck + 0.5, lz), q.identity(), sc.set(0.16, 1.1, 0.16)));
+      }
+    }
+    posts.castShadow = true;
+    g.add(posts);
+    const rails = new THREE.InstancedMesh(box, wood, 4);
+    k = 0;
+    for (const side of [-1, 1])
+      for (const y of [1.0, 0.55]) {
+        rails.setMatrixAt(k, m.compose(pv.set(side * (b.hw + 0.1), b.deck + y, 0), q.identity(), sc.set(0.1, 0.1, L)));
+        rails.setColorAt(k++, col.setHex(0x7a5a38));
+      }
+    rails.castShadow = true;
+    g.add(rails);
+    // 받침 기둥: 강바닥까지 (약 5m 간격, 양옆)
+    const nPier = Math.max(2, Math.round(L / 5));
+    const piers = new THREE.InstancedMesh(cyl, dark, (nPier - 1) * 2);
+    k = 0;
+    for (let i = 1; i < nPier; i++) {
+      const lz = -b.hl + (L / nPier) * i;
+      for (const side of [-1, 1]) {
+        const lx = side * (b.hw - 0.4);
+        // 월드 좌표로 바꿔 강바닥 높이
+        const wx = b.x + lx * b.az + lz * b.ax;
+        const wz = b.z - lx * b.ax + lz * b.az;
+        const bed = rawHeight(wx, wz) - 0.5;
+        const top = b.deck - 0.5;
+        piers.setMatrixAt(k++, m.compose(pv.set(lx, (top + bed) / 2, lz), q.identity(), sc.set(0.22, Math.max(0.5, top - bed), 0.22)));
+      }
+    }
+    piers.castShadow = true;
+    g.add(piers);
+    group.add(g);
+  }
+  return group;
+}
+
 export function buildWater(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'water';
@@ -187,6 +283,21 @@ export function buildWater(): THREE.Group {
     metalness: 0.1,
     depthWrite: false,
   });
+  // 잔물결: 월드 좌표 기준 두 방향 사인파로 밝기를 흔듦 (시간 = waterTime)
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = waterTime;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWorldXZ;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vWorldXZ;')
+      .replace(
+        '#include <dithering_fragment>',
+        `float rip = sin(vWorldXZ.x * 0.9 + uTime * 1.7) * sin(vWorldXZ.y * 1.3 - uTime * 1.1) + 0.6 * sin((vWorldXZ.x + vWorldXZ.y) * 2.1 + uTime * 2.6);
+        gl_FragColor.rgb += vec3(0.05, 0.07, 0.08) * rip;
+        #include <dithering_fragment>`,
+      );
+  };
   for (const s of streams()) {
     const p = s.line;
     const n = p.length / 2;
@@ -208,11 +319,11 @@ export function buildWater(): THREE.Group {
       tx /= tl;
       tz /= tl;
       // 수면: 물길 중심 바닥보다 조금 위 (여울에선 얕음)
-      const bed = getHeight(x, z);
+      const bed = rawHeight(x, z);
       // 여울: 얕고 맑아서 바닥 자갈이 비침
       let ford = 0;
       for (const f of s.def.fords) ford = Math.max(ford, 1 - THREE.MathUtils.smoothstep(Math.hypot(x - f.x, z - f.z), f.r * 0.6, f.r * 1.5));
-      const y = bed + 0.38 - ford * 0.18;
+      const y = bed + (s.def.level ?? 0.38) - ford * 0.18;
       pos.set([x - tz * half, y, z + tx * half, x + tz * half, y, z - tx * half], i * 6);
       wc.copy(deep).lerp(shallow, ford);
       const alpha = 0.78 - ford * 0.45;

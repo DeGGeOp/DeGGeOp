@@ -24,11 +24,12 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   // 돌진력: 속도 × 지형/내리막 배율
   const k = Math.min(1.6, cav.speed / cav.maxSpeed) * cav.chargeMul;
   foot.chargedT = time;
+  cav.unit.markAttack(foot.unit, true);
 
   const dx = cav.position.x - foot.position.x;
   const dz = cav.position.z - foot.position.z;
   // 돌진 피해 배율 × 쐐기대형 보너스
-  const mul = c.cavalryChargeMultiplier * (1 + CONFIG.abilities.wedge.chargeDamage * cav.unit.wedgeP);
+  const mul = c.cavalryChargeMultiplier * (1 + CONFIG.abilities.wedge.chargeDamage * cav.unit.wedgeP) * cav.unit.ambushMul;
   // 창벽: 부대 정면에서, 기병 쪽을 보고 창을 내린 창병만 (일반 대기 절반, 창벽진 진행도만큼)
   const wp = foot.unit.wallP;
   // 쐐기대형: 창벽진이 아닌 (일반 대기) 창벽을 송곳처럼 꿰뚫음
@@ -72,7 +73,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
     return 'hit';
   }
   const dmg =
-    c.chargeDamage * mul * sideMul * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * (0.85 + Math.random() * 0.3);
+    c.chargeDamage * mul * sideMul * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * foot.unit.hitTakenMul * (0.85 + Math.random() * 0.3);
   foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge', true);
   if (foot.alive) {
     // 기병 진행 방향 기준 옆으로 튕겨내고 넘어뜨림

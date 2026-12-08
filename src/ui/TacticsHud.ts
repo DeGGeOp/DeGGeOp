@@ -11,6 +11,8 @@ export class TacticsHud {
   private goals: HTMLDivElement;
   private bubble: HTMLDivElement;
   private arrow: HTMLDivElement;
+  /** 땅 위 표시 지점 (예: 후퇴 지점) */
+  private marker: HTMLDivElement;
   private status: HTMLDivElement;
   private statusText: string | null = null;
   private hint: TacHint | null = null;
@@ -33,7 +35,11 @@ export class TacticsHud {
     this.arrow = document.createElement('div');
     this.arrow.className = 'tut-arrow';
     this.arrow.textContent = '▼';
-    for (const el of [this.goals, this.bubble, this.arrow]) {
+    this.marker = document.createElement('div');
+    this.marker.className = 'tac-marker';
+    this.marker.innerHTML = '<div class="tac-marker-ring"></div><div class="tac-marker-label"></div>';
+    this.marker.style.display = 'none';
+    for (const el of [this.goals, this.bubble, this.arrow, this.marker]) {
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
       document.body.appendChild(el);
     }
@@ -72,7 +78,14 @@ export class TacticsHud {
   }
 
   /** realDt: 실제 경과 시간 (일시정지 중에도 말풍선 시간은 멈춤 → simDt 사용) */
-  update(simDt: number, arrowAt: { x: number; z: number } | null, camera: THREE.Camera, groundY: (x: number, z: number) => number) {
+  update(
+    simDt: number,
+    arrowAt: { x: number; z: number } | null,
+    camera: THREE.Camera,
+    groundY: (x: number, z: number) => number,
+    markerAt: { x: number; z: number; r: number; label?: string } | null = null,
+  ) {
+    this.updateMarker(markerAt, camera, groundY);
     if (this.hint) {
       this.hintT -= simDt;
       if (this.hintT <= 0) {
@@ -94,6 +107,35 @@ export class TacticsHud {
     this.arrow.style.top = `${((1 - p.y) / 2) * window.innerHeight}px`;
   }
 
+  /** 땅 위 원형 표시: 화면에서 반지름 r m 크기로 보이게 (가까운 두 점을 투영해 크기 계산) */
+  private updateMarker(m: { x: number; z: number; r: number; label?: string } | null, camera: THREE.Camera, groundY: (x: number, z: number) => number) {
+    if (!m) {
+      this.marker.style.display = 'none';
+      return;
+    }
+    const y = groundY(m.x, m.z) + 0.3;
+    const p = this.v.set(m.x, y, m.z).project(camera);
+    if (p.z > 1 || Math.abs(p.x) > 1.3 || Math.abs(p.y) > 1.3) {
+      this.marker.style.display = 'none';
+      return;
+    }
+    const cx = ((p.x + 1) / 2) * window.innerWidth;
+    const cy = ((1 - p.y) / 2) * window.innerHeight;
+    const q = this.v.set(m.x + m.r, y, m.z).project(camera);
+    const rx = Math.abs(((q.x + 1) / 2) * window.innerWidth - cx);
+    const q2 = this.v.set(m.x, y, m.z + m.r).project(camera);
+    const ry = Math.abs(((1 - q2.y) / 2) * window.innerHeight - cy);
+    const w = Math.max(24, Math.hypot(rx, ((1 - q.y) / 2) * window.innerHeight - cy) * 2);
+    const h = Math.max(12, Math.hypot(((q2.x + 1) / 2) * window.innerWidth - cx, ry) * 2);
+    this.marker.style.display = 'block';
+    this.marker.style.left = `${cx}px`;
+    this.marker.style.top = `${cy}px`;
+    const ring = this.marker.firstElementChild as HTMLDivElement;
+    ring.style.width = `${w}px`;
+    ring.style.height = `${h}px`;
+    (this.marker.lastElementChild as HTMLDivElement).textContent = m.label ?? '';
+  }
+
   get currentHint() {
     return this.hint;
   }
@@ -103,5 +145,6 @@ export class TacticsHud {
     this.goals.remove();
     this.bubble.remove();
     this.arrow.remove();
+    this.marker.remove();
   }
 }

@@ -29,6 +29,8 @@ export interface GameSettings {
   debugSpearWall: boolean;
   /** 디버그: 방어 무시 타격 위치 */
   debugDefenseIgnore: boolean;
+  /** 은폐 상태·발견 거리 원 표시 */
+  debugConceal: boolean;
   /** 효과음 볼륨 (0~100) */
   soundVolume: number;
 }
@@ -63,6 +65,7 @@ export function defaultSettings(): GameSettings {
     debugSounds: false,
     debugSpearWall: false,
     debugDefenseIgnore: false,
+    debugConceal: false,
     soundVolume: 80,
   };
 }
@@ -100,4 +103,5 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.sounds = !!s.debugSounds;
   CONFIG.debug.spearWall = !!s.debugSpearWall;
   CONFIG.debug.defenseIgnore = !!s.debugDefenseIgnore;
+  CONFIG.debug.conceal = !!s.debugConceal;
 }
