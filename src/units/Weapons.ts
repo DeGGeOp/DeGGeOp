@@ -106,7 +106,7 @@ export function createShield(team: Team): THREE.Group {
 export function createSpear(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'spear';
-  const len = 2.6;
+  const len = SPEAR_LENGTH;
   const shaft = mesh(new THREE.CylinderGeometry(0.02, 0.022, len, 6), Materials.wood);
   // 손에서 앞쪽으로 2/3, 뒤쪽으로 1/3
   shaft.position.y = -len * 0.18;
@@ -114,6 +114,32 @@ export function createSpear(): THREE.Group {
   head.rotation.x = Math.PI; // 끝이 -Y를 향하게
   head.position.y = -len * 0.18 - len / 2 - 0.14;
   g.add(shaft, head);
+  return g;
+}
+
+/**
+ * 파이크: 일반 창의 PIKE.reachMul 배 길이 (눈에 보이는 길이도 사거리와 같은 배율).
+ * 오른손이 뒤끝에서 18% 지점을 쥐고, 나머지가 팔뚝 방향(-Y)으로 길게 뻗는다. 작은 잎 모양 촉 + 쇠 띠(랑겟)
+ */
+export const SPEAR_LENGTH = 2.6;
+export function createPike(lengthMul: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'pike';
+  const len = SPEAR_LENGTH * lengthMul;
+  const butt = len * 0.18;
+  const shaft = mesh(new THREE.CylinderGeometry(0.019, 0.025, len, 6), Materials.wood);
+  shaft.position.y = -(len / 2 - butt);
+  const tipY = -(len - butt);
+  const head = mesh(new THREE.ConeGeometry(0.032, 0.24, 4), Materials.steel);
+  head.rotation.x = Math.PI;
+  head.position.y = tipY - 0.12;
+  // 촉 아래 쇠 띠 두 줄 (자루를 감싸 보호)
+  const langet = mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.34, 6), Materials.iron);
+  langet.position.y = tipY + 0.17;
+  // 뒤끝 쇠 마개
+  const cap = mesh(new THREE.CylinderGeometry(0.027, 0.022, 0.06, 6), Materials.iron);
+  cap.position.y = butt - 0.03;
+  g.add(shaft, head, langet, cap);
   return g;
 }
 

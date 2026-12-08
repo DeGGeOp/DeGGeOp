@@ -12,7 +12,7 @@
 import type { UnitTypeId } from '../core/config';
 import raw from '../../data/techtree.json';
 import type { StatKey } from './StatModifier';
-import { addGold, spendGold } from '../campaign/Campaign';
+import { addGold, applyTechUnlocks, rosterCount, spendGold } from '../campaign/Campaign';
 import { CONFIG } from '../core/config';
 
 /** root = 병과(네모, 페이지 중심) · stat = 일반 능력(원) · special = 특수 능력(별) · unit = 병과(네모, 숨김 등장용) · slot = 빈 자리 */
@@ -43,6 +43,10 @@ export interface TechNode {
   /** 숨겨진 노드: revealedBy 노드를 마스터하기 전엔 아예 그리지 않음 (revealedBy 가 없으면 계속 숨김) */
   hidden?: boolean;
   revealedBy?: string;
+  /** effects 를 받는 병과 (없으면 페이지 unitTypes 전부) */
+  effectTypes?: UnitTypeId[];
+  /** 병과 노드(kind unit): 등장하면 해금되는 병과 */
+  unitType?: UnitTypeId;
   /** 속한 페이지 (불러올 때 채움) */
   page: string;
 }
@@ -252,6 +256,8 @@ export type NodeState = 'max' | 'owned' | 'available' | 'locked' | 'soon';
 /** 노드 상태: 최대 / 찍음(1단계 이상) / 찍을 수 있음 / 잠김 / 준비 중 */
 export function nodeState(levels: TechLevels, n: TechNode): NodeState {
   if (n.kind === 'root') return 'max';
+  // 드러난 병과 노드 = 해금됨
+  if (n.kind === 'unit' && n.unitType && !n.comingSoon) return 'max';
   if (!levelable(n)) return 'soon';
   const lv = levelOf(levels, n.id);
   if (lv >= maxLevel(n)) return 'max';
@@ -283,6 +289,26 @@ export function requiresText(levels: TechLevels, n: TechNode) {
 }
 
 /** 강화(한 단계 올리기). 실패하면 이유 문자열 */
+/** 병과 노드 (드러나면 그 병과 해금: 파이크병 등) */
+const unitNodes = () => [...TECH_NODES.values()].filter((n) => n.kind === 'unit' && n.unitType);
+
+/** 테크 단계 → 캠페인 병과 해금 맞추기. 숨겨진 병과의 부대는 기본 병과로 되돌림 (되돌린 부대 수) */
+export function syncTechUnits(levels = loadTech().levels): number {
+  const on: UnitTypeId[] = [];
+  const off: UnitTypeId[] = [];
+  for (const n of unitNodes()) (nodeVisible(levels, n) ? on : off).push(n.unitType!);
+  return applyTechUnlocks(on, off);
+}
+
+/** 이 페이지를 초기화하면 다시 잠기는 병과와 그 병과의 보유 부대 수 */
+export function resetLosses(page: string, levels = loadTech().levels): { type: UnitTypeId; label: string; squads: number }[] {
+  const after: TechLevels = {};
+  for (const [id, lv] of Object.entries(levels)) if (TECH_NODES.get(id)?.page !== page) after[id] = lv;
+  return unitNodes()
+    .filter((n) => nodeVisible(levels, n) && !nodeVisible(after, n))
+    .map((n) => ({ type: n.unitType!, label: n.label, squads: rosterCount(n.unitType!) }));
+}
+
 export function upgradeNode(id: string): string | null {
   const s = loadTech();
   const n = TECH_NODES.get(id);
@@ -296,6 +322,7 @@ export function upgradeNode(id: string): string | null {
   s.levels[id] = lv + 1;
   s.paid[id] = (s.paid[id] ?? 0) + cost;
   writeTech(s);
+  syncTechUnits(s.levels);
   return null;
 }
 
@@ -307,6 +334,7 @@ export function resetPage(page: string): number {
   for (const id of Object.keys(s.paid)) if (TECH_NODES.get(id)?.page === page) delete s.paid[id];
   writeTech(s);
   addGold(back);
+  syncTechUnits(s.levels);
   return back;
 }
 

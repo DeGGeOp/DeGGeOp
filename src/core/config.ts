@@ -10,7 +10,7 @@ import type { WeaponType } from '../units/Weapons';
 export type UnitClass = 'spear' | 'sword' | 'archer' | 'cavalry';
 
 /** 병과 id. 새 진영 병과는 여기에 추가하고 UNIT_TYPES 에 데이터를 넣는다 */
-export type UnitTypeId = UnitClass | 'peasantSpear' | 'peasantScythe';
+export type UnitTypeId = UnitClass | 'pike' | 'peasantSpear' | 'peasantScythe';
 
 /** 진영 (외형·이름표·모병 가능 여부 구분). 나중에 귀족군·바르크 왕국군 등을 추가 */
 export type FactionId = 'edel' | 'peasant';
@@ -20,9 +20,9 @@ export const FACTIONS: Record<FactionId, { name: string; desc: string }> = {
 };
 
 /** 외형 (졸라맨 위에 덧붙이는 옷·모자). 없으면 정규군 기본 외형 */
-export type UnitLook = 'peasant';
+export type UnitLook = 'peasant' | 'pike';
 /** 무기 모양 바꾸기 (동작은 weapon 그대로). 농민 창병 = 쇠스랑, 농민 낫병 = 낫·도끼 */
-export type WeaponModel = 'pitchfork' | 'farmTool';
+export type WeaponModel = 'pitchfork' | 'farmTool' | 'pike';
 
 export interface UnitTypeConfig {
   id: UnitTypeId;
@@ -87,6 +87,40 @@ export interface UnitTypeConfig {
   implemented: boolean;
 }
 
+/** 일반 창병 기본 사거리 (파이크병 사거리의 기준) */
+const SPEAR_REACH = 1.9;
+
+/**
+ * 파이크병 (창병 계열 파생 병과, 테크트리 창병 「사거리 증가」 마스터 시 해금).
+ * 수치는 일반 창병 대비 배율로 — UNIT_TYPES.pike 가 이 값으로 만들어짐
+ */
+export const PIKE = {
+  /** 사거리 = 일반 창병 기본 사거리 × 이 값 (고정, 창병 사거리 증가 노드 영향 없음). 눈에 보이는 파이크 길이도 같은 배율 */
+  reachMul: 2.5,
+  /** 방어력 배율 (판금 흉갑) · 이동 속도 배율 · 모병 비용 배율 */
+  defenseMul: 1.4,
+  speedMul: 0.9,
+  costMul: 1.4,
+  /** 동시에 찌를 수 있는 앞 열 수 (파이크가 앞줄 사이로 뻗음) */
+  thrustRanks: 3,
+  /** 적 한 명에게 동시에 붙을 수 있는 파이크 수 (일반 maxAttackers 에 더함) */
+  extraAttackers: 6,
+  /** 근접 약점: 이 거리(m, 몸 중심 사이) 안의 적은 찌를 수 없음 → 손과 창대로 밀어내기 */
+  closeRange: 1.5,
+  /** 밀어내기 피해 = 원래 공격 피해 × 이 값 */
+  pushDamage: 0.2,
+  /** 밀어내기: 적을 뒤로 미는 세기 (넉백) */
+  pushKnock: 3.2,
+  /** 자세: 앞 levelRanks 열은 파이크를 거의 수평으로 겨누고(levelAngle), 뒷열은 비스듬히 세움(raisedAngle, 라디안·위가 +) */
+  levelRanks: 3,
+  levelAngle: -0.05,
+  raisedAngle: 1.05,
+  /** 행군(빠르게 이동) 중에는 모두 세워 듦 */
+  marchAngle: 1.3,
+  /** 파이크 각도가 바뀌는 속도 (/초) */
+  angleRate: 2.2,
+};
+
 export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
   spear: {
     id: 'spear',
@@ -102,12 +136,38 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     attack: 30,
     defense: 50,
     damage: 13,
-    reach: 1.9,
+    reach: SPEAR_REACH,
     attackInterval: 1.35,
     walkSpeed: 1.45,
     cost: 400,
     bonusVs: { cavalry: 2.0 },
     weight: 1.0,
+    implemented: true,
+  },
+  pike: {
+    id: 'pike',
+    cls: 'spear',
+    faction: 'edel',
+    name: '파이크병',
+    weapon: 'spear',
+    model: 'pike',
+    look: 'pike',
+    shield: false,
+    unitSize: 30,
+    minSize: 10,
+    maxSize: 40,
+    /** 방진: 일반 창병보다 앞줄이 좁고 깊게 */
+    formAspect: 2.4,
+    hp: 100,
+    attack: 30,
+    defense: Math.round(50 * PIKE.defenseMul),
+    damage: 13,
+    reach: SPEAR_REACH * PIKE.reachMul,
+    attackInterval: 1.5,
+    walkSpeed: Math.round(1.45 * PIKE.speedMul * 100) / 100,
+    cost: Math.round(400 * PIKE.costMul),
+    bonusVs: { cavalry: 2.0 },
+    weight: 1.3,
     implemented: true,
   },
   sword: {
@@ -416,6 +476,41 @@ export const CONFIG = {
       reflectInfantry: 1,
       /** 받는 화살 피해 배율 */
       arrowTakenMul: 1.5,
+      /** (파이크 방진 전용 효과 — 창벽진은 없음) */
+      hitPush: 0,
+      infantrySlow: 0,
+      infantryPushChance: 0,
+      infantryPush: 0,
+      sideMoraleMul: 1,
+      levelRanks: 0,
+    },
+    /**
+     * 파이크병: 파이크 방진 (토글) — 창벽진의 상위 호환. 같은 이름의 값은 창벽진과 같은 뜻
+     * + 대보병: 정면의 적 보병이 파이크 거리 안이면 전진 속도 감소·확률적으로 밀려남
+     */
+    pikeSquare: {
+      name: '파이크 방진',
+      icon: '✳',
+      setTime: 2.5,
+      releaseTime: 1.2,
+      spacingMul: 0.68,
+      /** 정면 돌격 피해 감소 (기병·보병 모두) */
+      chargeReduce: 0.65,
+      /** 파이크 사거리는 고정 (방진으로 늘지 않음) */
+      reachBonus: 0,
+      reflectCavalry: 2.5,
+      reflectInfantry: 1.5,
+      arrowTakenMul: 1.75,
+      /** 정면 적 보병: 파이크 거리 안에서 전진 속도 감소 비율, 초당 뒤로 밀려날 확률, 미는 세기 */
+      infantrySlow: 0.6,
+      infantryPushChance: 0.35,
+      infantryPush: 2.4,
+      /** 방진 파이크가 정면 보병을 찌르면 그 적을 파이크 거리 쪽으로 밀어냄 (세기) */
+      hitPush: 2.2,
+      /** 측면·후방 공격을 받을 때 사기 하락 배율 (방진은 옆·뒤가 무방비) */
+      sideMoraleMul: 2,
+      /** 앞 몇 열이 파이크를 겨누는지 (나머지는 비스듬히) */
+      levelRanks: 4,
     },
     /** 기병: 쐐기대형 (토글) */
     wedge: {
@@ -796,7 +891,7 @@ export const CONFIG = {
     /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
     engageGrace: 0.6,
   },
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false },
+  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

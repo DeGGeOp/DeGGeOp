@@ -27,6 +27,7 @@ export interface GameSettings {
   debugSounds: boolean;
   /** 디버그: 창병 창벽 유효 방향 */
   debugSpearWall: boolean;
+  debugPikeRange?: boolean;
   /** 디버그: 방어 무시 타격 위치 */
   debugDefenseIgnore: boolean;
   /** 은폐 상태·발견 거리 원 표시 */
@@ -112,6 +113,7 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.colliders = !!s.debugColliders;
   CONFIG.debug.sounds = !!s.debugSounds;
   CONFIG.debug.spearWall = !!s.debugSpearWall;
+  CONFIG.debug.pikeRange = !!s.debugPikeRange;
   CONFIG.debug.defenseIgnore = !!s.debugDefenseIgnore;
   CONFIG.debug.conceal = !!s.debugConceal;
 }

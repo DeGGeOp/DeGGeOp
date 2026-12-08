@@ -1337,3 +1337,14 @@ body.tactics .tac-bubble::after { display: none; }
 .tss-font-line em { font: 12px var(--tt-sans); font-style: normal; opacity: 0.6; margin-left: 12px; letter-spacing: 0; }
 .tss-num { margin: 0 0 12px; }
 .tss-num span { font-size: 40px; color: var(--tt-ink-black); }
+
+/* 테크트리 아래 알림 (신규 병과 해금 등): 양피지 쪽지 */
+.tm-notice {
+  position: absolute; left: 50%; bottom: calc(76px * var(--ui, 1)); transform: translateX(-50%); z-index: 6; pointer-events: none;
+  padding: 10px 22px; background: var(--tt-paper); border: 1.5px solid var(--tt-ink); border-radius: 2px;
+  font: var(--tt-title-weight) 17px/1.2 var(--tt-serif); letter-spacing: var(--tt-tracking); color: var(--tt-ink-black);
+  box-shadow: 0 0 0 3px var(--tt-paper), 0 0 0 4px color-mix(in srgb, var(--tt-ink) 45%, transparent);
+  animation: tm-notice-in 0.35s ease-out; transition: opacity 0.5s, translate 0.5s;
+}
+.tm-notice.out { opacity: 0; translate: 0 8px; }
+@keyframes tm-notice-in { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }

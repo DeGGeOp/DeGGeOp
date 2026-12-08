@@ -248,6 +248,7 @@ export class SoldierRenderer {
       root.position.y += s.riderLift;
       root.rotation.set(0, s.heading, 0);
       root.scale.set(s.scaleW, s.scaleH, s.scaleW);
+      t.rig.pikeAngle = s.pikeAngle;
       t.rig.applyPose(s.pose, s.alive);
       root.updateMatrixWorld(true);
       const ln = t.lance;

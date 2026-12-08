@@ -115,11 +115,12 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const bonus = att.type.bonusVs[def.type.cls] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
   let dmg = att.type.damage * att.unit.stats.damageMul * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * att.unit.ambushMul * def.unit.hitTakenMul * (1 + momK) * (0.85 + Math.random() * 0.3);
-  if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);
+  // 측면·후방: 사기 하락 (파이크 방진은 옆·뒤가 무방비 → 더 크게)
+  if (side !== 'front') def.unit.loseMorale((side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit) * (1 + (def.unit.wallCfg.sideMoraleMul - 1) * def.unit.wallP));
   // 창벽진 정면으로 달려든 돌격(모멘텀 공격): 피해 감소 + 막아 낸 만큼 반사 (기병 2배, 보병 1배)
   const wp = def.unit.wallP;
   if (wp > 0 && mom >= m.braceMin && unitSide(def.unit, att.position.x, att.position.z) === 'front') {
-    const a = CONFIG.abilities.spearWall;
+    const a = def.unit.wallCfg;
     const blocked = dmg * a.chargeReduce * wp;
     dmg -= blocked;
     att.takeHit(blocked * (att.mounted ? a.reflectCavalry : a.reflectInfantry), def, 0.8, 'melee');
@@ -129,6 +130,13 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   // 가로베기로 마무리하면 머리가 날아갈 수 있음
   const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';
   def.takeHit(dmg, att, (clip.meta.knockback ?? 0) + momK * 3, cause);
+  // 파이크 방진의 찌르기: 정면 보병은 맞을 때마다 파이크 거리 쪽으로 밀려남 (쉽게 붙지 못함)
+  const aw = att.unit.wallP;
+  if (aw > 0 && def.alive && !def.mounted && !att.pikeClose && att.unit.wallCfg.hitPush > 0 && unitSide(att.unit, def.position.x, def.position.z) === 'front') {
+    const d = Math.hypot(dx, dz) || 1;
+    const k = att.unit.wallCfg.hitPush * aw;
+    def.push((dx / d) * k, (dz / d) * k);
+  }
   // 강한 모멘텀 공격 → 넘어뜨림
   if (def.alive && momK >= m.knockdownAt && Math.random() < momK * m.knockdownChance) def.knockdown(att);
 }

@@ -765,8 +765,21 @@ export class Unit {
   // -------------------------------------------------------------------------
 
   /** 이 병과의 특수능력 (없으면 null → '준비 중') */
-  get ability(): 'spearWall' | 'wedge' | null {
-    return this.type.cls === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
+  get ability(): 'spearWall' | 'pikeSquare' | 'wedge' | null {
+    return this.isPike ? 'pikeSquare' : this.type.cls === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
+  }
+
+  /** 파이크병 (긴 파이크 · 앞 3열 찌르기 · 근접 밀어내기 · 파이크 방진) */
+  /** 이 부대가 기병에게 돌파당한 횟수 (정면 / 측면 / 후방) — 테스트 측정용 */
+  readonly brokenFrom = { front: 0, flank: 0, rear: 0 };
+
+  get isPike() {
+    return this.type.model === 'pike';
+  }
+
+  /** 창 계열 진형 특수능력 설정 (창벽진 / 파이크 방진 — 같은 이름의 값은 같은 뜻) */
+  get wallCfg() {
+    return this.isPike ? CONFIG.abilities.pikeSquare : CONFIG.abilities.spearWall;
   }
 
   /** 창벽진 진행도 (창병만) */
@@ -787,10 +800,10 @@ export class Unit {
   /** 특수능력 켜기/끄기 */
   toggleAbility() {
     if (!this.ability || this.routing || !this.alive) return;
-    if (this.ability === 'spearWall') {
+    if (this.ability === 'spearWall' || this.ability === 'pikeSquare') {
       if (!this.abilityOn) {
         // 현재 위치·방향 그대로 간격을 좁힌 대기 진형
-        const a = CONFIG.abilities.spearWall;
+        const a = this.wallCfg;
         const f = this.fromCenter(this.center.x, this.center.z, this.facing);
         f.sx = (this.type.spacingX ?? CONFIG.formation.spacingX) * a.spacingMul;
         f.sz = (this.type.spacingZ ?? CONFIG.formation.spacingZ) * a.spacingMul;
@@ -809,8 +822,8 @@ export class Unit {
     if (!ab) return;
     if (this.routing) this.abilityOn = false;
     const prev = this.abilityP;
-    if (ab === 'spearWall') {
-      const a = CONFIG.abilities.spearWall;
+    if (ab === 'spearWall' || ab === 'pikeSquare') {
+      const a = this.wallCfg;
       this.abilityP = this.abilityOn ? Math.min(1, this.abilityP + dt / a.setTime) : Math.max(0, this.abilityP - dt / a.releaseTime);
       // 창을 다 거두면 원래 간격으로
       if (prev > 0 && this.abilityP === 0 && !this.routing) {
@@ -1171,11 +1184,13 @@ export class Unit {
   private updateHold(dt: number, world: UnitWorld) {
     const { slotTolerance, formedRatio } = CONFIG.formation;
     // 창병은 2열 찌르기가 가능하므로 뒷줄도 교전 반경에 들어오게
-    const extra = this.type.weapon === 'spear' ? CONFIG.combat.spearSecondRankReach : 0;
+    // 파이크병: 사거리가 길어 앞 3열이 자리에서 그대로 찌름
+    const extra = this.isPike ? this.type.reach : this.type.weapon === 'spear' ? CONFIG.combat.spearSecondRankReach : 0;
     // 적과 맞붙은 상태면 뒷줄도 앞으로 나와 싸움 (앞줄만 싸우면 몰려드는 공격자에게 일방적으로 밀림)
+    // 파이크병은 대열을 지킴 (뒤로 빠져나가 싸우지 않음)
     let contact = false;
     for (const s of this.soldiers) if (s.alive && s.target) contact = true;
-    const more = contact ? CONFIG.combat.holdContactExtra : 0;
+    const more = contact && !this.isPike ? CONFIG.combat.holdContactExtra : 0;
     // 튜토리얼 스크립트: 가만히 서서 싸우지 않는 적
     const holdEngageRadius = this.passive ? 0 : CONFIG.combat.holdEngageRadius + extra + more;
     const holdLeash = CONFIG.combat.holdLeash + extra + more;

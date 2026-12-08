@@ -1,4 +1,5 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
+import { PikeRangeDebug } from '../render/PikeRangeDebug';
 import { DefenseIgnoreDebug } from '../render/DefenseIgnoreDebug';
 import { ConcealDebug } from '../render/ConcealDebug';
 import { ignoreStats } from '../combat/Melee';
@@ -74,6 +75,7 @@ const DEBUG_FIELD: Record<DebugKey, keyof GameSettings> = {
   colliders: 'debugColliders',
   conceal: 'debugConceal',
   spearWall: 'debugSpearWall',
+  pikeRange: 'debugPikeRange',
   sounds: 'debugSounds',
   fps: 'showFps',
 };
@@ -87,6 +89,7 @@ export class Game {
   private overlay!: THREE.Mesh;
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
+  private readonly pikeRangeDebug = new PikeRangeDebug();
   private readonly ignoreDebug = new DefenseIgnoreDebug();
   private readonly concealDebug = new ConcealDebug();
   private spotSfxT = 0;
@@ -155,6 +158,7 @@ export class Game {
     const scene = this.renderer.scene;
     this.buildMap();
     scene.add(this.spearWallDebug.group);
+    scene.add(this.pikeRangeDebug.group);
     scene.add(this.ignoreDebug.mesh);
     scene.add(this.concealDebug.group);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
@@ -181,11 +185,12 @@ export class Game {
       toast(u.team === PLAYER ? '매복 공격! 첫 8초 공격 +20%' : '적의 매복!');
     };
     Unit.onLocked = (u) => {
+      const wc = u.wallCfg;
       if (u.team !== PLAYER) return;
       const now = performance.now();
       if (now - lockT < 1000) return;
       lockT = now;
-      toast(`${CONFIG.abilities.spearWall.icon} 창벽진 해제 필요`);
+      toast(`${wc.icon} ${wc.name} 해제 필요`);
     };
 
     this.settingsMenu = new SettingsMenu(
@@ -930,7 +935,7 @@ export class Game {
     if (!us.length || this.phase === 'deploy') return;
     const on = !us.every((u) => u.abilityOn);
     for (const u of us) if (u.abilityOn !== on) u.toggleAbility();
-    if (on && us.some((u) => u.ability === 'spearWall')) this.mode = null;
+    if (on && us.some((u) => u.ability === 'spearWall' || u.ability === 'pikeSquare')) this.mode = null;
   }
 
   private toggleRun() {
@@ -1300,6 +1305,7 @@ export class Game {
     this.flags.update(this.cam.camera);
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
+    this.pikeRangeDebug.update(this.battle.units);
     this.ignoreDebug.update(dt);
     waterTime.value += dt;
     this.concealDebug.update(this.battle.units);

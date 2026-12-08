@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CONFIG, cavSpeedForRadius, cavTurnRadius, hasShield, UnitTypeConfig } from '../core/config';
+import { CONFIG, cavSpeedForRadius, cavTurnRadius, hasShield, PIKE, UnitTypeConfig } from '../core/config';
 import { cellIndex, cellSlope, cellSlopeAlong, cellType, isImpassable, slopeAlong, terrainInfo } from '../core/Terrain';
 import { avoidSteer, groundHeight, hitInfo, resolveCircle, smallRockHeight, steerOut } from '../core/Obstacles';
-import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack } from '../animations/attacks';
+import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack, pickPikeAttack, pikePush } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
@@ -254,6 +254,19 @@ export class Soldier {
     if (this.mounted) this.riderLift = SADDLE_LIFT;
   }
 
+  /** 파이크 각도 (라디안, 0 = 수평, + = 위로 세움) — 렌더러가 파이크를 이 각도로 고정 */
+  pikeAngle = PIKE.raisedAngle;
+  /** 파이크병: 너무 가까이 붙은 적이 있음 (찌르기 불가 → 밀어내기) */
+  pikeClose = false;
+  /** 파이크 방진에 막혀 전진 속도가 줄어드는 비율 (0~1, Battle 이 매 프레임 정함) */
+  pikeSlow = 0;
+
+  /** 대형에서 몇째 열인지 (0 = 앞줄) */
+  get rank() {
+    const u = this.unit;
+    return Math.floor(this.slotIndex / Math.max(1, Math.min(u.formation.cols, u.aliveCount)));
+  }
+
   /** 방패를 들고 있음 (검 자세 + 방패 있는 병과) — 정면 화살 막기·방패막기 동작 */
   get shielded() {
     return this.stance === 'sword' && hasShield(this.type);
@@ -284,7 +297,8 @@ export class Soldier {
   /** 근접 공격이 닿는 중심 간 거리 (상대 몸 크기 고려, 말은 큼) */
   reachTo(t: Soldier | null) {
     // 창벽진: 창 사거리 증가 (진행도 비례)
-    const r = this.type.reach * (1 + CONFIG.abilities.spearWall.reachBonus * this.unit.wallP);
+    // 테크 사거리 보정(일반 창병만) × 창벽진 사거리 증가 (파이크는 고정)
+    const r = this.type.reach * this.unit.stats.reachMul * (1 + this.unit.wallCfg.reachBonus * this.unit.wallP);
     return r + this.radius + (t ? t.radius : BODY_RADIUS);
   }
 
@@ -659,9 +673,12 @@ export class Soldier {
       // 창병 2열: 앞에 아군이 막고 있으면 그 어깨 너머로 찌른다
       this.pokeBonus = 0;
       const reach = this.reachTo(t);
+      // 파이크: 몸 중심 사이 closeRange 안으로 파고든 적은 찌를 수 없음 → 밀어내기
+      const pike = this.unit.isPike && this.stance === 'spear';
+      this.pikeClose = pike && Math.hypot(t.position.x - this.position.x, t.position.z - this.position.z) < PIKE.closeRange;
       // 공격 사거리 근처(붙는 중 포함)면 교전 자세
       if (d <= reach + this.pokeBonus + CONFIG.defenseIgnore.engageMargin) this.engageT = 0;
-      if (this.stance === 'spear' && d > reach * 0.9 && d <= reach + CONFIG.combat.spearSecondRankReach) {
+      if (this.stance === 'spear' && !pike && d > reach * 0.9 && d <= reach + CONFIG.combat.spearSecondRankReach) {
         this.blockCheckT -= dt;
         if (this.blockCheckT <= 0) {
           this.blockCheckT = 0.3;
@@ -684,7 +701,11 @@ export class Soldier {
       ) {
         // 공격 시작: 무기별 가중치 랜덤. 달려온 속도(모멘텀)를 이번 공격에 싣는다
         // 누운 적에겐 내려찍기 전용 모션
-        this.action.play((t.lieAmount > 0.4 && pickDownAttack(this.stance)) || pickAttack(this.stance), rate);
+        // 파이크: 찌르기만, 너무 가까우면 밀어내기
+        const clip = this.pikeClose
+          ? pikePush
+          : (t.lieAmount > 0.4 && pickDownAttack(this.stance)) || (pike ? pickPikeAttack() : pickAttack(this.stance));
+        this.action.play(clip, rate);
         this.actionKind = 'attack';
         this.attackTarget = t;
         this.attackMomentum = this.momentum;
@@ -872,6 +893,9 @@ export class Soldier {
     }
     // 작은 바위를 밟고 지나가는 중: 조금 느려짐
     if (this.rockH > 0.04 && desiredSpeed > 0) desiredSpeed *= CONFIG.obstacles.smallRockSpeed;
+    // 파이크 방진 정면: 계속 찔리며 전진이 크게 느려짐
+    if (this.pikeSlow > 0 && desiredSpeed > 0) desiredSpeed *= 1 - this.pikeSlow;
+    this.pikeSlow = 0;
 
     // --- 지형·경사: 이동 속도 배율, 돌진력 ---
     if (this.terrainCell < 0) this.updateTerrainCell();
@@ -954,6 +978,26 @@ export class Soldier {
     this.updateTerrainCell();
     // 모멘텀: 최근 최고 속도 비율을 기억하고 서서히 잊음
     this.momentum = Math.max(this.speed / this.maxSpeed, this.momentum - CONFIG.momentum.decay * dt);
+
+    // --- 파이크 자세: 앞 몇 열은 수평으로 겨누고 뒷열은 비스듬히, 행군 중엔 세워 듦, 바짝 붙은 적은 창대로 밀어냄 ---
+    if (this.unit.isPike && this.stance === 'spear') {
+      if (!t || !t.alive) this.pikeClose = false;
+      const wp = this.unit.wallP;
+      const levelRanks = wp > 0.5 ? Math.max(PIKE.levelRanks, this.unit.wallCfg.levelRanks) : PIKE.levelRanks;
+      const r = this.rank;
+      const marching = !inCombat && this.speed > this.type.walkSpeed * 0.55;
+      const want = down
+        ? PIKE.raisedAngle
+        : this.pikeClose
+          ? PIKE.raisedAngle * 0.85
+          : marching
+            ? PIKE.marchAngle
+            : r < levelRanks
+              ? PIKE.levelAngle + r * 0.025
+              : Math.min(PIKE.marchAngle, PIKE.raisedAngle + (r - levelRanks) * 0.08);
+      const da = want - this.pikeAngle;
+      this.pikeAngle += Math.sign(da) * Math.min(Math.abs(da), PIKE.angleRate * dt);
+    }
 
     // --- 창벽 준비: 걷거나 크게 돌면 창을 들었다가, 멈춘 뒤 braceDelay 동안 다시 내림 ---
     if (this.stance === 'spear') {

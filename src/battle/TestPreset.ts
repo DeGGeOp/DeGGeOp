@@ -6,9 +6,10 @@ import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import type { Unit } from '../units/Unit';
 import { BattleCtx, BattleSetup, down, nearestUnit, Placement } from './BattleSetup';
 
-export type TestCategory = 'cavalry' | 'ability' | 'terrain' | 'morale' | 'tech' | 'faction' | 'perf';
+export type TestCategory = 'cavalry' | 'unit' | 'ability' | 'terrain' | 'morale' | 'tech' | 'faction' | 'perf';
 export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
   { id: 'cavalry', label: '기병' },
+  { id: 'unit', label: '병과' },
   { id: 'ability', label: '특수능력' },
   { id: 'terrain', label: '지형' },
   { id: 'morale', label: '보병·사기' },
@@ -18,12 +19,13 @@ export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
 ];
 
 /** 테스트 패널 디버그 토글 */
-export type DebugKey = 'targets' | 'colliders' | 'conceal' | 'spearWall' | 'sounds' | 'fps';
+export type DebugKey = 'targets' | 'colliders' | 'conceal' | 'spearWall' | 'pikeRange' | 'sounds' | 'fps';
 export const DEBUG_KEYS: { id: DebugKey; label: string }[] = [
   { id: 'targets', label: '목표선' },
   { id: 'colliders', label: '충돌체' },
   { id: 'conceal', label: '시야 범위' },
   { id: 'spearWall', label: '창벽 범위' },
+  { id: 'pikeRange', label: '파이크 사거리' },
   { id: 'sounds', label: '사운드 수' },
   { id: 'fps', label: 'FPS' },
 ];

@@ -10,7 +10,7 @@ import type { UnitTypeConfig, UnitTypeId } from '../core/config';
 import { TECH_NODES, TECH_PAGES, TechLevels } from './TechTree';
 
 /** 보정할 수 있는 능력치 */
-export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain';
+export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain' | 'reach';
 
 /** 가산 비율 묶음 (0.04 = +4%) */
 export type StatBonus = Partial<Record<StatKey, number>>;
@@ -22,6 +22,7 @@ export const STAT_LABELS: Record<StatKey, string> = {
   staminaMax: '기력 최대치',
   staminaRecover: '기력 회복',
   staminaDrain: '기력 소모',
+  reach: '창 사거리',
 };
 
 export function addBonus(a: StatBonus, b: StatBonus): StatBonus {
@@ -37,6 +38,8 @@ export function techBonus(levels: TechLevels, unitType: UnitTypeId): StatBonus {
     const n = TECH_NODES.get(id);
     if (!n?.effects || lv <= 0) continue;
     if (!TECH_PAGES.get(n.page)?.unitTypes?.includes(unitType)) continue;
+    // 노드가 적용 병과를 따로 정했으면 그 병과만 (예: 사거리 증가 = 일반 창병만, 파이크병 제외)
+    if (n.effectTypes && !n.effectTypes.includes(unitType)) continue;
     const e: StatBonus = {};
     for (const [k, v] of Object.entries(n.effects) as [StatKey, number][]) e[k] = v * lv;
     b = addBonus(b, e);
@@ -61,6 +64,8 @@ export class UnitStats {
   readonly staminaMax: number;
   readonly staminaRecoverMul: number;
   readonly staminaDrainMul: number;
+  /** 근접 무기 사거리 배율 (테크 사거리 증가) */
+  readonly reachMul: number;
 
   constructor(
     readonly base: UnitTypeConfig,
@@ -74,6 +79,7 @@ export class UnitStats {
     this.staminaMax = 100 * m('staminaMax');
     this.staminaRecoverMul = m('staminaRecover');
     this.staminaDrainMul = Math.max(0.1, m('staminaDrain'));
+    this.reachMul = m('reach');
   }
 
   /** 보정이 하나라도 있는지 */

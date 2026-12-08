@@ -12,7 +12,7 @@
  *   - 중심 노드 툴팁에 그 페이지 [무료 초기화]
  * 페이지·노드·연결선·좌표는 data/techtree.json (TechTree.ts).
  */
-import type { UnitTypeId } from '../core/config';
+import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import { STAT_LABELS, StatKey } from '../tech/StatModifier';
 import {
   levelOf,
@@ -26,6 +26,7 @@ import {
   NodeState,
   pageConnections,
   pageRoot,
+  resetLosses,
   requiresText,
   resetPage,
   START_PAGE,
@@ -133,6 +134,8 @@ export interface TechSource {
   saveShown(): void;
   /** 마지막으로 본 페이지 기억 여부 */
   remember?: boolean;
+  /** 페이지 초기화 경고 (다시 잠기는 병과·되돌아가는 부대) */
+  resetWarn?(page: string): string;
 }
 
 const PAGES = TECH.pages.map((p) => p.id);
@@ -167,6 +170,10 @@ function realSource(): TechSource {
       }
     },
     remember: true,
+    resetWarn: (p) =>
+      resetLosses(p)
+        .map((x) => `${x.label}이(가) 다시 잠깁니다${x.squads ? ` — 보유 중인 ${x.label} ${x.squads}부대는 일반 ${UNIT_TYPES[UNIT_TYPES[x.type].cls as UnitTypeId].name}으로 되돌아갑니다` : ''}.`)
+        .join(' '),
   };
   return src;
 }
@@ -373,6 +380,19 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     return { show, hide };
   };
 
+  /** 화면 아래 알림 (잠깐 떴다 사라짐) */
+  const notify = (text: string, delay = 0) => {
+    setTimeout(() => {
+      if (!document.body.contains(root)) return;
+      const el = document.createElement('div');
+      el.className = 'tm-notice';
+      el.textContent = text;
+      root.appendChild(el);
+      setTimeout(() => el.classList.add('out'), 2600);
+      setTimeout(() => el.remove(), 3200);
+    }, delay);
+  };
+
   /** 단계가 바뀐 뒤: 다시 그리고 강화/마스터 효과 + 숨겨진 노드 등장/사라짐 */
   const afterChange = (id: string | null) => {
     const { show, hide } = syncHidden(true);
@@ -401,6 +421,9 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       }
     }
     show.forEach((m) => appear(m, delay));
+    // 신규 병과 해금 알림 (화면 아래)
+    const newUnits = show.filter((m) => m.kind === 'unit' && m.unitType);
+    if (newUnits.length) notify(`신규 병과 해금: ${newUnits.map((m) => m.label).join(', ')}`, delay + CONFIG.techFx.lineTime * 1000);
     hide.forEach(vanish);
     // 새로 나타난 노드가 화면 밖이면 페이지 전체가 들어오게 천천히 물러남
     if (show.length) {
@@ -445,10 +468,15 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
           .join('')}</div>
           ${
             confirmReset
-              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다.</p><div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset">초기화</button></div></div>`
+              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다.</p>${(() => {
+                  const w = src.resetWarn?.(n.page);
+                  return w ? `<p class="tm-warn">⚠ ${esc(w)}</p>` : '';
+                })()}<div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset">초기화</button></div></div>`
               : `<button class="sc-btn tm-reset" data-a="reset" ${levelsOn(L, n.page) ? '' : 'disabled'}>초기화 <small>${esc(pg.label)} 페이지 · ${pageSpent}골드 반환</small></button>`
           }`;
       } else body += `<p class="tm-dim">보유 골드 ${have}</p>`;
+    } else if (n.kind === 'unit' && n.unitType && st === 'max') {
+      body = `<p>${esc(n.desc ?? '')}</p><p class="tm-max">✔ 해금됨 — 모병·재훈련에서 고를 수 있습니다</p>`;
     } else if (!levelable(n)) {
       body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
     } else {
@@ -694,7 +722,7 @@ const SHIELD_OF: Record<string, ShieldKind> = {
   'unit:archer': 'archer',
   crown: 'domestic',
 };
-const shieldOf = (n: TechNode): ShieldKind => SHIELD_OF[TECH_PAGES.get(n.page)?.icon ?? n.icon] ?? SHIELD_OF[n.icon] ?? 'infantry';
+const shieldOf = (n: TechNode): ShieldKind => n.unitType === 'pike' ? 'pike' : SHIELD_OF[TECH_PAGES.get(n.page)?.icon ?? n.icon] ?? SHIELD_OF[n.icon] ?? 'infantry';
 /** 능력치 인장 각인 */
 const SEAL_OF: Record<string, SealIcon> = { sword: 'attack', shield: 'defense', heart: 'hp', bolt: 'stamina' };
 

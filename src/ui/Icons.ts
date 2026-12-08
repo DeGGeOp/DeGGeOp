@@ -6,6 +6,8 @@ const PATHS: Record<string, string> = {
   sword: `<line x1="6" y1="18" x2="18" y2="6"/><line x1="5" y1="13" x2="11" y2="19"/><line x1="4" y1="20" x2="6.5" y2="17.5"/>`,
   archer: `<path d="M7 3 Q19 12 7 21" fill="none"/><line x1="7" y1="3" x2="7" y2="21" stroke-width="1"/><line x1="4" y1="12" x2="20" y2="12"/><path d="M20 12 L17 10 L17 14 Z" fill="currentColor"/>`,
   cavalry: `<path d="M6 21 L8 13 Q7 8 11 5 L13 3 L14 6 Q19 8 19 13 L17 14 L15 11 L13 13 L14 21" fill="none" stroke-linejoin="round"/>`,
+  /** 파이크 (아주 긴 창 두 자루가 나란히) */
+  pike: `<line x1="2" y1="22" x2="20" y2="4"/><path d="M19 2 L22.5 1.5 L22 5 Z" fill="currentColor"/><line x1="6" y1="22" x2="21" y2="9" stroke-width="1.4"/><path d="M20.4 7.6 L23 7 L22.4 9.8 Z" fill="currentColor"/>`,
   /** 쇠스랑 (농민 창병) */
   pitchfork: `<line x1="5" y1="20" x2="15" y2="8"/><path d="M12.5 5.5 L17.5 10.5"/><path d="M12.5 5.5 L16 2"/><path d="M15 8 L18.5 4.5"/><path d="M17.5 10.5 L21 7"/>`,
   /** 낫 (농민 낫병) */

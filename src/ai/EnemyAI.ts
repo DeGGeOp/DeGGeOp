@@ -201,7 +201,7 @@ export class EnemyAI {
     // 창병: 다가오는 적 기병에 창벽 (쉬움은 안 함, 어려움은 창벽진까지)
     if (u.type.cls === 'spear' && this.difficulty !== 'easy' && !(u.order === 'attack' && u.engaged)) {
       const cav = foes.filter((f) => f.isCavalry && dist(f, u) < 38).sort((a, b) => dist(a, u) - dist(b, u))[0];
-      if (this.difficulty === 'hard' && u.ability === 'spearWall') {
+      if (this.difficulty === 'hard' && (u.ability === 'spearWall' || u.ability === 'pikeSquare')) {
         // 기병이 정면 쪽에서 오면 창벽진, 기병이 없어지면 해제
         const want = !!cav && dist(cav, u) < 30 && !u.engaged;
         if (want !== u.abilityOn && (!want || u.order === 'hold')) u.toggleAbility();
@@ -219,7 +219,7 @@ export class EnemyAI {
       memo.braceFacing = null;
     }
     if (!this.advancing) return;
-    if (u.abilityOn && u.ability === 'spearWall') u.toggleAbility();
+    if (u.abilityOn && (u.ability === 'spearWall' || u.ability === 'pikeSquare')) u.toggleAbility();
     this.attack(u, this.pick(u, foes, load), load);
     // 마지막 20m 는 달려서 돌격
     const tgt = u.attackTarget;

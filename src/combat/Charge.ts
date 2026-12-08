@@ -44,7 +44,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
     cav.takeHit(c.braceDamage * mul * brace * k * foot.unit.efficiency * (0.85 + Math.random() * 0.3), foot, 1.5, 'charge', true);
     if (held) {
       // 창벽진: 받는 돌격 피해 감소 + 막아 낸 만큼(× 반사 배율) 기병에게 되돌림
-      const a = CONFIG.abilities.spearWall;
+      const a = foot.unit.wallCfg;
       foot.takeHit(c.chargeDamage * 0.4 * k * (1 - a.chargeReduce * wp), cav, 0.6, 'melee', true);
       if (wp > 0 && cav.alive) {
         const full = c.chargeDamage * mul * k * cav.unit.horseEfficiency * (cav.type.bonusVs[foot.type.cls] ?? 1);
@@ -62,7 +62,7 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
   lastChargeSide = side;
   const sw = CONFIG.spearWall;
   const sideMul = side === 'front' ? 1 : sw.chargeSideMul[side];
-  const sideMorale = side === 'front' ? 1 : sw.chargeSideMorale[side];
+  const sideMorale = side === 'front' ? 1 : sw.chargeSideMorale[side] * (1 + (foot.unit.wallCfg.sideMoraleMul - 1) * foot.unit.wallP);
 
   const bonus = cav.type.bonusVs[foot.type.cls] ?? 1;
   // 이미 쓰러진 병사: 말발굽에 밟힘 (피해는 작게, 다시 넘어뜨리진 않음)

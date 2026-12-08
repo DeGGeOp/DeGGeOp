@@ -1,4 +1,5 @@
 import { Clip, defineClip } from './Clip';
+import { PIKE } from '../core/config';
 import type { WeaponStance } from './locomotion';
 
 /**
@@ -292,6 +293,38 @@ const DOWN_ATTACKS: Partial<Record<WeaponStance, Clip>> = {
 
 export function pickDownAttack(stance: WeaponStance): Clip | null {
   return DOWN_ATTACKS[stance] ?? null;
+}
+
+/**
+ * 파이크 밀어내기: 너무 가까이 파고든 적을 두 손과 창대로 밀쳐 냄 (피해는 원래의 1/5, 크게 밀어냄).
+ * 피해·넉백은 config PIKE.pushDamage · pushKnock
+ */
+export const pikePush = defineClip({
+  name: 'pike-push',
+  hitTime: 0.34,
+  meta: { damageMul: PIKE.pushDamage, knockback: PIKE.pushKnock },
+  keys: [
+    { t: 0, pose: { shoulderR: 0.5, elbowR: 1.5, shoulderL: 0.6, elbowL: 1.4, torsoPitch: 0.1, hipL: 0.3, kneeL: 0.35 } },
+    { t: 0.22, ease: 'inOut', pose: { shoulderR: 0.4, elbowR: 2.0, shoulderL: 0.45, elbowL: 1.95, torsoPitch: -0.08, kneeL: 0.5, kneeR: 0.45 } },
+    { t: 0.34, ease: 'snap', pose: { shoulderR: 1.35, elbowR: 0.3, shoulderL: 1.35, elbowL: 0.3, torsoPitch: 0.3, hipL: 0.7, kneeL: 0.55, hipR: -0.4 } },
+    { t: 0.48, ease: 'out', pose: { shoulderR: 1.3, shoulderL: 1.3 } },
+    { t: 0.8, ease: 'back', pose: { shoulderR: 0.5, elbowR: 1.5, shoulderL: 0.6, elbowL: 1.4, torsoPitch: 0.1, hipL: 0.3, kneeL: 0.35, hipR: -0.12, kneeR: 0.32 } },
+  ],
+});
+
+/** 파이크 찌르기: 내려치기·밀치기 없이 찌르기 3종만 (긴 창대를 휘두를 수 없음) */
+const PIKE_ATTACKS: [Clip, number][] = [
+  [spearThrust, 0.45],
+  [spearLowThrust, 0.3],
+  [spearPowerThrust, 0.25],
+];
+export function pickPikeAttack(): Clip {
+  let r = Math.random();
+  for (const [c, w] of PIKE_ATTACKS) {
+    r -= w;
+    if (r <= 0) return c;
+  }
+  return spearThrust;
 }
 
 export const ATTACKS: Record<WeaponStance, [Clip, number][]> = {

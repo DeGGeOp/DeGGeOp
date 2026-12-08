@@ -1,6 +1,6 @@
 import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
-import { CONFIG, UnitTypeId } from './config';
+import { CONFIG, PIKE, UnitTypeId } from './config';
 import { SpatialHash } from './SpatialHash';
 import { resolveMeleeHit } from '../combat/Melee';
 import { Arrow, ArrowSystem } from '../combat/Projectiles';
@@ -208,7 +208,8 @@ export class Battle implements UnitWorld, SoldierWorld {
 
   private capFor(s: Soldier) {
     const c = CONFIG.combat;
-    return c.maxAttackers + (s.stance === 'spear' ? c.spearExtraAttackers : 0);
+    // 파이크: 앞 3열이 함께 찌르므로 한 명에게 여러 자루가 닿음
+    return c.maxAttackers + (s.stance === 'spear' ? (s.unit.isPike ? PIKE.extraAttackers : c.spearExtraAttackers) : 0);
   }
 
   targetScore(s: Soldier, t: Soldier): number {
@@ -219,11 +220,15 @@ export class Battle implements UnitWorld, SoldierWorld {
   findTarget(s: Soldier, x: number, z: number, r: number, only?: Unit): Soldier | null {
     if (this.peaceful) return null;
     const cap = this.capFor(s);
+    // 파이크 뒷열(thrustRanks 열 뒤): 찌를 수 없음 → 바로 붙은 적만 (밀어내기)
+    const pikeRear = s.unit.isPike && s.rank >= PIKE.thrustRanks;
+    const near2 = (PIKE.closeRange + 0.6) ** 2;
     let best: Soldier | null = null;
     let bestScore = Infinity;
     this.hash.query(x, z, r, (t) => {
       if (!t.alive || t.team === s.team || t.execRole === 'victim') return;
       if (only && t.unit !== only) return;
+      if (pikeRear && (t.position.x - s.position.x) ** 2 + (t.position.z - s.position.z) ** 2 > near2) return;
       const others = t.attackerCount - (s.target === t ? 1 : 0);
       if (others >= cap) return;
       const sc = this.targetScore(s, t);
@@ -389,6 +394,7 @@ export class Battle implements UnitWorld, SoldierWorld {
     Unit.now = this.time;
     this.updateConcealment(dt);
     for (const u of this.units) u.update(dt, this);
+    if (!this.peaceful) this.pikeSquareFront(dt);
 
     // 3) 병사 이동/공격 (+ 거리 LOD: 먼 병사는 포즈를 덜 자주 계산)
     const cam = camera.position;
@@ -415,6 +421,58 @@ export class Battle implements UnitWorld, SoldierWorld {
     for (const x of this.soldiers) if (x.alive && !x.exec) x.resolveObstacles();
     for (const h of this.heads) h.update(dt);
     this.manageCorpses();
+  }
+
+  /**
+   * 파이크 방진 정면: 파이크 거리 안으로 들어온 적 보병은 계속 찔리며 전진이 크게 느려지고,
+   * 확률적으로 뒤로 밀려남 → 정면으로는 보병도 쉽게 붙지 못함 (기병은 돌격 충돌 규칙으로 막힘)
+   */
+  private pikeSquareFront(dt: number) {
+    for (const u of this.units) {
+      const wp = u.wallP;
+      if (!u.isPike || wp <= 0 || !u.alive || u.routing) continue;
+      const a = u.wallCfg;
+      const f = u.formation;
+      const fx = Math.sin(f.facing);
+      const fz = Math.cos(f.facing);
+      const halfW = ((Math.max(1, Math.min(f.cols, u.aliveCount)) - 1) * (f.sx ?? 1)) / 2;
+      const reach = u.type.reach + 0.6;
+      const cx = f.frontX + fx * reach * 0.5;
+      const cz = f.frontZ + fz * reach * 0.5;
+      this.hash.query(cx, cz, halfW + reach + 2, (o) => {
+        if (!o.alive || o.team === u.team || o.execRole === 'victim') return;
+        const rx = o.position.x - f.frontX;
+        const rz = o.position.z - f.frontZ;
+        const along = rx * fx + rz * fz;
+        const lat = Math.abs(rx * fz - rz * fx);
+        if (o.mounted) {
+          // 기병: 앞줄에 닿기 전에 파이크 끝에 먼저 걸림 → 가장 가까운 앞줄 파이크병과의 창벽 충돌로 처리 (쐐기 포함 돌파 불가)
+          if (o.speed < CONFIG.cavalry.chargeMinSpeed || along < 0 || along > reach + o.radius || lat > halfW + 1.2) return;
+          let best: Soldier | null = null;
+          let bd = Infinity;
+          for (const p of u.soldiers) {
+            if (!p.alive || p.downed || p.rank !== 0) continue;
+            const d = (p.position.x - o.position.x) ** 2 + (p.position.z - o.position.z) ** 2;
+            if (d < bd) {
+              bd = d;
+              best = p;
+            }
+          }
+          if (!best) return;
+          const res = resolveChargeImpact(o, best, this.time);
+          if (res) {
+            this.chargeHits++;
+            this.dust.emit(o.position.x, o.position.z, 0.9);
+            this.onImpact?.(o.position.x, o.position.z, 0.9);
+          }
+          return;
+        }
+        if (along < -0.6 || along > reach || lat > halfW + 0.8) return;
+        if (unitSide(u, o.position.x, o.position.z) !== 'front') return;
+        o.pikeSlow = Math.max(o.pikeSlow, a.infantrySlow * wp);
+        if (Math.random() < a.infantryPushChance * wp * dt) o.push(fx * a.infantryPush, fz * a.infantryPush);
+      });
+    }
   }
 
   private resolveCharges() {
@@ -444,6 +502,7 @@ export class Battle implements UnitWorld, SoldierWorld {
         // 최대 속도의 70% 이상으로 공격 중 부딪혀 창벽에 막히지 않았으면 돌파 시작
         if (res === 'hit' && fast && !wallFront && !s.unit.breaking && s.unit.order === 'attack' && o.unit.alive) {
           s.unit.beginBreakthrough(o.unit);
+          if (s.unit.breaking) o.unit.brokenFrom[lastChargeSide]++;
           // 후방 돌파: 적 부대 사기 크게 하락
           if (s.unit.breaking && lastChargeSide === 'rear') o.unit.loseMorale(CONFIG.spearWall.rearBreakShock);
         }

@@ -234,7 +234,7 @@ export class CommandPanel {
     chips.push(`<span title="${ti.name}${tMods.length ? ' · ' + tMods.join(' · ') : ''}">${ti.icon}</span>`);
     if (first.highGround > 0) chips.push('<span title="고지: 근접 공·방 +10% · 사기 보너스">⛰</span>');
     if (hidden) chips.push('<span title="숲에 은폐 중">👁</span>');
-    if (ab === 'spearWall' && (abOn || abP > 0)) chips.push(`<span class="on" title="창벽진 ${Math.round(abP * 100)}%">${cmdIcon('spearWall', 14)}</span>`);
+    if ((ab === 'spearWall' || ab === 'pikeSquare') && (abOn || abP > 0)) chips.push(`<span class="on" title="${CONFIG.abilities[ab].name} ${Math.round(abP * 100)}%">${cmdIcon(ab, 14)}</span>`);
     if (ab === 'wedge' && (abOn || abP > 0)) chips.push(`<span class="on" title="쐐기대형">${cmdIcon('wedge', 14)}</span>`);
     if (allRun) chips.push(`<span class="on" title="달리기">${cmdIcon('run', 14)}</span>`);
     if (rangedU.length) chips.push(`<span title="남은 화살 ${ammo}/${ammoMax}">🏹<b>${ammo}</b></span>`);
@@ -306,7 +306,7 @@ export class CommandPanel {
       const a = CONFIG.abilities[ab];
       const busy = abP > 0 && abP < 1;
       const stTxt = abOn ? (busy ? ` 형성 ${Math.round(abP * 100)}%` : ' 켜짐') : busy ? ' 해제 중' : '';
-      sp.dataset.tip = `${a.name}${stTxt} — ${ab === 'spearWall' ? '정면 돌격을 막고 되돌림 · 이동 불가 · 화살에 취약' : '돌격 속도 +25% · 돌격 피해 +50%'}`;
+      sp.dataset.tip = `${a.name}${stTxt} — ${ab === 'spearWall' ? '정면 돌격을 막고 되돌림 · 이동 불가 · 화살에 취약' : ab === 'pikeSquare' ? '정면 돌격 피해 -65%·반사 · 기병 돌파 불가 · 정면 보병 감속·밀어냄 · 이동·회전 불가 · 화살 1.75배 · 측후방 사기 큰 손실' : '돌격 속도 +25% · 돌격 피해 +50%'}`;
     } else sp.dataset.tip = abil.size === 1 ? '특수능력 (이 병과는 없음)' : '특수능력 (병과 혼합)';
     this.buttons.run.dataset.tip = allRun ? '달리기 켜짐' : '달리기';
     // 창벽진 중엔 이동·공격 불가 (누르면 '창벽진 해제 필요')

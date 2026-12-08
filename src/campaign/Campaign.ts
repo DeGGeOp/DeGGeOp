@@ -154,7 +154,45 @@ export const UNLOCK_HINT: Partial<Record<UnitTypeId, string>> = {
   cavalry: '이후 스테이지에서 해금',
 };
 /** 정규군 병과 (모병 목록 순서) */
-export const KINGDOM_TYPES: UnitTypeId[] = ['spear', 'sword', 'archer', 'cavalry'];
+export const KINGDOM_TYPES: UnitTypeId[] = ['spear', 'pike', 'sword', 'archer', 'cavalry'];
+UNLOCK_HINT.pike = '테크트리 창병 「사거리 증가」 마스터 시 해금';
+
+/**
+ * 테크트리 병과 노드(파이크병 등) 해금 반영: on = 지금 드러난 병과, off = 숨겨진 병과.
+ * 꺼진 병과의 보유 부대는 그 계열 기본 병과(파이크병 → 창병)로 되돌림. 되돌린 부대 수를 돌려줌
+ */
+export function applyTechUnlocks(on: UnitTypeId[], off: UnitTypeId[]): number {
+  const s = loadSave();
+  let changed = false;
+  for (const t of on)
+    if (!s.unlocked.includes(t)) {
+      s.unlocked.push(t);
+      changed = true;
+    }
+  let reverted = 0;
+  for (const t of off) {
+    if (s.unlocked.includes(t)) {
+      s.unlocked = s.unlocked.filter((x) => x !== t);
+      changed = true;
+    }
+    for (const u of s.roster)
+      if (u.type === t) {
+        const base = UNIT_TYPES[t].cls as UnitTypeId;
+        u.type = base;
+        u.size = clampSize(UNIT_TYPES[base], u.size);
+        u.max = clampSize(UNIT_TYPES[base], u.max);
+        reverted++;
+        changed = true;
+      }
+  }
+  if (changed) writeSave(s);
+  return reverted;
+}
+
+/** 보유 부대 중 이 병과 부대 수 */
+export function rosterCount(t: UnitTypeId) {
+  return loadSave().roster.filter((u) => u.type === t).length;
+}
 
 // ---------------------------------------------------------------------------
 // 저장

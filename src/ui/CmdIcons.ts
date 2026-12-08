@@ -2,7 +2,7 @@
  * 명령 버튼 아이콘 (인라인 SVG, 단색 흰 선, viewBox 24). 외부 이미지 없음.
  * 튜토리얼·전술 교본 문구의 [공격] 같은 표기 옆에도 같은 아이콘을 작게 붙인다.
  */
-export type CmdIconId = 'attack' | 'move' | 'hold' | 'run' | 'spearWall' | 'wedge' | 'special';
+export type CmdIconId = 'attack' | 'move' | 'hold' | 'run' | 'spearWall' | 'pikeSquare' | 'wedge' | 'special';
 
 const P: Record<CmdIconId, string> = {
   // 검 두 자루 X 자 (칼날 · 코등이 · 손잡이)
@@ -19,6 +19,8 @@ const P: Record<CmdIconId, string> = {
     <polyline points="13,14 16.5,17 15,21.5"/><polyline points="13,14 9.5,17.5 4.5,17.5"/>`,
   // 창벽진: 세로로 겹친 창 여러 자루
   spearWall: `${[5, 9.7, 14.3, 19].map((x, i) => `<line x1="${x}" y1="${22 - i % 2}" x2="${x}" y2="${8 - i % 2}"/><path d="M${x - 1.9} ${8.5 - i % 2} L${x} ${3 - i % 2} L${x + 1.9} ${8.5 - i % 2} Z" fill="currentColor" stroke-width="1"/>`).join('')}`,
+  // 파이크 방진: 앞쪽으로 길게 눕힌 파이크 여러 자루 + 뒤에 밀집한 방진(사각)
+  pikeSquare: `<rect x="2.5" y="12" width="7" height="9" fill="currentColor" stroke="none" opacity="0.55"/>${[13, 16.5, 20].map((y) => `<line x1="3" y1="${y}" x2="18.5" y2="${y - 9}"/><path d="M${17.4} ${y - 11.4} L${21.5} ${y - 11} L${19.6} ${y - 7.3} Z" fill="currentColor" stroke-width="1"/>`).join('')}`,
   // 쐐기대형: 뾰족한 삼각형
   wedge: `<path d="M12 2.5 L21 20.5 L3 20.5 Z" stroke-linejoin="round"/><path d="M12 9 L16 17 L8 17 Z" fill="currentColor" stroke="none" opacity="0.55"/>`,
   // 특수능력 없음: 반짝이 별
@@ -35,6 +37,7 @@ const TXT_ICON: [RegExp, CmdIconId][] = [
   [/\[대기\]/g, 'hold'],
   [/\[달리기\]/g, 'run'],
   [/\[창벽진\]/g, 'spearWall'],
+  [/\[파이크 방진\]/g, 'pikeSquare'],
   [/\[쐐기대형\]/g, 'wedge'],
   [/\[특수능력\]/g, 'special'],
 ];

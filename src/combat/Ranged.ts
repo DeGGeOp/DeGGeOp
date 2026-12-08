@@ -28,7 +28,7 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
   // 등 뒤로 날아온 화살은 더 아픔
   const fromBehind = (a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / (Math.hypot(a.vx, a.vz) || 1) > 0.5;
   // 창벽진: 움직이지 못하고 빽빽이 모여 있어 화살에 취약
-  const wallMul = 1 + (CONFIG.abilities.spearWall.arrowTakenMul - 1) * def.unit.wallP;
+  const wallMul = 1 + (def.unit.wallCfg.arrowTakenMul - 1) * def.unit.wallP;
   const dmg = r.damage * att.unit.stats.damageMul * att.unit.efficiency * bonus * wallMul * (fromBehind ? CONFIG.flank.arrowRearMul : 1) * (0.85 + Math.random() * 0.3);
   def.unit.loseMorale(CONFIG.morale.arrowHit * (fromBehind ? 2 : 1));
   def.takeHit(dmg, att, -0.6, 'arrow');
