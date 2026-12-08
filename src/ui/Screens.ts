@@ -1,13 +1,13 @@
 import { cmdIcon, withCmdIcons } from './CmdIcons';
-import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
-import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
+import { CONFIG, UNIT_TYPES, UnitTypeId } from '../core/config';
+import { CampaignSave, campaignStarted } from '../campaign/Campaign';
+import { CAMPAIGN_TITLE, STAGES } from '../campaign/stages';
 import { unitIcon } from './Icons';
 import type { ChapterDef } from '../tutorial/data';
 import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
 import type { TacticsProgress } from '../tutorial/tactics/progress';
 import { tacticsDiagram } from '../tutorial/tactics/diagram';
-import { loadTech, medals, ownedLevels } from '../tech/TechTree';
-import { techBonus, UnitStats } from '../tech/StatModifier';
+import { loadTech, medals } from '../tech/TechTree';
 import { MEDAL_ICON } from './TechScreen';
 
 /**
@@ -15,9 +15,7 @@ import { MEDAL_ICON } from './TechScreen';
  * 화면 하나만 #screen 에 그린다.
  */
 
-const TYPE_ORDER: UnitTypeId[] = ['spear', 'sword', 'archer', 'cavalry'];
-
-const DESC: Record<UnitTypeId, string> = {
+export const DESC: Record<UnitTypeId, string> = {
   spear: '기병에 강함(피해 ×2). 대기 진형을 갖추면 창벽으로 기병 돌격을 막음.',
   sword: '창병에 강함(×1.25). 방패로 정면 화살을 막음. 근접전의 주력.',
   archer: '70m 포물선 사격, 화살 20발(소진 시 단검). 근접전·기병에 약함.',
@@ -26,9 +24,9 @@ const DESC: Record<UnitTypeId, string> = {
   peasantScythe: '낫·도끼를 든 농민. 공격은 매섭지만 방패도 갑옷도 없음.',
 };
 
-const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
-function stars(n: number, max = 3) {
+export function stars(n: number, max = 3) {
   return `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(max - n)}</i></span>`;
 }
 
@@ -92,10 +90,8 @@ export class Screens {
 
   mainMenu(
     save: CampaignSave,
-    stage: StageDef,
     h: {
       campaign: () => void;
-      resume: () => void;
       tutorial: () => void;
       tactics: () => void;
       custom: () => void;
@@ -105,7 +101,9 @@ export class Screens {
       reset: () => void;
     },
   ) {
-    const rec = save.stages[stage.id];
+    const started = campaignStarted(save);
+    const cleared = STAGES.filter((st) => save.stages[st.id]?.cleared).length;
+    const starSum = STAGES.reduce((a, st) => a + (save.stages[st.id]?.stars ?? 0), 0);
     this.show(`
       <div class="sc-panel sc-menu">
         <div class="logo" role="heading" aria-level="1" aria-label="${esc(CONFIG.gameTitle)}">
@@ -115,22 +113,20 @@ export class Screens {
         </div>
         <p class="sc-sub">20~30명 부대를 지휘하는 중세 전술 전투</p>
         <div class="sc-col">
-          ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
-          <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
+          <button class="sc-btn primary" data-a="campaign">${started ? '캠페인 이어하기' : '캠페인'} <small>「${esc(CAMPAIGN_TITLE)}」 ${started ? `${cleared}/${STAGES.length} 스테이지 · ★${starSum}` : '농민 반란을 진압하라'}</small></button>
           <button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} 훈장 ${medals(loadTech())}개 · 병과별 공격력·방어력·체력·기력</small></button>
           <button class="sc-btn" data-a="custom">커스텀 배틀 <small>맵·양측 군대·AI 난이도를 골라 자유롭게</small></button>
-          <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
+          <button class="sc-btn ${started ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
           <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파 · 화력 집중 · 망치와 모루 · 거짓 후퇴</small></button>
           <button class="sc-btn" data-a="settings">설정</button>
           <button class="sc-btn sc-test" data-a="tests" title="테스트 시나리오 (개발용)">${TOOL_ICON} 테스트</button>
         </div>
         <div class="sc-foot">
           <span>보유 금화 <b class="gold">${save.gold}</b></span>
-          ${Object.keys(save.stages).length || save.pending ? '<button class="sc-link" data-a="reset">기록 초기화</button>' : ''}
+          ${started ? '<button class="sc-link" data-a="reset">캠페인 기록 초기화</button>' : ''}
         </div>
       </div>`);
     this.on('[data-a=campaign]', h.campaign);
-    this.on('[data-a=resume]', h.resume);
     this.on('[data-a=custom]', h.custom);
     this.on('[data-a=tech]', h.tech);
     this.on('[data-a=tests]', h.tests);
@@ -138,7 +134,7 @@ export class Screens {
     this.on('[data-a=tactics]', h.tactics);
     this.on('[data-a=settings]', h.settings);
     this.on('[data-a=reset]', () => {
-      if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
+      if (confirm('캠페인 기록(별점·금화·보유 부대·해금)을 모두 지우고 처음부터 시작할까요?')) h.reset();
     });
   }
 
@@ -280,196 +276,6 @@ export class Screens {
     if (h.campaign) this.on('[data-a=campaign]', h.campaign);
   }
 
-  stageIntro(stage: StageDef, h: { next: () => void; back: () => void }) {
-    const total = stage.enemies.reduce((a, e) => a + (e.size ?? UNIT_TYPES[e.type].unitSize), 0);
-    this.show(`
-      <div class="sc-panel">
-        <h2>${esc(stage.title)}</h2>
-        <p class="sc-sub">${esc(stage.subtitle)}</p>
-        <div class="sc-story">${stage.story.map((l) => `<p>${withCmdIcons(esc(l))}</p>`).join('')}</div>
-        <h3>적 병력 <small>${stage.enemies.length}부대 · ${total}명</small></h3>
-        <div class="sc-enemy">${[...stage.enemies]
-          .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))
-          .map((e) => `<span class="sc-chip red">${unitIcon(e.type, 20)} ${UNIT_TYPES[e.type].name} <b>${e.size ?? UNIT_TYPES[e.type].unitSize}명</b></span>`)
-          .join('')}</div>
-        <h3>승리 조건</h3>
-        <ul class="sc-rules">
-          <li>적 부대를 모두 섬멸하면 <b>승리</b> · 아군이 전멸하면 <b>패배</b></li>
-          <li>별점: 승리 ★ · 아군 50% 이상 생존 ★★ · 75% 이상 ★★★</li>
-          <li>승리 보상: 금화 <b class="gold">${stage.reward}</b></li>
-        </ul>
-        <div class="sc-actions">
-          <button class="sc-btn" data-a="back">뒤로</button>
-          <button class="sc-btn primary" data-a="next">모병하기 (금화 ${stage.budget})</button>
-        </div>
-      </div>`);
-    this.on('[data-a=back]', h.back);
-    this.on('[data-a=next]', h.next);
-  }
-
-  recruit(stage: StageDef, initial: ArmyEntry[], h: { done: (army: ArmyEntry[]) => void; back: () => void; tech?: (army: ArmyEntry[]) => void }) {
-    const army = initial.map((a) => ({ ...a }));
-    /** 인원을 고치는 중인 부대 (내 군대 목록 번호) */
-    let sel = army.length ? army.length - 1 : -1;
-    const spent = () => army.reduce((a, u) => a + unitCost(UNIT_TYPES[u.type], u.size), 0);
-    /** 이 부대를 n명으로 바꿨을 때 남는 금화 */
-    const leftIf = (k: number, n: number) => stage.budget - spent() + unitCost(UNIT_TYPES[army[k].type], army[k].size) - unitCost(UNIT_TYPES[army[k].type], n);
-    /** 금화 안에서 늘릴 수 있는 최대 인원 */
-    const maxAfford = (k: number) => {
-      const t = UNIT_TYPES[army[k].type];
-      let n = t.maxSize;
-      while (n > army[k].size && leftIf(k, n) < 0) n--;
-      return n;
-    };
-    const enemyTotal = stage.enemies.reduce((a, e) => a + (e.size ?? UNIT_TYPES[e.type].unitSize), 0);
-
-    // 슬라이더를 끄는 동안엔 화면 전체를 다시 그리지 않고 숫자만 갱신
-    const refresh = () => {
-      const left = stage.budget - spent();
-      const q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s);
-      q('.sc-left')!.textContent = String(left);
-      q('.sc-men')!.textContent = String(army.reduce((a, u) => a + u.size, 0));
-      if (sel < 0) return;
-      const u = army[sel];
-      const t = UNIT_TYPES[u.type];
-      const top = maxAfford(sel);
-      q('.sc-ed-n')!.textContent = String(u.size);
-      q('.sc-ed-cost')!.textContent = String(unitCost(t, u.size));
-      q(`[data-i="${sel}"] .sc-u-n`)!.textContent = `${u.size}명`;
-      q(`[data-i="${sel}"] .gold`)!.textContent = String(unitCost(t, u.size));
-      q<HTMLInputElement>('.sc-ed-range')!.style.setProperty('--afford', `${((top - t.minSize) / Math.max(1, t.maxSize - t.minSize)) * 100}%`);
-      this.root.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => {
-        const d = Number(b.dataset.step);
-        b.disabled = d < 0 ? u.size <= t.minSize : u.size >= top;
-      });
-      q('.sc-ed-note')!.textContent = u.size >= t.maxSize ? `최대 ${t.maxSize}명` : u.size >= top ? '금화가 모자라 더 늘릴 수 없음' : `${t.minSize}~${t.maxSize}명`;
-    };
-    const setSize = (n: number) => {
-      if (sel < 0) return;
-      const t = UNIT_TYPES[army[sel].type];
-      army[sel].size = Math.max(t.minSize, Math.min(maxAfford(sel), Math.round(n)));
-      refresh();
-    };
-
-    /** 부대를 고르거나 추가하면 인원 조절 칸이 보이게 스크롤 (모바일) */
-    let focusEd = false;
-    const render = () => {
-      const scroll = this.root.scrollTop;
-      const left = stage.budget - spent();
-      const full = army.length >= stage.maxUnits;
-      const u = sel >= 0 ? army[sel] : null;
-      const ut = u ? UNIT_TYPES[u.type] : null;
-      const owned = ownedLevels();
-      this.show(`
-        <div class="sc-panel sc-recruit">
-          <h2>모병 <small>${esc(stage.title)}</small></h2>
-          <div class="sc-budget">
-            <span>남은 금화 <b class="gold sc-left">${left}</b> / ${stage.budget}</span>
-            <span>부대 <b>${army.length}</b> / ${stage.maxUnits}</span>
-            <span>병력 <b class="sc-men">${army.reduce((a, x) => a + x.size, 0)}</b>명</span>
-          </div>
-          <div class="sc-cards">${TYPE_ORDER.map((t) => {
-            const c = UNIT_TYPES[t];
-            // 기본 인원이 안 되면 살 수 있는 만큼 (최소 인원 이상)
-            const can = !full && unitCost(c, c.minSize) <= left;
-            return `<button class="sc-card" data-add="${t}" ${can ? '' : 'disabled'}>
-              <div class="sc-card-h">${unitIcon(t, 30)}<b>${c.name}</b><span class="gold">${unitCost(c, c.unitSize)}</span></div>
-              <div class="sc-stats">
-                ${(() => {
-                  // 테크 보너스는 초록색 (예: 공격 46 (+4))
-                  const x = new UnitStats(c, techBonus(owned, t));
-                  const b = (v: number, base: number) => (Math.round(v - base) > 0 ? ` <i class="bonus">(+${Math.round(v - base)})</i>` : '');
-                  return `<span>체력 ${c.hp}${b(x.hp, c.hp)}</span><span>공격 ${c.attack}${b(x.attack, c.attack)}</span><span>방어 ${c.defense}${b(x.defense, c.defense)}</span><span>속도 ${c.walkSpeed}</span>`;
-                })()}
-              </div>
-              <p>${DESC[t]}</p>
-              <em>+ 부대 추가 (기본 ${c.unitSize}명 · ${c.minSize}~${c.maxSize}명)</em>
-            </button>`;
-          }).join('')}</div>
-          <h3>내 군대 <small>부대를 눌러 인원 조절 · ✕ 해산(금화 환불)</small></h3>
-          <div class="sc-army">${
-            army.length
-              ? army
-                  .map(
-                    (a, i) => `<div class="sc-unit ${i === sel ? 'sel' : ''}" data-i="${i}" role="button">
-                      ${unitIcon(a.type, 22)}<span class="sc-u-t"><b>${UNIT_TYPES[a.type].name}</b><span class="sc-u-n">${a.size}명</span></span>
-                      <span class="gold">${unitCost(UNIT_TYPES[a.type], a.size)}</span>
-                      <button class="sc-u-rm" data-rm="${i}" title="해산">✕</button></div>`,
-                  )
-                  .join('')
-              : '<span class="sc-empty">아직 모집한 부대가 없습니다</span>'
-          }</div>
-          ${
-            u && ut
-              ? `<div class="sc-editor">
-              <div class="sc-ed-h">${unitIcon(u.type, 24)} <b>${ut.name} 부대</b> <span class="sc-ed-big"><b class="sc-ed-n">${u.size}</b>명</span>
-                <span class="sc-ed-c">비용 <b class="gold sc-ed-cost">${unitCost(ut, u.size)}</b> <small>(1명 ${(ut.cost / ut.unitSize).toFixed(1)} + 고정 ${CONFIG.recruit.fixedCost})</small></span></div>
-              <div class="sc-ed-row">
-                <button class="sc-step" data-step="-5">-5</button><button class="sc-step" data-step="-1">-1</button>
-                <input class="sc-ed-range" type="range" min="${ut.minSize}" max="${ut.maxSize}" step="1" value="${u.size}">
-                <button class="sc-step" data-step="1">+1</button><button class="sc-step" data-step="5">+5</button>
-              </div>
-              <div class="sc-ed-note"></div>
-            </div>`
-              : ''
-          }
-          <h3>적 군대 <small>${stage.enemies.length}부대 · ${enemyTotal}명</small></h3>
-          <div class="sc-enemy">${[...stage.enemies]
-            .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))
-            .map((e) => `<span class="sc-chip red">${unitIcon(e.type, 18)} ${UNIT_TYPES[e.type].name} <b>${e.size ?? UNIT_TYPES[e.type].unitSize}명</b></span>`)
-            .join('')}</div>
-          <div class="sc-actions">
-            <button class="sc-btn" data-a="back">뒤로</button>
-            ${h.tech ? `<button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} 훈장 ${medals(loadTech())}개</small></button>` : ''}
-            <button class="sc-btn" data-a="clear" ${army.length ? '' : 'disabled'}>모두 해산</button>
-            <button class="sc-btn primary" data-a="done" ${army.length ? '' : 'disabled'}>배치하러 가기 →</button>
-          </div>
-        </div>`);
-      this.on('[data-add]', (el) => {
-        const t = UNIT_TYPES[el.dataset.add as UnitTypeId];
-        let n = t.unitSize;
-        while (n > t.minSize && unitCost(t, n) > stage.budget - spent()) n--;
-        army.push({ type: t.id, size: n });
-        sel = army.length - 1;
-        focusEd = true;
-        render();
-      });
-      this.root.querySelectorAll<HTMLElement>('[data-rm]').forEach((el) =>
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          const k = Number(el.dataset.rm);
-          army.splice(k, 1);
-          sel = sel === k ? army.length - 1 : sel > k ? sel - 1 : sel;
-          render();
-        }),
-      );
-      this.on('.sc-unit', (el) => {
-        sel = Number(el.dataset.i);
-        focusEd = true;
-        render();
-      });
-      this.on('[data-step]', (el) => setSize(army[sel].size + Number(el.dataset.step)));
-      const range = this.root.querySelector<HTMLInputElement>('.sc-ed-range');
-      range?.addEventListener('input', () => {
-        setSize(Number(range.value));
-        range.value = String(army[sel].size); // 금화가 모자라면 손잡이가 넘어가지 않게
-      });
-      this.on('[data-a=clear]', () => {
-        army.length = 0;
-        sel = -1;
-        render();
-      });
-      this.on('[data-a=back]', h.back);
-      this.on('[data-a=done]', () => h.done(army));
-      if (h.tech) this.on('[data-a=tech]', () => h.tech!(army));
-      if (sel >= 0) refresh();
-      this.root.scrollTop = scroll;
-      if (focusEd) this.root.querySelector('.sc-editor')?.scrollIntoView({ block: 'nearest' });
-      focusEd = false;
-    };
-    render();
-  }
-
   /** 전투 결과. edit 가 있으면 커스텀 배틀 ([다시하기] [설정 수정] [메인 메뉴]) */
   results(r: BattleResult, h: { retry: () => void; menu: () => void; recruit?: () => void; edit?: () => void }) {
     const row = (u: UnitResult) => `<tr>
@@ -558,7 +364,6 @@ export class Screens {
   }
 }
 
-const STAGE_TITLE = (s: StageDef) => s.title;
 
 /** 공구(렌치) 아이콘 */
 const TOOL_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;

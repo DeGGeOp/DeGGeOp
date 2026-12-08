@@ -29,6 +29,7 @@ import {
   TechNode,
   upgradeNode,
 } from '../tech/TechTree';
+import { campaignUnlocked, UNLOCK_HINT } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { Screens } from './Screens';
 
@@ -93,6 +94,15 @@ const RADIUS: Record<TechNode['kind'], number> = { root: 50, stat: 28, slot: 22 
 // ---------------------------------------------------------------------------
 
 const PAGES = TECH.pages.map((p) => p.id);
+
+/** 캠페인에서 아직 해금하지 않은 병과의 페이지 → 안내 문구 (해금됐으면 null) */
+function pageLock(id: string): string | null {
+  const types = TECH_PAGES.get(id)?.unitTypes;
+  if (!types?.length) return null;
+  const open = campaignUnlocked();
+  if (types.some((t) => open.includes(t))) return null;
+  return UNLOCK_HINT[types[0]] ?? '캠페인 진행 시 해금';
+}
 let lastPage = START_PAGE;
 
 export function techScreen(sc: Screens, h: { back: () => void; backLabel?: string }) {
@@ -106,6 +116,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       </div>
       <button class="tm-arrow left" data-a="prev" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
       <button class="tm-arrow right" data-a="next" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M9 4l8 8-8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
+      <div class="tm-lockpage" hidden></div>
       <div class="tm-tip" hidden></div>
       <div class="tm-bottom"><button class="sc-btn primary" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
     </div>`);
@@ -151,7 +162,15 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     haveEl.textContent = String(have);
     const pg = TECH_PAGES.get(page)!;
     root.querySelector('.tm-page-name')!.textContent = pg.label;
-    root.querySelectorAll<HTMLElement>('[data-dot]').forEach((d) => d.classList.toggle('on', d.dataset.dot === page));
+    root.querySelectorAll<HTMLElement>('[data-dot]').forEach((d) => {
+      d.classList.toggle('on', d.dataset.dot === page);
+      d.classList.toggle('lock', !!pageLock(d.dataset.dot!));
+    });
+    const lock = pageLock(page);
+    const lockEl = root.querySelector<HTMLElement>('.tm-lockpage')!;
+    lockEl.hidden = !lock;
+    if (lock) lockEl.innerHTML = `🔒 <b>${esc(pg.label)} 페이지 잠김</b><small>캠페인 「왕국의 칼」 ${esc(lock)}</small>`;
+    world.classList.toggle('pg-locked', !!lock);
     const i = PAGES.indexOf(page);
     root.querySelector('.tm-arrow.left span')!.textContent = TECH_PAGES.get(PAGES[(i + PAGES.length - 1) % PAGES.length])!.label;
     root.querySelector('.tm-arrow.right span')!.textContent = TECH_PAGES.get(PAGES[(i + 1) % PAGES.length])!.label;
@@ -209,7 +228,8 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       const eff = n.effects ?? {};
       body = `<div class="tm-eff">단계당: <b>${esc(effectText(eff))}</b></div>
         <div class="tm-eff">현재: ${lv ? esc(effectText(eff, lv)) : '없음'}${lv < max ? ` → <b class="up">${esc(effectText(eff, lv + 1))}</b>` : ''}</div>`;
-      body += lv >= max ? '<p class="tm-max">✔ 최대 단계</p>' : buyRow(n, st, lv, have, L, '강화');
+      const lock = pageLock(n.page);
+      body += lv >= max ? '<p class="tm-max">✔ 최대 단계</p>' : lock ? `<p class="tm-warn">🔒 ${esc(lock)}</p>` : buyRow(n, st, lv, have, L, '강화');
     }
     tipEl.innerHTML = head + body;
     tipEl.querySelector('[data-a=close]')?.addEventListener('click', () => pick(null));

@@ -1,17 +1,13 @@
-import { clampSize, UNIT_TYPES, UnitTypeId } from '../core/config';
-
 /**
- * 캠페인 데이터 + 저장 (localStorage).
- * 좌표계: 아군은 남쪽(-Z)에서 북쪽(+Z)을 바라보고 시작.
+ * 캠페인 "왕국의 칼" — 진행 저장 (localStorage), 보유 부대(로스터)·베테랑·부상 귀환·병과 해금.
+ * 스테이지 데이터는 campaign/stages/ (스테이지별 BattleSetup 파일).
+ *
+ * 흐름: 지도 → 스테이지 소개 → (모병) → 배치 → 전투 → 결과 [결과 확정] / [다시하기]
+ *  - [다시하기]: 이번 전투 결과를 버리고 전투 전 부대 그대로 다시 (저장 안 함)
+ *  - [결과 확정]: 생존·부상 귀환·경험치·금화·해금·별을 저장
  */
-
-export interface EnemyPlacement {
-  type: UnitTypeId;
-  x: number;
-  z: number;
-  /** 병력 (없으면 병과 기본 인원) */
-  size?: number;
-}
+import { clampSize, UNIT_TYPES, UnitTypeId } from '../core/config';
+import type { StatBonus } from '../tech/StatModifier';
 
 /** 모병한 부대 하나: 병과 + 인원 */
 export interface ArmyEntry {
@@ -24,48 +20,20 @@ export function entry(type: UnitTypeId, size = UNIT_TYPES[type].unitSize): ArmyE
   return { type, size: clampSize(UNIT_TYPES[type], size) };
 }
 
-export interface StageDef {
-  id: number;
-  title: string;
-  subtitle: string;
-  story: string[];
-  budget: number;
-  maxUnits: number;
-  /** 아군 배치 구역 (x0..x1, z0..z1) */
-  deployZone: { x0: number; x1: number; z0: number; z1: number };
-  enemies: EnemyPlacement[];
-  /** 승리 보상 금화 */
-  reward: number;
+/** 보유 부대 (전투를 거치며 인원·경험이 이어짐) */
+export interface RosterUnit {
+  /** 고유 번호 (결과 반영할 때 짝 맞춤) */
+  uid: number;
+  type: UnitTypeId;
+  /** 현재 인원 */
+  size: number;
+  /** 정원 (보충하면 여기까지 채움) */
+  max: number;
+  /** 경험치 (적 처치 1 + 승리한 전투 생존 시 BATTLE_XP) → 베테랑 등급 */
+  xp: number;
+  battles: number;
+  kills: number;
 }
-
-export const STAGES: StageDef[] = [
-  {
-    id: 1,
-    title: '1장 · 국경의 들판',
-    subtitle: '붉은 군단의 선봉대를 막아라',
-    story: [
-      '붉은 군단이 국경을 넘었다. 선봉대가 마을로 향하는 들판에 진을 쳤다.',
-      '정찰병 보고: 큰 창병 부대 2, 검병 2, 궁병 2, 작은 기병 2 — 약 200명.',
-      '금화 3000으로 병력을 모아 들판에서 적을 섬멸하라.',
-    ],
-    budget: 3000,
-    maxUnits: 8,
-    deployZone: { x0: -55, x1: 55, z0: -62, z1: -24 },
-    // 적 진형: 앞줄 창·검, 뒤에 궁병, 오른쪽 날개에 기병
-    // 부대마다 인원이 다름: 가운데 큰 창병(40), 양옆 검병, 작은 궁병, 양 날개 작은 기병(10)
-    enemies: [
-      { type: 'sword', x: -32, z: 30, size: 25 },
-      { type: 'spear', x: -11, z: 29, size: 40 },
-      { type: 'spear', x: 11, z: 29, size: 35 },
-      { type: 'sword', x: 32, z: 30, size: 30 },
-      { type: 'archer', x: -12, z: 46, size: 30 },
-      { type: 'archer', x: 12, z: 46, size: 20 },
-      { type: 'cavalry', x: 54, z: 40, size: 10 },
-      { type: 'cavalry', x: -54, z: 42, size: 15 },
-    ],
-    reward: 1500,
-  },
-];
 
 export interface StageRecord {
   cleared: boolean;
@@ -75,18 +43,105 @@ export interface StageRecord {
 }
 
 export interface CampaignSave {
-  version: 1;
-  /** 누적 금화 (보상) — 다음 장 모병에 보탬 */
+  version: 2;
+  /** 보유 금화 (보상) — 모병·보충에 씀 */
   gold: number;
   stages: Record<number, StageRecord>;
-  /** 진행 중인 장: 모병 결과를 저장해 새로고침해도 배치부터 이어감 */
-  pending: { stage: number; army: ArmyEntry[] } | null;
+  roster: RosterUnit[];
+  /** 모병·테크트리를 쓸 수 있는 병과 */
+  unlocked: UnitTypeId[];
+  nextUid: number;
 }
 
-const KEY = 'jollaman.campaign.v1';
+// ---------------------------------------------------------------------------
+// 베테랑 · 부상 귀환 · 보충 규칙 (밸런스 값)
+// ---------------------------------------------------------------------------
 
+export const VETERAN = {
+  /** 등급 이름 (0 = 신병) */
+  names: ['신병', '숙련', '정예', '베테랑'],
+  /** 등급에 필요한 경험치 */
+  xpFor: [0, 12, 30, 60],
+  /** 등급당 공격력·방어력 보정 (+3%) */
+  perRank: 0.03,
+  /** 이긴 전투에서 살아남은 부대가 받는 경험치 */
+  battleXp: 4,
+};
+
+/** 쓰러진 병사 중 부상으로 돌아오는 비율 (승리 / 패배) */
+export const WOUNDED_RETURN = { win: 0.4, lose: 0.2 };
+
+/** 재클리어 보상 비율 */
+export const REPLAY_REWARD = 0.3;
+
+export function vetRank(u: Pick<RosterUnit, 'xp'>): number {
+  let r = 0;
+  VETERAN.xpFor.forEach((v, i) => {
+    if (u.xp >= v) r = i;
+  });
+  return r;
+}
+
+/** 베테랑 등급 보정 (테크와 같은 StatModifier 형식) */
+export function vetBonus(u: Pick<RosterUnit, 'xp'>): StatBonus {
+  const r = vetRank(u);
+  return r ? { attack: r * VETERAN.perRank, defense: r * VETERAN.perRank } : {};
+}
+
+/** 1명 보충 비용 = 병과 기본 비용 ÷ 기본 인원 */
+export function refillCostPer(type: UnitTypeId) {
+  const t = UNIT_TYPES[type];
+  return Math.round(t.cost / t.unitSize);
+}
+export function refillCost(u: RosterUnit) {
+  return (u.max - u.size) * refillCostPer(u.type);
+}
+
+/** 보충: 새 병사가 섞이면 경험치는 인원 비율만큼 묽어짐 */
+export function refill(s: CampaignSave, uid: number): boolean {
+  const u = s.roster.find((x) => x.uid === uid);
+  if (!u || u.size >= u.max) return false;
+  const cost = refillCost(u);
+  if (cost > s.gold) return false;
+  s.gold -= cost;
+  u.xp = Math.floor((u.xp * u.size) / u.max);
+  u.size = u.max;
+  return true;
+}
+
+export function addRosterUnit(s: CampaignSave, type: UnitTypeId, size: number): RosterUnit {
+  const n = clampSize(UNIT_TYPES[type], size);
+  const u: RosterUnit = { uid: s.nextUid++, type, size: n, max: n, xp: 0, battles: 0, kills: 0 };
+  s.roster.push(u);
+  return u;
+}
+
+// ---------------------------------------------------------------------------
+// 해금
+// ---------------------------------------------------------------------------
+
+/** 처음부터 쓸 수 있는 병과 */
+export const START_UNLOCKED: UnitTypeId[] = ['spear'];
+/** 잠긴 병과 안내 (모병·테크트리) */
+export const UNLOCK_HINT: Partial<Record<UnitTypeId, string>> = {
+  sword: '1스테이지 클리어 시 해금',
+  archer: '3스테이지 클리어 시 해금',
+  cavalry: '이후 스테이지에서 해금',
+};
+/** 정규군 병과 (모병 목록 순서) */
+export const KINGDOM_TYPES: UnitTypeId[] = ['spear', 'sword', 'archer', 'cavalry'];
+
+// ---------------------------------------------------------------------------
+// 저장
+// ---------------------------------------------------------------------------
+
+const KEY = 'jollaman.campaign.v2';
+
+/** 새 캠페인: 정규군 창병 30명 1부대 지급 */
 export function newSave(): CampaignSave {
-  return { version: 1, gold: 0, stages: {}, pending: null };
+  const s: CampaignSave = { version: 2, gold: 0, stages: {}, roster: [], unlocked: [...START_UNLOCKED], nextUid: 1 };
+  addRosterUnit(s, 'spear', 30);
+  return s;
 }
 
 export function loadSave(): CampaignSave {
@@ -94,10 +149,9 @@ export function loadSave(): CampaignSave {
     const raw = localStorage.getItem(KEY);
     if (!raw) return newSave();
     const s = JSON.parse(raw) as CampaignSave;
-    if (s.version !== 1) return newSave();
-    // 예전 저장(병과 이름만)은 기본 인원 부대로 변환
-    if (s.pending) s.pending.army = (s.pending.army as (ArmyEntry | UnitTypeId)[]).map((a) => (typeof a === 'string' ? entry(a) : entry(a.type, a.size)));
-    return { ...newSave(), ...s };
+    if (s.version !== 2) return newSave();
+    const d = newSave();
+    return { ...d, ...s, roster: (s.roster ?? []).filter((u) => UNIT_TYPES[u.type]), unlocked: s.unlocked?.length ? s.unlocked : d.unlocked };
   } catch {
     return newSave();
   }
@@ -119,8 +173,112 @@ export function resetSave() {
   }
 }
 
+/** 지금 저장된 해금 병과 (테크트리 화면이 페이지 잠금에 씀) */
+export function campaignUnlocked(): UnitTypeId[] {
+  return loadSave().unlocked;
+}
+
+/** 캠페인을 한 번이라도 진행했는지 */
+export function campaignStarted(s: CampaignSave) {
+  return Object.keys(s.stages).length > 0;
+}
+
+/**
+ * 부대가 모두 사라졌고 금화로 1부대도 못 살 때: 왕국이 지원병(창병 30)을 보냄 → 진행이 막히지 않게.
+ * 보냈으면 true
+ */
+export function ensureArmy(s: CampaignSave): boolean {
+  if (s.roster.length) return false;
+  const cheapest = Math.min(...s.unlocked.map((t) => UNIT_TYPES[t].cost));
+  if (s.gold >= cheapest) return false;
+  addRosterUnit(s, 'spear', 30);
+  return true;
+}
+
 /** 별점: 승리 1, 아군 생존 50% 이상 2, 75% 이상 3 */
 export function starsFor(victory: boolean, survivalRatio: number) {
   if (!victory) return 0;
   return survivalRatio >= 0.75 ? 3 : survivalRatio >= 0.5 ? 2 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// 전투 결과 → 저장 (결과 확정 때 적용)
+// ---------------------------------------------------------------------------
+
+/** 전투 뒤 부대 하나의 결과 (uid 로 로스터와 짝) */
+export interface UnitOutcome {
+  uid: number;
+  /** 전투 시작 인원 */
+  before: number;
+  /** 살아남은 인원 (패주해 전장을 벗어난 병사 포함) */
+  alive: number;
+  kills: number;
+}
+
+export interface StageOutcome {
+  stage: number;
+  victory: boolean;
+  time: number;
+  stars: number;
+  units: UnitOutcome[];
+  /** 결과 확정 시 받을 금화 */
+  gold: number;
+  /** 이번에 처음 해금되는 병과 */
+  unlocks: UnitTypeId[];
+  /** 부대별 부상 귀환 인원 */
+  wounded: Record<number, number>;
+  /** 부대별 등급 변화 (전 → 후) */
+  ranks: Record<number, [number, number]>;
+  /** 처음 클리어 */
+  firstClear: boolean;
+}
+
+/** 결과 계산 (저장은 하지 않음) */
+export function computeOutcome(
+  s: CampaignSave,
+  st: { id: number; reward: { gold: number; unlock?: UnitTypeId[] } },
+  victory: boolean,
+  time: number,
+  units: UnitOutcome[],
+): StageOutcome {
+  const before = units.reduce((a, u) => a + u.before, 0);
+  const alive = units.reduce((a, u) => a + u.alive, 0);
+  const stars = starsFor(victory, alive / Math.max(1, before));
+  const rec = s.stages[st.id];
+  const firstClear = victory && !rec?.cleared;
+  const gold = victory ? (firstClear ? st.reward.gold : Math.round(st.reward.gold * REPLAY_REWARD)) : 0;
+  const unlocks = victory ? (st.reward.unlock ?? []).filter((t) => !s.unlocked.includes(t)) : [];
+  const wounded: Record<number, number> = {};
+  const ranks: Record<number, [number, number]> = {};
+  for (const o of units) {
+    const r = s.roster.find((x) => x.uid === o.uid);
+    if (!r) continue;
+    wounded[o.uid] = Math.round((o.before - o.alive) * (victory ? WOUNDED_RETURN.win : WOUNDED_RETURN.lose));
+    const xp = r.xp + o.kills + (victory && o.alive > 0 ? VETERAN.battleXp : 0);
+    ranks[o.uid] = [vetRank(r), vetRank({ xp })];
+  }
+  return { stage: st.id, victory, time, stars, units, gold, unlocks, wounded, ranks, firstClear };
+}
+
+/** [결과 확정]: 로스터·금화·해금·기록에 반영 */
+export function applyOutcome(s: CampaignSave, o: StageOutcome) {
+  for (const u of o.units) {
+    const r = s.roster.find((x) => x.uid === u.uid);
+    if (!r) continue;
+    r.size = Math.min(r.max, u.alive + (o.wounded[u.uid] ?? 0));
+    r.kills += u.kills;
+    r.battles++;
+    r.xp += u.kills + (o.victory && u.alive > 0 ? VETERAN.battleXp : 0);
+  }
+  s.roster = s.roster.filter((r) => r.size > 0);
+  s.gold += o.gold;
+  for (const t of o.unlocks) if (!s.unlocked.includes(t)) s.unlocked.push(t);
+  const rec = s.stages[o.stage] ?? { cleared: false, stars: 0, bestTime: 0, plays: 0 };
+  rec.plays++;
+  if (o.victory) {
+    rec.cleared = true;
+    rec.stars = Math.max(rec.stars, o.stars);
+    rec.bestTime = rec.bestTime ? Math.min(rec.bestTime, o.time) : o.time;
+  }
+  s.stages[o.stage] = rec;
 }

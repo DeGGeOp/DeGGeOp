@@ -1173,3 +1173,103 @@ body.tactics .tac-bubble::after { display: none; }
 .ts-tools > span { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; }
 .ts-tools b { color: #ffd45e; }
 .ts-tools .sc-btn { padding: 6px 12px; }
+
+/* ===== 테크트리: 캠페인에서 잠긴 페이지 ===== */
+.tm-dots-page i.lock { border-style: dashed; opacity: 0.55; }
+.tm-world.pg-locked { filter: grayscale(0.85) opacity(0.55); }
+.tm-lockpage {
+  position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 3;
+  background: #3a3328ee; color: #f3ead6; border-radius: 10px; padding: 8px 16px; text-align: center;
+  display: flex; flex-direction: column; gap: 2px; pointer-events: none; box-shadow: 0 4px 14px #0004;
+}
+.tm-lockpage[hidden] { display: none; }
+.tm-lockpage small { opacity: 0.8; font-size: 12px; }
+
+/* ===== 캠페인 지도 ===== */
+#screen:has(.cm) { padding: 0; }
+.cm {
+  position: absolute; inset: 0; display: grid;
+  grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr auto; grid-template-areas: 'top top' 'map side' 'bottom side';
+  background: radial-gradient(ellipse at 50% 45%, #efe3c2 0%, #e2d2a8 60%, #c9b385 100%); color: #3a3328;
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  gap: 8px 14px;
+}
+.cm-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cm-title { font-size: 26px; font-weight: bold; letter-spacing: 2px; color: #4a3520; }
+.cm-title small { display: block; font-size: 11px; letter-spacing: 1px; opacity: 0.7; font-weight: normal; }
+.cm-res { display: flex; gap: 14px; font-size: 14px; align-items: center; }
+.cm-res .gold { color: #9a6a10; }
+.cm-res .tt-medal { width: 16px; height: 16px; vertical-align: -3px; }
+.cm-map { grid-area: map; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.cm-svg { width: 100%; height: 100%; max-height: 100%; filter: drop-shadow(0 3px 6px #5a442833); }
+.cm-place { font-size: 15px; fill: #5b4630; text-anchor: middle; font-weight: bold; letter-spacing: 2px; }
+.cm-node { cursor: pointer; }
+.cm-node .cm-ring { fill: none; stroke: transparent; stroke-width: 3; }
+.cm-node .cm-dot { fill: #f6eedb; stroke: #5b4630; stroke-width: 3; }
+.cm-node .cm-num { font-size: 18px; font-weight: bold; text-anchor: middle; fill: #3a3328; }
+.cm-node .cm-label { font-size: 15px; text-anchor: middle; fill: #3a3328; font-weight: bold; paint-order: stroke; stroke: #efe3c2; stroke-width: 4px; }
+.cm-node .cm-stars { font-size: 15px; text-anchor: middle; fill: #c8901c; paint-order: stroke; stroke: #efe3c2; stroke-width: 3px; }
+.cm-node.done .cm-dot { fill: #2f6fd6; stroke: #1d4a99; }
+.cm-node.done .cm-num { fill: #fff; }
+.cm-node.open .cm-dot { fill: #ffd45e; stroke: #8a5a10; }
+.cm-node.open .cm-ring { stroke: #ffd45e; animation: cm-pulse 1.6s ease-in-out infinite; }
+.cm-node.locked { opacity: 0.6; cursor: default; }
+.cm-node.locked .cm-dot { fill: #d8ccb0; stroke: #8b7c60; stroke-dasharray: 4 3; }
+.cm-node.locked .cm-num { font-size: 14px; }
+.cm-node.soon .cm-label { font-weight: normal; font-style: italic; }
+.cm-node.sel .cm-ring { stroke: #9a3b2e; stroke-dasharray: none; animation: none; }
+@keyframes cm-pulse { 0%, 100% { stroke-width: 2; opacity: 0.4; } 50% { stroke-width: 6; opacity: 1; } }
+.cm-side {
+  grid-area: side; align-self: center; background: #fbf6e8e6; border: 1px solid #b9a37a; border-radius: 12px;
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 4px 16px #5a442833;
+}
+.cm-side h2 { margin: 0; font-size: 22px; }
+.cm-side .tac-kicker { color: #9a6a10; }
+.cm-side .sc-story { background: #0000000d; border-left-color: #9a6a10; }
+.cm-goal { margin: 0; font-size: 13px; font-weight: bold; }
+.cm-side .sc-btn { color: #fff; }
+.cm-bottom { grid-area: bottom; display: flex; gap: 8px; flex-wrap: wrap; }
+.cm-bottom .sc-btn { background: #4a3520; border-color: #2c1f12; color: #f3ead6; }
+.cm-bottom .sc-btn:hover { background: #5c4428; }
+.cm .stars i { color: #b9a37a; }
+@media (max-width: 760px), (max-height: 520px) {
+  .cm { grid-template-columns: 1fr 230px; gap: 4px 8px; }
+  .cm-title { font-size: 18px; }
+  .cm-res { font-size: 12px; gap: 8px; }
+  .cm-side { padding: 8px 10px; gap: 4px; }
+  .cm-side h2 { font-size: 17px; }
+  .cm-side .sc-story p { margin: 2px 0; font-size: 12px; }
+  .cm-goal { font-size: 12px; }
+  .cm-bottom .sc-btn { padding: 6px 10px; font-size: 13px; }
+}
+
+/* ===== 캠페인: 소개·부대 관리·결과 ===== */
+.cm-story p { font-size: 16px; }
+.unlock { color: #8ee07a; }
+.green { color: #8ee07a; }
+.vet { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #ffffff14; color: #ccc; white-space: nowrap; }
+.vet.r1 { color: #b8e0ff; }
+.vet.r2 { color: #ffd45e; }
+.vet.r3 { color: #ff9e5e; background: #ff9e5e22; }
+.cm-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.cm-unit { border: 1px solid #ffffff22; border-radius: 10px; padding: 8px 10px; background: #ffffff0d; display: flex; flex-direction: column; gap: 5px; }
+.cm-unit.on { border-color: #8cbcff; background: #2f6fd933; }
+.cm-u-h { display: flex; align-items: center; gap: 6px; }
+.cm-u-h .vet { margin-left: auto; }
+.cm-u-n .sc-bar { width: 90px; }
+.cm-u-s { font-size: 11px; opacity: 0.7; }
+.cm-u-a { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.cm-full { font-size: 12px; opacity: 0.6; }
+.sc-btn.sm { padding: 4px 10px; font-size: 12px; min-height: 0; }
+.sc-btn.danger { background: #b9372f; border-color: #ff8a7a; }
+.cm-buy { cursor: default; }
+.cm-buy.locked { opacity: 0.5; }
+.cm-buy-row { display: flex; align-items: center; gap: 6px; }
+.cm-buy-row b { min-width: 42px; text-align: center; }
+.cm-buy-row .sc-btn { margin-left: auto; white-space: nowrap; flex-shrink: 0; }
+.cm-buy-row .sc-step { flex-shrink: 1; min-width: 34px; padding-left: 6px; padding-right: 6px; }
+.cm-lock { font-size: 12px; color: #ffd45e; }
+.cm-res-t td, .cm-res-t th { padding: 3px 6px; }
+.cm-unlock { display: flex; gap: 12px; align-items: center; background: #8ee07a22; border: 1px solid #8ee07a66; border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
+.cm-unlock b { display: block; font-size: 17px; color: #8ee07a; }
+.cm-unlock small { opacity: 0.8; }

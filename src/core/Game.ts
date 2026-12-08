@@ -28,7 +28,9 @@ import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
 import { Formation, formationCenter, formationFromCenter, computeSlots } from '../units/Formation';
 import { EnemyAI } from '../ai/EnemyAI';
-import { ArmyEntry, CampaignSave, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
+import { applyOutcome, CampaignSave, computeOutcome, ensureArmy, loadSave, newSave, resetSave, RosterUnit, StageOutcome, writeSave } from '../campaign/Campaign';
+import { CampaignStage, stageSetup } from '../campaign/stages';
+import { armyScreen, campaignMap, campaignResult, epilogue, stageIntro } from '../ui/CampaignScreens';
 import { DeployZone } from '../render/DeployZone';
 import { BattleResult, Screens, UnitResult } from '../ui/Screens';
 import { BattleRunner } from '../battle/BattleRunner';
@@ -41,7 +43,6 @@ import { testMenu, TestPanel } from '../ui/TestScreens';
 import { customScreen } from '../ui/CustomScreen';
 import { techScreen } from '../ui/TechScreen';
 import { awardStars, ownedLevels, syncEarned } from '../tech/TechTree';
-import { techBonus } from '../tech/StatModifier';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
@@ -62,7 +63,7 @@ const SPEEDS = [0.5, 1, 2, 3];
 const PLAYER = 'blue' as const;
 
 type Phase = 'menu' | 'deploy' | 'battle' | 'result';
-type Zone = StageDef['deployZone'];
+type Zone = { x0: number; x1: number; z0: number; z1: number };
 
 /** 캠페인 배치 구역 기본값 */
 const FREE_ZONE: Zone = { x0: -55, x1: 55, z0: -62, z1: -14 };
@@ -120,8 +121,8 @@ export class Game {
   private phase: Phase = 'menu';
   private screens = new Screens();
   private save: CampaignSave = loadSave();
-  private stage: StageDef | null = null;
-  private army: ArmyEntry[] = [];
+  /** 진행 중인 캠페인 전투: 스테이지 + 출정 부대 (전투 전 상태 — [다시하기]는 이걸로) */
+  private camp: { stage: CampaignStage; roster: RosterUnit[] } | null = null;
   private zone: Zone = FREE_ZONE;
   private zoneMesh: DeployZone;
   private ai: EnemyAI | null = null;
@@ -136,7 +137,7 @@ export class Game {
   /** 현재 맵의 씬 오브젝트 (지형·물·소품·오버레이·충돌체 표시) */
   private mapObjs: THREE.Object3D[] = [];
   /** 테스트·커스텀 배틀 한 판 (BattleSetup + BattleRunner) */
-  private run: { kind: 'test' | 'custom'; setup: BattleSetup; runner: BattleRunner; test?: TestPreset; panel?: TestPanel; cfg?: CustomConfig } | null = null;
+  private run: { kind: 'test' | 'custom' | 'campaign'; setup: BattleSetup; runner: BattleRunner; test?: TestPreset; panel?: TestPanel; cfg?: CustomConfig } | null = null;
   /** 테스트 시작 전 디버그 설정 (테스트를 나가면 되돌림) */
   private debugBackup: Partial<GameSettings> | null = null;
   /** 마지막 커스텀 배틀 설정 */
@@ -271,7 +272,6 @@ export class Game {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(MAP_BORDER_FIELD);
-    this.stage = null;
     this.screens.hideBar();
     this.paused = false;
     this.speed = 1;
@@ -310,7 +310,7 @@ export class Game {
     this.setPhase('menu');
     this.screens.tutorialDone(ch, next ?? null, {
       next: next ? () => this.startTutorial(next.id) : undefined,
-      campaign: next ? undefined : () => this.showIntro(STAGES[0]),
+      campaign: next ? undefined : () => this.showCampaign(),
       list: () => this.showTutorialMenu(),
       menu: () => this.showMainMenu(),
     });
@@ -369,7 +369,6 @@ export class Game {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(ch.map);
-    this.stage = null;
     this.paused = false;
     this.speed = ch.speed ?? 1;
     this.toolbar.update(this.paused, this.speed, false);
@@ -453,14 +452,8 @@ export class Game {
     this.toolbar.update(this.paused, this.speed, false);
     this.cam.target.set(0, 0, 0);
     this.cam.setDistance(70);
-    const stage = STAGES[0];
-    this.screens.mainMenu(this.save, stage, {
-      campaign: () => this.showIntro(stage),
-      resume: () => {
-        const p = this.save.pending;
-        const st = STAGES.find((x) => x.id === p?.stage);
-        if (p && st) this.startDeploy(st, p.army);
-      },
+    this.screens.mainMenu(this.save, {
+      campaign: () => this.showCampaign(),
       tutorial: () => this.showTutorialMenu(),
       tactics: () => this.showTacticsMenu(),
       custom: () => this.showCustom(),
@@ -475,25 +468,78 @@ export class Game {
     });
   }
 
-  private showIntro(stage: StageDef) {
-    this.screens.stageIntro(stage, {
-      back: () => this.showMainMenu(),
-      next: () => this.showRecruit(stage),
+  // -------------------------------------------------------------------------
+  // 캠페인 "왕국의 칼": 지도 → 소개 → 출정 준비(모병·보충) → 배치·전투 → 결과 확정/다시하기 → 후일담
+  // -------------------------------------------------------------------------
+
+  private showCampaign() {
+    this.clearBattle();
+    this.restoreDebug();
+    this.setPhase('menu');
+    this.screens.hideBar();
+    this.save = loadSave();
+    if (ensureArmy(this.save)) {
+      writeSave(this.save);
+      toast('부대를 모두 잃어 왕국이 지원병(창병 30명)을 보냈습니다');
+    }
+    campaignMap(this.screens, this.save, {
+      open: (st) => this.showStageIntro(st),
+      tech: () => this.showTech(() => this.showCampaign(), '지도로 돌아가기'),
+      army: () => this.showArmy(null),
+      menu: () => this.showMainMenu(),
     });
   }
 
-  private showRecruit(stage: StageDef, army?: ArmyEntry[]) {
-    const prev = army ?? (this.save.pending?.stage === stage.id ? this.save.pending.army : []);
-    this.screens.recruit(stage, prev, {
-      back: () => this.showIntro(stage),
-      tech: (cur) => {
-        const keep = cur.map((a) => ({ ...a }));
-        this.showTech(() => this.showRecruit(stage, keep), '모병으로 돌아가기');
+  private showStageIntro(st: CampaignStage) {
+    stageIntro(this.screens, st, this.save, {
+      back: () => this.showCampaign(),
+      next: () => {
+        if (st.recruit) this.showArmy(st);
+        else this.startCampaignBattle(st, this.save.roster.slice(0, st.maxUnits));
       },
-      done: (army) => {
-        this.save.pending = { stage: stage.id, army: army.map((a) => ({ ...a })) };
+    });
+  }
+
+  /** 부대 관리 (stage 가 있으면 출정 준비) */
+  private showArmy(st: CampaignStage | null) {
+    armyScreen(this.screens, this.save, st, {
+      back: () => (st ? this.showStageIntro(st) : this.showCampaign()),
+      tech: () => this.showTech(() => this.showArmy(st), st ? '출정 준비로 돌아가기' : '부대 관리로 돌아가기'),
+      march: st ? (uids) => this.startCampaignBattle(st, this.save.roster.filter((u) => uids.includes(u.uid))) : undefined,
+    });
+  }
+
+  /** 출정: 전투 전 부대 상태를 복사해 두고 배치 단계로 */
+  private startCampaignBattle(st: CampaignStage, units: RosterUnit[]) {
+    if (!units.length) return;
+    const roster = units.map((u) => ({ ...u }));
+    this.startSetup(stageSetup(st, roster, ownedLevels()), 'campaign');
+    this.camp = { stage: st, roster };
+    this.autoDeploy();
+  }
+
+  /** 캠페인 결과: [결과 확정] 이면 저장, [다시하기] 면 버리고 같은 부대로 다시 */
+  private showCampaignResult() {
+    const c = this.camp;
+    const r = this.run;
+    if (!c || !r) return;
+    const placements = r.setup.player;
+    const units = r.runner.ctx.player.map((u, i) => ({ uid: placements[i].uid ?? 0, before: u.size, alive: u.aliveCount + u.fled, kills: u.kills }));
+    const o: StageOutcome = computeOutcome(this.save, c.stage, this.victory, this.battle.time, units);
+    const enemy = r.runner.ctx.enemy.map((u) => ({ type: u.type.id, alive: u.aliveCount, size: u.size }));
+    this.setPhase('result');
+    this.screens.hideBar();
+    campaignResult(this.screens, c.stage, o, c.roster, enemy, {
+      retry: () => this.startCampaignBattle(c.stage, c.roster),
+      confirm: () => {
+        const got = o.victory ? awardStars(`kingdom:${c.stage.id}`, o.stars) : 0;
+        applyOutcome(this.save, o);
         writeSave(this.save);
-        this.startDeploy(stage, army);
+        this.camp = null;
+        if (o.victory) {
+          this.clearBattle();
+          epilogue(this.screens, c.stage, o, got, { map: () => this.showCampaign() });
+        } else this.showCampaign();
       },
     });
   }
@@ -541,7 +587,7 @@ export class Game {
   /** 테크트리 이전에 받은 별도 훈장으로 인정 (훈장 장부는 따로 저장 → 기록을 지워도 줄지 않음) */
   private syncMedals() {
     const rec: Record<string, number> = {};
-    for (const [id, r] of Object.entries(this.save.stages)) if (r.cleared) rec[`campaign:${id}`] = r.stars;
+    for (const [id, r] of Object.entries(this.save.stages)) if (r.cleared) rec[`kingdom:${id}`] = r.stars;
     for (const [id, r] of Object.entries(loadTactics())) if (r.cleared) rec[`tactics:${id}`] = r.stars;
     syncEarned(rec);
   }
@@ -631,11 +677,10 @@ export class Game {
   }
 
   /** 전투 설정대로 배치하고 시작 (배치 단계가 있으면 배치부터) */
-  private startSetup(setup: BattleSetup, kind: 'test' | 'custom') {
+  private startSetup(setup: BattleSetup, kind: 'test' | 'custom' | 'campaign') {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(setup.map);
-    this.stage = null;
     this.paused = false;
     this.speed = setup.speed ?? 1;
     this.toolbar.update(this.paused, this.speed, false);
@@ -676,6 +721,8 @@ export class Game {
     this.setPhase('battle');
     this.screens.battleBar();
     toast('전투 시작!');
+    const hint = this.camp?.stage.hint;
+    if (r.kind === 'campaign' && hint) setTimeout(() => toast(`💡 ${hint}`), 1600);
   }
 
   /** 테스트·커스텀: 패널 갱신, 커스텀은 승패가 갈리면 잠시 뒤 결과 화면 */
@@ -702,36 +749,6 @@ export class Game {
       this.endT -= dt;
       if (this.endT <= 0) this.showResult();
     }
-  }
-
-  /** stage 가 null 이면 자유 전투 */
-  private startDeploy(stage: StageDef | null, army: ArmyEntry[]) {
-    this.screens.hide();
-    this.clearBattle();
-    this.ensureMap(MAP_BORDER_FIELD);
-    this.stage = stage;
-    this.army = army.map((a) => ({ ...a }));
-    this.zone = stage ? stage.deployZone : FREE_ZONE;
-    this.setPhase('deploy');
-    for (const e of stage ? stage.enemies : []) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
-    // 캠페인: 아군에만 테크 적용 (적 테크는 나중에 StageDef 에 레벨을 두면 여기서 적용)
-    const tech = stage ? ownedLevels() : null;
-    for (const a of army) {
-      const u = this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
-      if (tech) u.applyBonus(techBonus(tech, a.type));
-    }
-    this.autoDeploy();
-    this.battle.peaceful = true;
-    this.zoneMesh.show(this.zone);
-    this.paused = false;
-    this.toolbar.update(this.paused, this.speed, false);
-    this.screens.deployBar(matchMedia('(pointer: coarse)').matches, {
-      start: () => this.startBattle(),
-      auto: () => this.autoDeploy(),
-    });
-    this.cam.target.set(0, 0, this.zone.z1 + 2);
-    this.cam.yaw = Math.PI;
-    this.cam.setDistance(matchMedia('(max-height: 500px)').matches ? 85 : 75);
   }
 
   /** 기본 배치: 앞줄 보병, 뒷줄 궁병, 양 날개 기병 */
@@ -807,21 +824,6 @@ export class Game {
     u.teleportTo(formationFromCenter(cx, cz, f.facing, f.cols, u.aliveCount, sx, sz));
   }
 
-  private startBattle() {
-    this.setSelection([]);
-    this.battle.peaceful = false;
-    this.battle.time = 0;
-    this.zoneMesh.hide();
-    this.ai = new EnemyAI('red', () => this.battle.units, this.stage ? 50 : 35);
-    this.start0 = {
-      blue: this.battle.unitsOf(PLAYER).reduce((a, u) => a + u.aliveCount, 0),
-      red: this.battle.unitsOf('red').reduce((a, u) => a + u.aliveCount, 0),
-    };
-    this.setPhase('battle');
-    this.screens.battleBar();
-    toast('전투 시작!');
-  }
-
   private leaveBattle() {
     if (this.tac) {
       this.showTacticsMenu();
@@ -835,28 +837,12 @@ export class Game {
       this.showCustom();
       return;
     }
-    this.showMainMenu();
-  }
-
-  /** 전투 종료 판정 → 2.5초 뒤 결과 */
-  private checkEnd(dt: number) {
-    if (this.phase !== 'battle' || this.run || this.tutorial || this.tac) return;
-    // 싸울 수 있는 부대 = 살아있고 패주 중이 아닌 부대
-    const active = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && !u.routing).length;
-    const anyAlive = (t: Team) => this.battle.unitsOf(t).some((u) => u.alive);
-    const blue = active(PLAYER);
-    const red = active('red');
-    if (this.endT < 0) {
-      if (red === 0 || blue === 0) {
-        this.victory = red === 0;
-        this.endT = 2.5;
-        if (this.victory) toast(anyAlive('red') ? '적 전원 패주! 승리' : '적 섬멸! 승리');
-        else toast(anyAlive(PLAYER) ? '아군 전원 패주…' : '아군 전멸…');
-      }
+    if (this.run?.kind === 'campaign') {
+      this.camp = null;
+      this.showCampaign();
       return;
     }
-    this.endT -= dt;
-    if (this.endT <= 0) this.showResult();
+    this.showMainMenu();
   }
 
   /** 패주/재집결/붕괴 알림 */
@@ -882,47 +868,29 @@ export class Game {
         kills: u.kills,
         status: !u.alive ? (u.fled > 0 ? '이탈' : '전멸') : u.shattered ? '붕괴' : u.routing ? '패주' : u.rallies > 0 ? '재집결' : '',
       }));
-    const mine = res(PLAYER);
-    const alive = mine.reduce((a, u) => a + u.alive, 0);
-    const stars = starsFor(this.victory, alive / Math.max(1, this.start0.blue));
-    const stage = this.stage;
-    let reward = 0;
-    let medals = 0;
-    if (stage) {
-      if (this.victory) medals = awardStars(`campaign:${stage.id}`, stars);
-      const rec = this.save.stages[stage.id] ?? { cleared: false, stars: 0, bestTime: 0, plays: 0 };
-      rec.plays++;
-      if (this.victory) {
-        reward = rec.cleared ? Math.round(stage.reward * 0.3) : stage.reward; // 재클리어는 30%
-        rec.cleared = true;
-        rec.stars = Math.max(rec.stars, stars);
-        rec.bestTime = rec.bestTime ? Math.min(rec.bestTime, this.battle.time) : this.battle.time;
-        this.save.gold += reward;
-      }
-      this.save.stages[stage.id] = rec;
-      writeSave(this.save);
-    }
     const run = this.run;
-    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars, reward, reason: run?.runner.reason, medals, mine, theirs: res('red') };
-    this.setPhase('result');
-    this.screens.hideBar();
-    if (run?.kind === 'custom' && run.cfg) {
-      const cfg = run.cfg;
-      this.screens.results(r, {
-        menu: () => this.showMainMenu(),
-        retry: () => {
-          this.startSetup(customSetup(cfg), 'custom');
-          this.run!.cfg = cfg;
-        },
-        edit: () => this.showCustom(),
-      });
+    if (run?.kind === 'campaign') {
+      this.showCampaignResult();
       return;
     }
-    const army = this.army;
+    const mine = res(PLAYER);
+    const alive = mine.reduce((a, u) => a + u.alive, 0);
+    const stars = alive / Math.max(1, this.start0.blue) >= 0.75 ? 3 : alive / Math.max(1, this.start0.blue) >= 0.5 ? 2 : 1;
+    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars: this.victory ? stars : 0, reward: 0, reason: run?.runner.reason, mine, theirs: res('red') };
+    this.setPhase('result');
+    this.screens.hideBar();
+    const cfg = run?.cfg;
+    if (!cfg) {
+      this.showMainMenu();
+      return;
+    }
     this.screens.results(r, {
       menu: () => this.showMainMenu(),
-      retry: () => this.startDeploy(stage, army),
-      recruit: stage ? () => this.showRecruit(stage) : undefined,
+      retry: () => {
+        this.startSetup(customSetup(cfg), 'custom');
+        this.run!.cfg = cfg;
+      },
+      edit: () => this.showCustom(),
     });
   }
 
@@ -1304,7 +1272,6 @@ export class Game {
         this.battle.step(step, this.cam.camera);
         this.tac?.runner.update(step, this.battle.time);
         if (this.phase === 'battle') this.run?.runner.update(step, this.battle.time);
-        this.checkEnd(step);
         this.flushUnitEvents();
         left -= step;
       }

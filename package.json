@@ -13,7 +13,8 @@
     "sim:tests": "vite build --ssr sim/tests.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tests.js",
     "electron": "electron .",
     "dist:win": "npm run build && electron-builder --win --publish never",
-    "sim:tech": "vite build --ssr sim/tech.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tech.js"
+    "sim:tech": "vite build --ssr sim/tech.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tech.js",
+    "sim:campaign": "vite build --ssr sim/campaign.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/campaign.js"
   },
   "dependencies": {
     "three": "^0.187.0"

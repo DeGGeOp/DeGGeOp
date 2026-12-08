@@ -28,6 +28,8 @@ export interface Obstacle {
   sy: number;
   sz: number;
   shade: number;
+  /** 메시 없이 충돌만 (농가 벽을 원 여러 개로 덮음 — 집 메시는 MapBuilder 가 따로 그림) */
+  hidden?: boolean;
 }
 
 /** 시드 난수 (mulberry32) */
@@ -123,6 +125,21 @@ function ensure() {
     if (Math.hypot(x, z) < def.flatRadius * 1.4 || terrainAt(x, z) !== TT.Grass) continue;
     addTree(x, z, 0.8 + rand() * 0.7, rand);
     scattered++;
+  }
+
+  // 농가: 벽 바닥을 원 여러 개로 덮은 큰 장애물 (메시는 따로)
+  for (const hd of def.houses ?? []) {
+    const r = hd.d / 2;
+    const n = Math.max(1, Math.round(hd.w / r) - 1);
+    const c = Math.cos(hd.rot ?? 0);
+    const sn = Math.sin(hd.rot ?? 0);
+    for (let k = 0; k < n; k++) {
+      const lx = n === 1 ? 0 : -hd.w / 2 + r + ((hd.w - 2 * r) * k) / (n - 1);
+      // 로컬 X (폭 방향) → 월드: rot 만큼 Y 회전
+      const x = hd.x + lx * c;
+      const z = hd.z - lx * sn;
+      list.push({ kind: 'large', x, z, r: r * 1.02, h: 3.5, ground: getHeight(x, z), rotX: 0, rotY: 0, rotZ: 0, sx: 1, sy: 1, sz: 1, shade: 0, hidden: true });
+    }
   }
 
   // 격자 등록 (원을 덮는 칸 모두)

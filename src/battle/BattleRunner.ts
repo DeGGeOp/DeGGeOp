@@ -10,7 +10,7 @@ import { resetTutorialMods, tutorialMods } from '../tutorial/mods';
 import { formationFromCenter } from '../units/Formation';
 import type { Team } from '../units/Materials';
 import { Unit } from '../units/Unit';
-import { techBonus } from '../tech/StatModifier';
+import { addBonus, techBonus } from '../tech/StatModifier';
 import { BattleCtx, BattleSetup, down, headcount, Placement } from './BattleSetup';
 
 export type AddUnitFn = (team: Team, type: UnitTypeId, x: number, z: number, facing: number, size: number) => Unit;
@@ -44,7 +44,8 @@ export class BattleRunner {
       u.teleportTo(formationFromCenter(p.x, p.z, p.facing, cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
       if (p.ability && u.ability && !u.abilityOn) u.toggleAbility();
       const tech = team === 'blue' ? setup.tech?.player : setup.tech?.enemy;
-      if (tech) u.applyBonus(techBonus(tech, p.type));
+      const b = addBonus(tech ? techBonus(tech, p.type) : {}, p.bonus ?? {});
+      if (Object.keys(b).length) u.applyBonus(b);
       return u;
     };
     const player = setup.player.map((p) => place('blue', p));

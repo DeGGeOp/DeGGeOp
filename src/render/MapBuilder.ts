@@ -14,6 +14,7 @@ import {
   MAP_SIZE,
   streams,
   bridges,
+  currentMap,
   terrainAt,
   cellType as cellTypeAt,
   terrainInfo,
@@ -371,7 +372,7 @@ export function buildMapProps(lowRes = false): THREE.Group {
   const trees = obs.filter((o) => o.kind === 'tree');
   group.add(treeMeshes(trees, rand));
 
-  const rocks = obs.filter((o) => o.kind !== 'tree');
+  const rocks = obs.filter((o) => o.kind !== 'tree' && !o.hidden);
   if (rocks.length) {
     const geo = new THREE.DodecahedronGeometry(1, 0);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
@@ -397,6 +398,9 @@ export function buildMapProps(lowRes = false): THREE.Group {
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     group.add(im);
   }
+
+  // --- 농가·울타리·밀밭 (MapDef) ---
+  group.add(villageMeshes(rand, density));
 
   // --- 물웅덩이 (습지) ---
   const puddles: { x: number; z: number; s: number }[] = [];
@@ -461,6 +465,141 @@ export function buildMapProps(lowRes = false): THREE.Group {
     group.add(im);
   }
   return group;
+}
+
+/** 농가(벽·초가지붕·문), 울타리(기둥·가로대), 밀밭(이삭 다발) */
+function villageMeshes(rand: () => number, density: number): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'village';
+  const def = currentMap();
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xe4d6b4, roughness: 0.95 });
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.9 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0xb08a4e, roughness: 1, flatShading: true });
+  for (const h of def.houses ?? []) {
+    const rot = h.rot ?? 0;
+    const y = getHeight(h.x, h.z);
+    const wallH = 2.4;
+    const house = new THREE.Group();
+    house.position.set(h.x, y, h.z);
+    house.rotation.y = rot;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(h.w, wallH + 0.6, h.d), wallMat);
+    wall.position.y = (wallH - 0.6) / 2;
+    // 지붕: 삼각 기둥 (용마루가 긴 쪽 방향), 처마가 벽 밖으로 나옴
+    const rh = h.d * 0.55;
+    const shape = new THREE.Shape([new THREE.Vector2(-h.d / 2 - 0.5, 0), new THREE.Vector2(h.d / 2 + 0.5, 0), new THREE.Vector2(0, rh)]);
+    const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: h.w + 0.8, bevelEnabled: false });
+    roofGeo.translate(0, 0, -(h.w + 0.8) / 2);
+    roofGeo.rotateY(Math.PI / 2);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
+    roof.position.y = wallH;
+    // 문·창문·모서리 기둥
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.7, 0.08), beamMat);
+    door.position.set(h.w * 0.15, 0.85, h.d / 2 + 0.02);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 0.06), beamMat);
+    win.position.set(-h.w * 0.25, 1.5, h.d / 2 + 0.02);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.05, 0.14, h.d + 0.05), beamMat);
+    beam.position.y = wallH - 0.05;
+    house.add(wall, roof, door, win, beam);
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, wallH + 0.6, 0.16), beamMat);
+        post.position.set((sx * h.w) / 2, (wallH - 0.6) / 2, (sz * h.d) / 2);
+        house.add(post);
+      }
+    house.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.castShadow = m.receiveShadow = true;
+    });
+    g.add(house);
+  }
+
+  // 울타리: 2m 간격 기둥 + 가로대 2줄
+  const posts: THREE.Matrix4[] = [];
+  const rails: THREE.Matrix4[] = [];
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const f of def.fences ?? []) {
+    for (let i = 0; i + 1 < f.pts.length; i++) {
+      const [x0, z0] = f.pts[i];
+      const [x1, z1] = f.pts[i + 1];
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const n = Math.max(1, Math.round(len / 2));
+      const yaw = Math.atan2(x1 - x0, z1 - z0);
+      for (let k = 0; k <= n; k++) {
+        const x = x0 + ((x1 - x0) * k) / n;
+        const z = z0 + ((z1 - z0) * k) / n;
+        q.setFromAxisAngle(up, rand() * 0.3);
+        posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x, getHeight(x, z) + 0.5, z), q, new THREE.Vector3(1, 0.9 + rand() * 0.2, 1)));
+        if (k === n) continue;
+        const mx = x + (x1 - x0) / n / 2;
+        const mz = z + (z1 - z0) / n / 2;
+        q.setFromAxisAngle(up, yaw);
+        for (const hy of [0.4, 0.8]) rails.push(new THREE.Matrix4().compose(new THREE.Vector3(mx, getHeight(mx, mz) + hy, mz), q, new THREE.Vector3(1, 1, len / n)));
+      }
+    }
+  }
+  const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, ms: THREE.Matrix4[]) => {
+    if (!ms.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, ms.length);
+    ms.forEach((m, i) => im.setMatrixAt(i, m));
+    im.castShadow = im.receiveShadow = true;
+    g.add(im);
+  };
+  inst(new THREE.BoxGeometry(0.12, 1.0, 0.12), beamMat, posts);
+  inst(new THREE.BoxGeometry(0.06, 0.08, 1.02), beamMat, rails);
+
+  // 밀밭: 이삭 다발 (밭 안에 촘촘히, 가장자리는 듬성듬성) + 금빛 흙
+  const wheat: THREE.Matrix4[] = [];
+  const ground: THREE.Matrix4[] = [];
+  const e = new THREE.Euler();
+  for (const b of def.fields ?? []) {
+    const c = Math.cos(b.rot ?? 0);
+    const sn = Math.sin(b.rot ?? 0);
+    const step = density < 1 ? 1.5 : 1.15;
+    for (let lz = -b.rz; lz <= b.rz; lz += step)
+      for (let lx = -b.rx; lx <= b.rx; lx += step) {
+        const k = (lx / b.rx) ** 2 + (lz / b.rz) ** 2;
+        if (k > 1 || rand() < k * k * 0.6) continue;
+        const jx = lx + (rand() - 0.5) * step * 0.8;
+        const jz = lz + (rand() - 0.5) * step * 0.8;
+        const x = b.x + jx * c + jz * sn;
+        const z = b.z - jx * sn + jz * c;
+        e.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.25);
+        q.setFromEuler(e);
+        const s = 0.85 + rand() * 0.35;
+        wheat.push(new THREE.Matrix4().compose(new THREE.Vector3(x, getHeight(x, z) - 0.05, z), q, new THREE.Vector3(s, s, s)));
+      }
+    q.setFromAxisAngle(up, b.rot ?? 0);
+    ground.push(new THREE.Matrix4().compose(new THREE.Vector3(b.x, getHeight(b.x, b.z) + 0.06, b.z), q, new THREE.Vector3(b.rx, 1, b.rz)));
+  }
+  if (wheat.length) {
+    // 다발 하나 = 가는 원뿔 여러 개를 합친 지오메트리
+    const parts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 5; i++) {
+      const cg = new THREE.ConeGeometry(0.06, 1.05, 4);
+      cg.translate(0, 0.52, 0);
+      cg.rotateZ((i - 2) * 0.12);
+      cg.translate((i - 2) * 0.09, 0, ((i * 37) % 5) * 0.05 - 0.1);
+      parts.push(cg.toNonIndexed());
+    }
+    const merged = new THREE.BufferGeometry();
+    const arr: number[] = [];
+    for (const p of parts) arr.push(...(p.attributes.position.array as Float32Array));
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    merged.computeVertexNormals();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xd9b54a, roughness: 0.9, flatShading: true });
+    const im = new THREE.InstancedMesh(merged, mat, wheat.length);
+    wheat.forEach((m, i) => im.setMatrixAt(i, m));
+    im.receiveShadow = true;
+    g.add(im);
+    const gm = new THREE.MeshStandardMaterial({ color: 0xb8a052, roughness: 1, transparent: true, opacity: 0.55, depthWrite: false });
+    const disc = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
+    const gi = new THREE.InstancedMesh(disc, gm, ground.length);
+    ground.forEach((m, i) => gi.setMatrixAt(i, m));
+    gi.receiveShadow = true;
+    g.add(gi);
+  }
+  return g;
 }
 
 function nearType(x: number, z: number, t: number) {

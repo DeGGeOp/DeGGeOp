@@ -5,7 +5,7 @@
  */
 import type { UnitTypeId } from '../core/config';
 import type { MapDef } from '../core/MapDef';
-import type { TeamTech } from '../tech/StatModifier';
+import type { StatBonus, TeamTech } from '../tech/StatModifier';
 import type { Unit } from '../units/Unit';
 
 /** 부대 하나의 배치 */
@@ -22,6 +22,10 @@ export interface Placement {
   cols?: number;
   /** 특수능력(창벽진·쐐기대형)을 켠 채로 시작 */
   ability?: boolean;
+  /** 이 부대만의 추가 보정 (캠페인 베테랑 등급) — 테크 보정과 더해짐 */
+  bonus?: StatBonus;
+  /** 캠페인 보유 부대 번호 (결과 반영용) */
+  uid?: number;
 }
 
 /** 스크립트·힌트·AI 가 보는 전투 상황 */

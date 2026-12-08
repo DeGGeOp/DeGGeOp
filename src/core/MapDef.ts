@@ -44,6 +44,20 @@ export interface BridgeDef {
   rot?: number;
 }
 
+/** 농가 (벽 + 초가지붕). 중심 (x, z), 폭 w(긴 쪽, 로컬 X)·깊이 d, rot = Y 회전 (라디안). 병사·화살이 통과 못 함 */
+export interface HouseDef {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  rot?: number;
+}
+
+/** 나무 울타리 (장식, 통과 가능): 꺾은선 */
+export interface FenceDef {
+  pts: [number, number][];
+}
+
 export interface MapDef {
   name: string;
   seed: number;
@@ -61,6 +75,12 @@ export interface MapDef {
   roads: RoadDef[];
   /** 나무 다리 (강 위로 걸어서 건넘, 난간 밖으로는 못 나감) */
   bridges?: BridgeDef[];
+  /** 농가 (충돌 있음) */
+  houses?: HouseDef[];
+  /** 울타리 (장식) */
+  fences?: FenceDef[];
+  /** 밀밭 (장식: 이삭이 자란 땅, 통과 가능) */
+  fields?: Blob[];
   /** 지형과 상관없이 흩어 심는 나무 수 (전장 밖) */
   scatterTrees: number;
   /** AI 가 차지하려는 요충지 (고지) */
