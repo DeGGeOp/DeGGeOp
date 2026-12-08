@@ -6,7 +6,7 @@ import type { ChapterDef } from '../tutorial/data';
 import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
 import type { TacticsProgress } from '../tutorial/tactics/progress';
 import { tacticsDiagram } from '../tutorial/tactics/diagram';
-import { loadTech, medals, ownedNodes } from '../tech/TechTree';
+import { loadTech, medals, ownedLevels } from '../tech/TechTree';
 import { techBonus, UnitStats } from '../tech/StatModifier';
 import { MEDAL_ICON } from './TechScreen';
 
@@ -357,7 +357,7 @@ export class Screens {
       const full = army.length >= stage.maxUnits;
       const u = sel >= 0 ? army[sel] : null;
       const ut = u ? UNIT_TYPES[u.type] : null;
-      const owned = ownedNodes();
+      const owned = ownedLevels();
       this.show(`
         <div class="sc-panel sc-recruit">
           <h2>모병 <small>${esc(stage.title)}</small></h2>

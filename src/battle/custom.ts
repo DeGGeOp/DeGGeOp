@@ -9,7 +9,7 @@ import { CH5 } from '../tutorial/tactics/ch5';
 import { CH6 } from '../tutorial/tactics/ch6';
 import { fieldMap } from '../tutorial/tactics/maps';
 import type { AiDifficulty, BattleSetup } from './BattleSetup';
-import { ownedNodes } from '../tech/TechTree';
+import { ownedLevels } from '../tech/TechTree';
 import { autoPlacements, mirrorZone, PLAYER_ZONE } from './deploy';
 
 export type CustomMapId = 'plain' | 'hill' | 'river' | 'forest' | 'rocks' | 'random';
@@ -156,7 +156,7 @@ export function customSetup(cfg: CustomConfig): BattleSetup {
     ai: { difficulty: cfg.difficulty, patience: cfg.difficulty === 'easy' ? 60 : 35 },
     options: { stamina: cfg.stamina, conceal: cfg.conceal, timeLimit: cfg.timeLimit * 60 },
     deploy: { zone },
-    tech: cfg.tech ? { player: ownedNodes() } : undefined,
+    tech: cfg.tech ? { player: ownedLevels() } : undefined,
   };
 }
 

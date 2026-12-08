@@ -19,7 +19,7 @@ const orig = nodes.map((n) => ({ ...n.effects }));
 
 function run(label: string, perLevel: number | null, toDamage: number) {
   nodes.forEach((n, i) => {
-    n.effects = perLevel === null ? { ...orig[i] } : { [n.stat]: perLevel };
+    n.effects = perLevel === null ? { ...orig[i] } : { [n.stat!]: perLevel };
   });
   STAT_RULES.attackToDamage = toDamage;
   let wins = 0;

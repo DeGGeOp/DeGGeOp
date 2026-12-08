@@ -2,10 +2,10 @@
 import { MAP_BORDER_FIELD } from '../src/core/MapDef';
 import { defineTest, OX, OZ, unit } from '../src/battle/TestPreset';
 import { down } from '../src/battle/BattleSetup';
-import { allNodesWhere } from '../src/tech/TechTree';
+import { maxLevelsWhere } from '../src/tech/TechTree';
 
 /** 검병 공격력·방어력 5단계 전부 (+20% · +20%) */
-const MAX_SWORD = allNodesWhere((n) => n.branch === 'sword' && (n.stat === 'attack' || n.stat === 'defense'));
+const MAX_SWORD = maxLevelsWhere((n) => n.branch === 'sword' && (n.stat === 'attack' || n.stat === 'defense'));
 
 export default defineTest({
   id: 'tech-compare',

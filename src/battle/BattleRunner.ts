@@ -44,7 +44,7 @@ export class BattleRunner {
       u.teleportTo(formationFromCenter(p.x, p.z, p.facing, cols, u.aliveCount, u.type.spacingX, u.type.spacingZ));
       if (p.ability && u.ability && !u.abilityOn) u.toggleAbility();
       const tech = team === 'blue' ? setup.tech?.player : setup.tech?.enemy;
-      if (tech?.length) u.applyBonus(techBonus(tech, p.type));
+      if (tech) u.applyBonus(techBonus(tech, p.type));
       return u;
     };
     const player = setup.player.map((p) => place('blue', p));

@@ -7,7 +7,7 @@
  * 출처(source)는 지금은 테크뿐이지만, 나중에 스테이지별 적 테크·장비·장군 등을 같은 형식으로 더하면 된다.
  */
 import type { UnitTypeConfig, UnitTypeId } from '../core/config';
-import { TECH, TECH_NODES } from './TechTree';
+import { TECH_NODES, TechLevels } from './TechTree';
 
 /** 보정할 수 있는 능력치 */
 export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain';
@@ -30,15 +30,17 @@ export function addBonus(a: StatBonus, b: StatBonus): StatBonus {
   return out;
 }
 
-/** 찍은 노드들 중 이 병과에 적용되는 효과 합 */
-export function techBonus(nodeIds: Iterable<string>, unitType: UnitTypeId): StatBonus {
+/** 노드별 단계 중 이 병과에 적용되는 효과 합 (단계당 효과 × 단계) */
+export function techBonus(levels: TechLevels, unitType: UnitTypeId): StatBonus {
   let b: StatBonus = {};
-  for (const id of nodeIds) {
+  for (const [id, lv] of Object.entries(levels)) {
     const n = TECH_NODES.get(id);
-    if (!n) continue;
-    const br = TECH.branches.find((x) => x.id === n.branch);
-    if (br?.unitType !== unitType) continue;
-    b = addBonus(b, n.effects);
+    if (!n?.effects || lv <= 0) continue;
+    const hub = n.branch ? TECH_NODES.get(n.branch) : n;
+    if (hub?.unitType !== unitType) continue;
+    const e: StatBonus = {};
+    for (const [k, v] of Object.entries(n.effects) as [StatKey, number][]) e[k] = v * lv;
+    b = addBonus(b, e);
   }
   return b;
 }
@@ -82,10 +84,10 @@ export class UnitStats {
 }
 
 /**
- * 전투 한 판의 테크 적용 (진영별 찍은 노드 목록, 없으면 미적용).
+ * 전투 한 판의 테크 적용 (진영별 노드 단계, 없으면 미적용).
  * 지금은 아군만 쓰고, 적은 나중에 스테이지별 적 테크 레벨을 여기에 넣으면 된다.
  */
 export interface TeamTech {
-  player?: string[];
-  enemy?: string[];
+  player?: TechLevels;
+  enemy?: TechLevels;
 }

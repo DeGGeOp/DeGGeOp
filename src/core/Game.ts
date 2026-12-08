@@ -40,7 +40,7 @@ import { CustomConfig, customSetup, loadLastCustom, saveLastCustom } from '../ba
 import { testMenu, TestPanel } from '../ui/TestScreens';
 import { customScreen } from '../ui/CustomScreen';
 import { techScreen } from '../ui/TechScreen';
-import { awardStars, ownedNodes, syncEarned } from '../tech/TechTree';
+import { awardStars, ownedLevels, syncEarned } from '../tech/TechTree';
 import { techBonus } from '../tech/StatModifier';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
@@ -715,10 +715,10 @@ export class Game {
     this.setPhase('deploy');
     for (const e of stage ? stage.enemies : []) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
     // 캠페인: 아군에만 테크 적용 (적 테크는 나중에 StageDef 에 레벨을 두면 여기서 적용)
-    const tech = stage ? ownedNodes() : [];
+    const tech = stage ? ownedLevels() : null;
     for (const a of army) {
       const u = this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
-      if (tech.length) u.applyBonus(techBonus(tech, a.type));
+      if (tech) u.applyBonus(techBonus(tech, a.type));
     }
     this.autoDeploy();
     this.battle.peaceful = true;
