@@ -4,3 +4,4 @@ dist
 release/
 .sim/
 android/
+.shots/
