@@ -1065,65 +1065,35 @@ body.tactics .tac-bubble::after { display: none; }
 .tm-view:active { cursor: grabbing; }
 .tm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .tm-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.tm-lines line { stroke: #8f8068; stroke-width: 3; stroke-linecap: round; }
-.tm-lines line { stroke: #5a4630; stroke-width: 2.5; }
-.tm-lines line.on { stroke: #2a5cb4; stroke-width: 3.5; }
+/* 연결선: 잉크 (찍은 노드끼리는 진하게) */
+.tm-lines line { stroke: var(--tt-ink); stroke-width: 1.6; stroke-linecap: round; opacity: 0.5; }
+.tm-lines line.on { stroke: var(--tt-ink-black); stroke-width: 2.1; opacity: 0.9; }
+/* 노드: 투명한 터치 영역 + 가운데 손그림 (TechArt.ts) — 상자·그림자·빛 번짐 없음 */
 .tm-node {
   position: absolute; transform: translate(-50%, -50%); padding: 0; cursor: pointer; font: inherit;
-  display: flex; align-items: center; justify-content: center;
-  border-radius: 24%; border: 2.5px solid #d6c8a8; color: #3a3328;
-  background: #fbf7ec; box-shadow: 0 3px 0 #0000002a, 0 4px 10px #00000022;
-  transition: transform 0.12s;
+  background: none; border: none; box-shadow: none; color: var(--tt-ink);
+  -webkit-tap-highlight-color: transparent;
 }
-.tm-node .tt-ic, .tm-node > svg { flex: none; }
-/* 찍음: 진한 노드 + 파란 테두리 */
-.tm-node.lit { background: linear-gradient(#3a3631, #26231f); color: #fff; border-color: #3d8bff; box-shadow: 0 3px 0 #0005, 0 0 0 2px #3d8bff33; --ic-cut: #26231f; }
-/* 찍을 수 있음: 밝은 노드 + 비용 태그 */
-.tm-node.s-available { background: #fffdf6; border-color: #3a3328; color: #26231f; animation: tm-glow 1.6s ease-in-out infinite; }
-/* 잠김 */
-.tm-node.s-locked { opacity: 0.5; filter: saturate(0.4); }
-.tm-node.s-soon { opacity: 0.55; border-style: dashed; background: #f1e9d6; }
-.tm-node.k-slot, .tm-node.k-stat { border-radius: 50%; }
-.tm-node.k-root, .tm-node.k-unit { border-radius: 4px; border-width: 3px; }
-.tm-node.k-unit.s-soon { opacity: 1; border-style: solid; background: #fbf7ec; }
-/* 별 (특수 능력): 버튼은 투명, 별 모양 SVG 가 테두리·바탕 */
-.tm-node.k-special { background: none; border: none; box-shadow: none; animation: none; }
-.tm-node.k-special.s-soon { opacity: 1; }
-.tm-node.k-special > .tt-ic { position: relative; margin-top: 4px; }
-.tm-star { position: absolute; left: -26%; top: -26%; width: 152%; height: 152%; overflow: visible; pointer-events: none; }
-.tm-star polygon { fill: #fbf7ec; stroke: #3a3328; stroke-width: 3.5; stroke-linejoin: round; filter: drop-shadow(0 2px 0 #2b221933); }
-.tm-node.k-special.s-soon .tm-star polygon { fill: #efe4c8; stroke: #8f8068; stroke-dasharray: 6 5; }
-.tm-node.k-special.s-soon > .tt-ic { color: #8f8068; }
-.tm-node.k-special.lit .tm-star polygon { fill: #2b2620; stroke: #2a5cb4; }
-.tm-node.k-special.s-max .tm-star polygon { stroke: #b08d3c; }
-.tm-node.k-special.sel { outline: none; }
-.tm-node.k-special .tm-label { top: calc(126% + 2px); }
+.tm-node:focus-visible { outline: 1px dashed var(--tt-royal); outline-offset: 4px; }
+.tm-node > .tt-art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.tm-node.sel { z-index: 3; }
+/* 잠김 · 골드 부족 */
+.tm-node.s-locked { opacity: 0.55; }
+.tm-node.poor > .tt-seal, .tm-node.poor > .tt-order { opacity: 0.7; }
+/* 그림 아래: 눈금 · 비용 · 이름 · 준비 중 */
+.tm-under {
+  position: absolute; top: calc(100% + 2px); left: 0; right: 0; margin: 0 auto; width: max-content;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; white-space: nowrap; pointer-events: none;
+  /* 많이 축소해도 글자가 읽힐 만큼은 (화면 기준 최소 크기) */
+  transform-origin: 50% 0; scale: max(1, calc(0.8 / var(--z, 1)));
+}
+.tm-under.side { top: 0; bottom: 0; left: calc(100% + 2px); right: auto; margin: auto 0; height: max-content; align-items: flex-start; transform-origin: 0 50%; }
+.tm-node.k-special .tm-under, .tm-node.k-slot .tm-under { top: calc(100% - 4px); gap: 1px; }
+.tm-name { font: var(--tt-title-weight) 13px/1.2 var(--tt-serif); letter-spacing: var(--tt-tracking); color: var(--tt-ink); }
+.tm-soon { font: 11.5px/1.2 var(--tt-sans); color: var(--tt-ink); opacity: 0.7; }
 .tm.single .tm-arrow, .tm.single .tm-dots-page { display: none; }
-.tm-node.k-special.sel .tm-star polygon { stroke: #b08d3c; stroke-width: 6; }
-.tm-node.sel { transform: translate(-50%, -50%) scale(1.12); z-index: 3; outline: 3px solid #ffd45e; outline-offset: 3px; }
-.tm-node.just { animation: tm-pop 0.45s ease-out; }
-/* 마스터: 바랜 금색 테두리 + 금색 체크 */
-.tm-node.k-stat.s-max { border-color: #b08d3c; border-width: 3px; box-shadow: 0 3px 0 #0005, 0 0 0 2px #b08d3c55; }
-.tm-node.s-max .tm-check { background: #b08d3c; }
-.tm-node.s-max .tm-dots i.on { background: #b08d3c; border-color: #b08d3c; }
 /* 마스터 파편 (화면 좌표) */
 .tm-fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
-@keyframes tm-glow { 0%, 100% { box-shadow: 0 3px 0 #0000002a, 0 0 0 0 #3d8bff00; } 50% { box-shadow: 0 3px 0 #0000002a, 0 0 0 5px #3d8bff44; } }
-@keyframes tm-pop { 0% { transform: translate(-50%, -50%) scale(1.45); } 100% { transform: translate(-50%, -50%) scale(1.12); } }
-.tm-roman { position: absolute; left: 4px; top: 1px; font: 700 11px/1 Georgia, 'Times New Roman', serif; letter-spacing: -0.5px; color: inherit; }
-.tm-check { position: absolute; right: -7px; top: -7px; width: 17px; height: 17px; border-radius: 50%; background: #3d8bff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #f3ead4; }
-.tm-dots { position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); display: flex; gap: 3px; }
-.tm-dots i { width: 6px; height: 6px; border-radius: 50%; background: #0000; border: 1.5px solid #7d705a; }
-.tm-dots i.on { background: #3d8bff; border-color: #3d8bff; }
-.tm-cost {
-  position: absolute; top: calc(100% + 15px); left: 50%; transform: translateX(-50%); white-space: nowrap;
-  display: inline-flex; align-items: center; gap: 2px; padding: 1px 7px 1px 4px; border-radius: 6px;
-  background: #fffdf6; border: 1px solid #b9a882; font-size: 12px; font-weight: 700; color: #3a3328;
-}
-.tm-cost .tt-medal { width: 13px; height: 13px; }
-.tm-cost.poor { color: #b0463a; }
-.tm-label { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #6b5f4b; }
-.tm-label.big { top: calc(100% + 6px); font-size: 17px; font-weight: 800; color: #2b2620; letter-spacing: 1px; text-shadow: 0 1px 0 #fff8; }
 .tm-top {
   position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; zoom: var(--ui);
   display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; color: var(--tt-ink);

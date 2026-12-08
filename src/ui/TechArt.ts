@@ -185,7 +185,7 @@ const SEAL_ICONS: Record<string, string> = {
 // 1. 병과 방패
 // ---------------------------------------------------------------------------
 
-export type ShieldKind = 'spear' | 'infantry' | 'cavalry' | 'archer';
+export type ShieldKind = 'spear' | 'infantry' | 'cavalry' | 'archer' | 'domestic';
 
 /** 히터 실드 외곽 점 (중심 0,0 · 폭 80 · 높이 96 기준) */
 function shieldPts(scale = 1): Pt[] {
@@ -221,6 +221,8 @@ function division(kind: ShieldKind): { line: Pt[][]; region: Pt[] } {
       return { line: [[[-13, -50], [-13, 56]], [[13, -50], [13, 56]]], region: [[-13, -50], [13, -50], [13, 60], [-13, 60]] };
     case 'cavalry': // 오른쪽 내림 사선띠 (bend)
       return { line: [[[-44, -34], [44, 30]], [[-44, -12], [44, 52]]], region: [[-44, -34], [44, 30], [44, 52], [-44, -12]] };
+    case 'domestic': // 4분할 (quarterly) — 왼쪽 위 칸 해칭
+      return { line: [[[0, -50], [0, 56]], [[-44, -6], [44, -6]]], region: [[-44, -50], [0, -50], [0, -6], [-44, -6]] };
     case 'archer': // 가로띠 (fess)
       return { line: [[[-44, -18], [44, -18]], [[-44, 4], [44, 4]]], region: [[-44, -18], [44, -18], [44, 4], [-44, 4]] };
   }
@@ -236,6 +238,9 @@ const CHARGES: Record<ShieldKind, string> = {
   // 말머리 (왼쪽을 봄) · 갈기 · 눈 · 콧구멍 · 굴레
   cavalry:
     'M6,-19 L3.6,-26 L9,-19.6 M8.6,-19.4 C2,-17.6 -8,-9.6 -15.2,-2.6 C-19.4,1.4 -18.2,6.6 -14,7.4 C-10,8.2 -6,6.2 -2,6.6 C1.4,9 2.4,15 3,24 M16.6,24 C17.4,11 16.4,-5 8.6,-19.4 M10.6,-13.6 l4.4,1.4 M12.4,-7.4 l4.4,1.2 M13.4,-1 l4.4,1 M14.2,5.4 l4.2,0.8 M-11.6,-1.6 L-2.6,4.4 M-6.4,-11.6 L-2.4,-0.6',
+  // 왕관 (내정): 다섯 뾰족 · 띠 · 보석 자리
+  domestic:
+    'M-18,8 L-21,-13 L-10,-3 L0,-19 L10,-3 L21,-13 L18,8 Z M-18,8 L-18,15 L18,15 L18,8 M-21,-13 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M0,-19 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M21,-13 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M-3,11.5 l3,-2.4 l3,2.4 l-3,2.4 Z',
   // 당긴 활: 활대 · 당긴 시위 · 화살
   archer:
     'M4,-25 C18,-15 18,15 4,25 M4,-25 L-13,0 L4,25 M-17,0 L23,0 M23,0 l-6,-3.4 M23,0 l-6,3.4 M-17,0 l-4,-3.4 M-13,0 l-4,-3.4 M-17,0 l-4,3.4 M-13,0 l-4,3.4',
@@ -247,7 +252,7 @@ const CHARGE_DOTS: Partial<Record<ShieldKind, Pt[]>> = { cavalry: [[-4, -8.6], [
  * 병과 방패. size = 방패 폭(px). selected = 왕국 파랑으로 한 번 더 따라 그린 외곽선.
  * label 이 있으면 제비꼬리 리본에 제목 글꼴로.
  */
-export function shieldSvg(kind: ShieldKind, o: { seed: string; size?: number; selected?: boolean; label?: string }): string {
+export function shieldSvg(kind: ShieldKind, o: { seed: string; size?: number; selected?: boolean; label?: string; place?: boolean }): string {
   const rng = rngFor(o.seed);
   const S = ST.nodeArt.shield;
   const size = o.size ?? S.width;
@@ -284,9 +289,12 @@ export function shieldSvg(kind: ShieldKind, o: { seed: string; size?: number; se
     : '';
   const ribbon = o.label ? ribbonSvg(o.label, rng) : '';
   const vb = o.label ? '-62 -54 124 150' : '-52 -54 104 112';
-  const [, , vw, vh] = vb.split(' ').map(Number);
-  return `<svg class="tt-art tt-shield" viewBox="${vb}" width="${f((size * vw) / 80)}" height="${f((size * vh) / 80)}" aria-hidden="true">
+  const [vx, vy, vw, vh] = vb.split(' ').map(Number);
+  // place: 부모 가운데에 방패 중심(0,0)을 맞춤 (지도 노드용)
+  const pos = o.place ? ` style="position:absolute;left:50%;top:50%;transform:translate(${f((size * vx) / 80)}px,${f((size * vy) / 80)}px)"` : '';
+  return `<svg class="tt-art tt-shield" viewBox="${vb}" width="${f((size * vw) / 80)}" height="${f((size * vh) / 80)}" aria-hidden="true"${pos}>
     <defs><clipPath id="${clip}"><path d="${out1}"/></clipPath><clipPath id="${regClip}"><polygon points="${div.region.map((p) => p.join(',')).join(' ')}"/></clipPath>${wash}</defs>
+    <path d="${out1}" fill="${P.parchment}"/>
     <g clip-path="url(#${clip})">
       <rect x="-50" y="-56" width="100" height="112" fill="${P.royal}" filter="url(#${mot})"/>
       <path d="${out1}" fill="none" stroke="${P.royal}" stroke-width="5" opacity="0.18"/>
@@ -333,7 +341,7 @@ function ribbonSvg(label: string, rng: Rng): string {
 export type SealIcon = 'attack' | 'defense' | 'hp' | 'stamina';
 
 /** 밀랍 인장. level 0 = 아직 밀랍 없음(찍힐 자리 스케치), 1~(max-1) = 적갈색, max = 금색 */
-export function sealSvg(icon: SealIcon, o: { seed: string; level: number; max?: number; size?: number }): string {
+export function sealSvg(icon: SealIcon, o: { seed: string; level: number; max?: number; size?: number; selected?: boolean }): string {
   const C = A.seal;
   const rng = rngFor(o.seed);
   const max = o.max ?? 5;
@@ -342,7 +350,7 @@ export function sealSvg(icon: SealIcon, o: { seed: string; level: number; max?: 
   const R = 22;
   const iconD = SEAL_ICONS[icon];
   const vb = '-30 -30 60 60';
-  const head = `<svg class="tt-art tt-seal" viewBox="${vb}" width="${size}" height="${size}" aria-hidden="true">`;
+  const head = `<svg class="tt-art tt-seal" viewBox="${vb}" width="${size}" height="${size}" aria-hidden="true">${o.selected ? selRing(rng, R * 1.24) : ''}`;
   if (o.level <= 0) {
     // 인장이 찍힐 자리: 옅은 잉크 원 스케치 (두 번 그은, 끝이 살짝 어긋난 원) + 옅은 아이콘
     const circ = (r: number, a0: number, a1: number, amp: number): Pt[] =>
@@ -397,6 +405,16 @@ export function sealSvg(icon: SealIcon, o: { seed: string; level: number; max?: 
   </svg>`;
 }
 
+/** 선택 표시: 왕국 파랑으로 바깥에 한 번 더 그은 가는 원 (빛 번짐 없음) */
+function selRing(rng: Rng, r: number): string {
+  const pts: Pt[] = Array.from({ length: 36 }, (_, i) => {
+    const t = (i / 36) * Math.PI * 2;
+    return [Math.cos(t) * r, Math.sin(t) * r];
+  });
+  return `<path d="${smoothPath(jitterClosed(pts, rng, 0.7), true)}" fill="none" stroke="${P.royal}" stroke-width="${PEN() * 0.8}"/>
+    <path d="${smoothPath(jitterClosed(pts, rng, 1), true)}" fill="none" stroke="${P.royal}" stroke-width="${PEN() * 0.45}" opacity="0.55"/>`;
+}
+
 /** 단계 눈금: 세로 4획 + 대각선 5번째 획 (산 단계는 진한 잉크, 남은 단계는 연필 회색) */
 export function tallySvg(level: number, o: { seed: string; max?: number; scale?: number }): string {
   const rng = rngFor(o.seed + ':tally');
@@ -440,7 +458,7 @@ export function costHtml(cost: number, o: { seed: string; poor?: boolean; scale?
 // ---------------------------------------------------------------------------
 
 /** 끈으로 묶은 접힌 편지, 인장 자리는 비어 있음. locked = 흐리게 + 끈 점선 */
-export function orderSvg(o: { seed: string; locked?: boolean; size?: number }): string {
+export function orderSvg(o: { seed: string; locked?: boolean; size?: number; selected?: boolean }): string {
   const rng = rngFor(o.seed);
   const size = o.size ?? A.order.width;
   U = 60 / A.order.width;
@@ -470,6 +488,7 @@ export function orderSvg(o: { seed: string; locked?: boolean; size?: number }): 
   )}" fill="${P.parchment}" stroke="${P.ink}" stroke-width="${FINE()}" stroke-dasharray="1.6 1.4" opacity="0.8"/>`;
   return `<svg class="tt-art tt-order${o.locked ? ' locked' : ''}" viewBox="-30 -24 60 48" width="${size}" height="${f(size * 0.8)}" aria-hidden="true">
     <defs><clipPath id="${clip}"><path d="${body1}"/></clipPath><clipPath id="${flapClip}"><polygon points="${-W},${-H} 0,3 ${W},${-H}"/></clipPath></defs>
+    ${o.selected ? `<path d="${smoothPath(jitterClosed(rect.map(([x, y]): Pt => [x * 1.17, y * 1.25]), rng, amp * 1.2), true)}" fill="none" stroke="${P.royal}" stroke-width="${PEN() * 0.8}"/>` : ''}
     <g opacity="${o.locked ? A.order.lockedOpacity : 1}">
       <path d="${body1}" fill="${P.parchment}"/>
       <g clip-path="url(#${clip})">

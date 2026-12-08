@@ -1,10 +1,11 @@
 /**
  * 테크트리 화면: 양피지 지도, 5개 페이지 (내정 · 보병 · 창병 · 기병 · 궁병).
- *   - 모양: 네모 = 병과(페이지 중심) · 원 = 일반 능력 4개(상하좌우) · 별 = 특수 능력 4개(대각선)
+ *   - 그림 (TechArt.ts, 같은 펜·같은 종이): 문장 방패 = 병과(페이지 중심) · 밀랍 인장 = 일반 능력 4개(상하좌우)
+ *     · 봉인된 명령서 = 특수 능력 4개(대각선)·내정 빈 자리. 단계는 탈리 눈금, 비용은 장부식 숫자
  *   - 선은 data 의 connections 에 적힌 것만
  *   - 숨겨진 노드(hidden): 해금 전엔 아예 그리지 않음. revealedBy 노드를 마스터하는 순간
  *     파편이 터지고 → 선이 잉크로 그려지듯 뻗고 → 선 끝에 노드가 튀어나옴. 초기화하면 거꾸로 사라짐
- *   - 단계 강화: 눌렸다 튀는 노드 + 로마 숫자 반짝임 / 마스터: 금색 파편 · 충격파 · 흔들림
+ *   - 단계 강화: 눌렸다 튀는 노드 + 새 눈금 획 / 마스터: 금색 밀랍 + 금색 파편 · 충격파 · 흔들림
  *   - 양옆 큰 화살표(<, >) 또는 지도 가장자리에서 시작한 좌우 스와이프로 페이지 전환
  *   - 드래그로 이동, 휠·핀치로 확대/축소
  *   - 노드를 누르면 옆에 툴팁: 이름 · 현재 → 다음 효과 · 비용 · [강화](길게 누르기)
@@ -39,8 +40,9 @@ import { campaignUnlocked, goldNow, UNLOCK_HINT } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { Screens } from './Screens';
 import { TechParticles } from './TechFx';
-import { applyTechtreeStyle } from '../config/techtreeStyle';
+import { applyTechtreeStyle, TECHTREE_STYLE } from '../config/techtreeStyle';
 import { mountPaper, paperLayerHtml } from './TechPaper';
+import { costHtml, orderSvg, sealSvg, SealIcon, shieldSvg, ShieldKind, tallySvg } from './TechArt';
 
 /** 장부 머리글의 동전 (잉크 선화 + 바랜 금색) */
 const LEDGER_COIN =
@@ -91,13 +93,6 @@ export function techIcon(name: string, size = 22) {
 }
 /** 노드 아이콘 이름 (파생 병과 자리는 그 페이지 병과 아이콘) */
 const iconOf = (n: TechNode) => (n.icon === 'derived' ? (TECH_PAGES.get(n.page)?.icon ?? 'slot') : n.icon);
-/** 별 모양 (100×100, 꼭짓점 5개) */
-const STAR_POINTS = Array.from({ length: 10 }, (_, i) => {
-  const a = -Math.PI / 2 + (i * Math.PI) / 5;
-  const r = i % 2 ? 22 : 48;
-  return `${(50 + Math.cos(a) * r).toFixed(1)},${(53 + Math.sin(a) * r).toFixed(1)}`;
-}).join(' ');
-const CHECK = '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.2 6.4l2.4 2.4 5-5.2" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /** 골드 아이콘 (금화 한 닢) */
 export const GOLD_ICON =
   '<svg class="tt-gold" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#c9a24a" stroke="#6e5420" stroke-width="1.5"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#6e5420" stroke-width="1.2"/></svg>';
@@ -114,6 +109,9 @@ export function effectText(e: Partial<Record<StatKey, number>>, mul = 1): string
 
 /** 노드 반지름 (지도 px) */
 const RADIUS: Record<TechNode['kind'], number> = { root: 50, unit: 38, stat: 28, special: 30, slot: 24 };
+/** 연결선이 노드 중심에서 떨어져 끝나는 거리 (그림 가장자리 + 여백) */
+const LINE_GAP: Record<TechNode['kind'], number> = { root: 52, unit: 40, stat: 34, special: 32, slot: 30 };
+const f1 = (v: number) => v.toFixed(1);
 
 // ---------------------------------------------------------------------------
 
@@ -252,6 +250,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   };
   const apply = () => {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
+    world.style.setProperty('--z', String(view.z));
     placeTip();
   };
   centerOn(0, 0, fitZoom());
@@ -286,7 +285,13 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       .map(([na, nb]) => {
         if (na.hidden && !nb.hidden) [na, nb] = [nb, na];
         const on = levelOf(L, na.id) >= 1 && levelOf(L, nb.id) >= 1;
-        return `<line x1="${na.x}" y1="${na.y}" x2="${nb.x}" y2="${nb.y}" data-to="${esc(nb.id)}" class="${on ? 'on' : ''}"/>`;
+        // 선은 그림 가장자리에서 조금 떨어져 끝남 (그림 위로 지나가지 않게)
+        const dx = nb.x - na.x;
+        const dy = nb.y - na.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const ga = LINE_GAP[na.kind] / d;
+        const gb = LINE_GAP[nb.kind] / d;
+        return `<line x1="${f1(na.x + dx * ga)}" y1="${f1(na.y + dy * ga)}" x2="${f1(nb.x - dx * gb)}" y2="${f1(nb.y - dy * gb)}" data-to="${esc(nb.id)}" class="${on ? 'on' : ''}"/>`;
       })
       .join('');
     const nodes = pg.nodes
@@ -390,10 +395,8 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       } else {
         // 일반 강화: 눌렸다 튀어 오름 + 로마 숫자 반짝임
         el.animate({ scale: ['1', '0.86', '1.1', '1'] }, { duration: 340, easing: 'ease-out' });
-        el.querySelector('.tm-roman')?.animate(
-          { scale: ['1.9', '1'], color: ['#d4b25e', 'currentColor'], opacity: ['0.4', '1'] },
-          { duration: 520, easing: 'ease-out' },
-        );
+        // 새로 그은 눈금 획: 잉크가 번지듯 진해짐
+        el.querySelector('.tt-tally')?.animate({ scale: ['1.5', '1'], opacity: ['0.3', '1'] }, { duration: 520, easing: 'ease-out' });
         sfx.ui('techtree_upgrade');
       }
     }
@@ -683,27 +686,56 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
 /** 페이지에 찍은 단계가 있는지 */
 const levelsOn = (L: TechLevels, page: string) => Object.entries(L).some(([id, lv]) => lv > 0 && TECH_NODES.get(id)?.page === page);
 
-/** 지도 위 노드 하나 — 네모(병과) · 원(일반 능력) · 별(특수 능력) */
+/** 병과 방패 종류 (페이지 아이콘 기준) */
+const SHIELD_OF: Record<string, ShieldKind> = {
+  'unit:sword': 'infantry',
+  'unit:spear': 'spear',
+  'unit:cavalry': 'cavalry',
+  'unit:archer': 'archer',
+  crown: 'domestic',
+};
+const shieldOf = (n: TechNode): ShieldKind => SHIELD_OF[TECH_PAGES.get(n.page)?.icon ?? n.icon] ?? SHIELD_OF[n.icon] ?? 'infantry';
+/** 능력치 인장 각인 */
+const SEAL_OF: Record<string, SealIcon> = { sword: 'attack', shield: 'defense', heart: 'hp', bolt: 'stamina' };
+
+/**
+ * 지도 위 노드 하나 — 모두 같은 펜·같은 종이 (TechArt.ts)
+ *   병과(root·unit) = 문장 방패 · 능력치(stat) = 밀랍 인장 · 특수(special)·빈 자리(slot) = 봉인된 명령서
+ * 버튼 자체는 투명한 터치 영역, 그림은 가운데에 겹쳐 그림
+ */
 function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
   const st: NodeState = nodeState(L, n);
   const lv = levelOf(L, n.id);
   const max = maxLevel(n);
   const r = RADIUS[n.kind];
   const lv5 = levelable(n);
-  // 다음 단계를 찍을 수 있으면 아래에 비용 태그
+  const NA = TECHTREE_STYLE.nodeArt;
+  // 다음 단계를 찍을 수 있으면 아래에 장부식 비용
   const buyable = (st === 'available' || st === 'owned') && lv5;
   const cost = buyable ? nextCost(n, lv) : 0;
-  const lit = st === 'max' || st === 'owned';
-  const iconScale = n.kind === 'special' ? 0.72 : n.kind === 'slot' ? 0.9 : 1.05;
-  return `<button class="tm-node k-${n.kind} s-${st}${lit ? ' lit' : ''}${sel ? ' sel' : ''}" data-node="${esc(n.id)}"
+  const poor = buyable && have < cost;
+  let art = '';
+  let under = '';
+  // 중심보다 위에 있어 연결선이 아래에서 세로로 올라오는 노드는 눈금·비용·이름을 옆에 (선과 겹치지 않게)
+  const r0 = pageRoot(n.page);
+  const side = n.kind !== 'root' && !!r0 && n.y < r0.y && Math.abs(n.y - r0.y) > Math.abs(n.x - r0.x) * 1.5;
+  if (n.kind === 'root' || n.kind === 'unit') {
+    art = shieldSvg(shieldOf(n), { seed: n.id, size: n.kind === 'root' ? NA.shield.width : NA.shield.width * 0.76, label: n.label, selected: sel, place: true });
+  } else if (n.kind === 'stat') {
+    art = sealSvg(SEAL_OF[n.icon] ?? 'attack', { seed: n.id, level: lv, max, selected: sel });
+  } else {
+    art = orderSvg({ seed: n.id, locked: st === 'soon' || st === 'locked', selected: sel, size: n.kind === 'slot' ? NA.order.width * 0.9 : NA.order.width });
+  }
+  if (lv5) under += tallySvg(lv, { seed: n.id, max });
+  if (buyable) under += costHtml(cost, { seed: n.id, poor });
+  if (n.kind === 'special' || n.kind === 'slot') {
+    if (n.kind === 'slot') under += `<span class="tm-name">${esc(n.label)}</span>`;
+    if (st === 'soon') under += `<span class="tm-soon">준비 중</span>`;
+  }
+  return `<button class="tm-node k-${n.kind} s-${st}${poor ? ' poor' : ''}${sel ? ' sel' : ''}" data-node="${esc(n.id)}"
     style="left:${n.x}px;top:${n.y}px;width:${r * 2}px;height:${r * 2}px" aria-label="${esc(n.label)}">
-    ${n.kind === 'special' ? `<svg class="tm-star" viewBox="0 0 100 100" aria-hidden="true"><polygon points="${STAR_POINTS}"/></svg>` : ''}
-    ${lv5 && lv > 0 ? `<span class="tm-roman">${ROMAN[lv]}</span>` : ''}
-    ${techIcon(iconOf(n), Math.round(r * iconScale))}
-    ${lv5 && st === 'max' ? `<span class="tm-check">${CHECK}</span>` : ''}
-    ${lv5 ? `<span class="tm-dots">${Array.from({ length: max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span>` : ''}
-    ${buyable ? `<span class="tm-cost ${have < cost ? 'poor' : ''}">${GOLD_ICON}${cost}</span>` : ''}
-    ${n.kind === 'root' ? `<span class="tm-label big">${esc(n.label)}</span>` : !lv5 ? `<span class="tm-label">${esc(n.label)}</span>` : ''}
+    ${art}
+    ${under ? `<span class="tm-under${side ? ' side' : ''}">${under}</span>` : ''}
   </button>`;
 }
 
