@@ -10,10 +10,14 @@ export const Materials = {
   leather: new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.9 }),
   string: new THREE.MeshBasicMaterial({ color: 0xeeeeee }),
   /** 농민군: 밀짚모자, 조끼 천 (갈색 / 바랜 파랑), 덧댄 천 조각, 녹슨 쇠 */
-  straw: new THREE.MeshStandardMaterial({ color: 0xe8c65a, roughness: 0.95 }),
-  strawDark: new THREE.MeshStandardMaterial({ color: 0xc9a443, roughness: 0.95 }),
+  straw: new THREE.MeshStandardMaterial({ color: 0xb08d58, roughness: 0.95, side: THREE.DoubleSide }),
+  strawDark: new THREE.MeshStandardMaterial({ color: 0x9a774a, roughness: 0.95 }),
   clothBrown: new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.95, side: THREE.DoubleSide }),
-  clothBlue: new THREE.MeshStandardMaterial({ color: 0x55708c, roughness: 0.95, side: THREE.DoubleSide }),
+  clothBlue: new THREE.MeshStandardMaterial({ color: 0x2f62b0, roughness: 0.9, side: THREE.DoubleSide }),
+  rope: new THREE.MeshStandardMaterial({ color: 0xa47e52, roughness: 0.95 }),
+  trousers: new THREE.MeshStandardMaterial({ color: 0x8e8d88, roughness: 0.95 }),
+  boot: new THREE.MeshStandardMaterial({ color: 0x8a5634, roughness: 0.85 }),
+  bootDark: new THREE.MeshStandardMaterial({ color: 0x6e4126, roughness: 0.85 }),
   patch: new THREE.MeshStandardMaterial({ color: 0xb59a6e, roughness: 0.95, side: THREE.DoubleSide }),
   iron: new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: 0.55, metalness: 0.5 }),
 };

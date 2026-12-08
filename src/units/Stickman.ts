@@ -95,36 +95,59 @@ const G = {
   band: new THREE.TorusGeometry(HEAD_R * 0.99, 0.014, 5, 24).rotateX(Math.PI / 2),
 };
 
-/** 농민 조끼: 몸통보다 조금 큰 서양배 껍데기, 앞(+Z)이 트여 있음 */
-function vestGeometry() {
+/**
+ * 농민 튜닉 (소매 없는 웃옷): 몸통보다 조금 큰 서양배 껍데기, 엉덩이 아래까지 내려오고
+ * 아랫단은 들쭉날쭉 해진 모양.
+ */
+function tunicGeometry() {
   const prof: [number, number][] = [
-    [0.236, 0.02],
-    [0.24, 0.13],
-    [0.222, 0.23],
-    [0.2, 0.32],
-    [0.172, 0.4],
+    [0.262, -0.2],
+    [0.25, -0.12],
+    [0.24, -0.03],
+    [0.242, 0.06],
+    [0.236, 0.15],
+    [0.218, 0.25],
+    [0.196, 0.33],
+    [0.165, 0.41],
+    [0.12, 0.465],
   ];
-  const gap = 0.75; // 앞 트임 폭 (라디안)
   const g = new THREE.LatheGeometry(
     prof.map(([r, y]) => new THREE.Vector2(r, y)),
-    16,
-    gap / 2,
-    Math.PI * 2 - gap,
+    20,
   );
+  // 해진 아랫단: 맨 아래 줄 꼭짓점을 번갈아 올림
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) > -0.19) continue;
+    const ang = Math.atan2(pos.getX(i), pos.getZ(i));
+    const k = Math.abs(Math.sin(ang * 5.5)) * 0.045 + (Math.sin(ang * 13) > 0.3 ? 0.02 : 0);
+    pos.setY(i, pos.getY(i) + k);
+  }
+  g.computeVertexNormals();
   g.scale(1, 1, 0.88);
   return g;
 }
 
 /** 농민군 외형용 공유 지오메트리 */
 const PG = {
-  hatBrim: new THREE.CylinderGeometry(HEAD_R * 1.75, HEAD_R * 1.85, 0.025, 20),
-  hatCrown: new THREE.CylinderGeometry(HEAD_R * 0.62, HEAD_R * 0.86, 0.15, 16),
-  hatBand: new THREE.CylinderGeometry(HEAD_R * 0.87, HEAD_R * 0.89, 0.04, 16, 1, true),
-  vest: vestGeometry(),
+  // 엮은 밀짚모자: 둥근 모자 머리 + 아래로 처진 넓은 챙
+  hatBrim: new THREE.CylinderGeometry(HEAD_R * 0.98, HEAD_R * 1.78, 0.075, 22, 1, true),
+  hatCrown: new THREE.SphereGeometry(HEAD_R * 0.9, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.85, 1),
+  hatBand: new THREE.CylinderGeometry(HEAD_R * 0.92, HEAD_R * 0.94, 0.035, 16, 1, true),
+  tunic: tunicGeometry(),
+  /** 목둘레 가죽 테두리 */
+  collar: new THREE.TorusGeometry(0.125, 0.018, 5, 16).scale(1, 1, 0.88).rotateX(Math.PI / 2),
+  /** 가슴 끈 (앞여밈) */
+  lacing: new THREE.BoxGeometry(0.035, 0.15, 0.02),
+  /** 허리 밧줄 띠 + 늘어진 끈 */
+  rope: new THREE.TorusGeometry(0.248, 0.016, 5, 22).scale(1, 1, 0.88).rotateX(Math.PI / 2),
+  cord: new THREE.CylinderGeometry(0.009, 0.009, 0.2, 4),
   /** 등에 덧댄 천 조각 */
-  patch: new THREE.PlaneGeometry(0.13, 0.11),
-  /** 허리에 두른 천 (팀 색 띠 대신 너덜한 끈) */
-  sash: new THREE.TorusGeometry(0.226, 0.026, 5, 20).scale(1, 1, 0.86).rotateX(Math.PI / 2),
+  patch: new THREE.PlaneGeometry(0.12, 0.1),
+  /** 손목 가죽 토시 */
+  cuff: new THREE.CylinderGeometry(ARM_R * 1.1, ARM_R * 1.12, 0.08, 10),
+  /** 장화 윗단 (접힌 가죽) */
+  bootTop: new THREE.CylinderGeometry(LEG_R * 1.2, LEG_R * 1.12, 0.09, 10),
 };
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D): THREE.Mesh {
@@ -182,11 +205,20 @@ export class Stickman {
     this.torso = joint('torso', this.pelvis, 0, 0, 0);
     this.torsoMesh = part(G.torso, body, this.torso);
     part(G.belt, tm, this.torsoMesh).position.y = 0.04;
-    if (look === 'peasant') {
-      // 조끼 (갈색 / 바랜 파랑) + 등에 덧댄 천 조각
-      part(PG.vest, variant ? Materials.clothBlue : Materials.clothBrown, this.torsoMesh);
+    const peasant = look === 'peasant';
+    if (peasant) {
+      // 소매 없는 튜닉 (파랑 / 갈색) + 목 테두리 + 앞여밈 끈 + 밧줄 허리띠 + 등에 덧댄 천
+      part(PG.tunic, variant ? Materials.clothBrown : Materials.clothBlue, this.torsoMesh);
+      part(PG.collar, Materials.leather, this.torsoMesh).position.y = 0.455;
+      const lace = part(PG.lacing, Materials.leather, this.torsoMesh);
+      lace.position.set(0, 0.37, 0.165);
+      lace.rotation.x = -0.45;
+      part(PG.rope, Materials.rope, this.torsoMesh).position.y = 0.02;
+      const cord = part(PG.cord, Materials.rope, this.torsoMesh);
+      cord.position.set(0.12, -0.08, 0.2);
+      cord.rotation.z = 0.15;
       const p = part(PG.patch, Materials.patch, this.torsoMesh);
-      p.position.set(variant ? 0.05 : -0.06, variant ? 0.24 : 0.14, -0.212);
+      p.position.set(variant ? 0.06 : -0.06, variant ? 0.22 : 0.12, -0.222);
       p.rotation.set(0, Math.PI, variant ? 0.3 : -0.2);
     }
 
@@ -195,12 +227,12 @@ export class Stickman {
     part(G.head, body, this.head);
     if (look === 'peasant') {
       // 밀짚모자 (팀 색 띠로 진영 구분) — 머리 위에 살짝 기울여 씀
-      const hat = joint('hat', this.head, 0, HEAD_R * 0.62, -0.01);
-      hat.rotation.x = -0.12 + (variant ? 0.08 : 0);
+      const hat = joint('hat', this.head, 0, HEAD_R * 0.5, -0.01);
+      hat.rotation.x = -0.1 + (variant ? 0.07 : 0);
       hat.rotation.z = variant ? 0.06 : -0.05;
-      part(PG.hatBrim, Materials.straw, hat);
-      part(PG.hatCrown, Materials.strawDark, hat).position.y = 0.085;
-      part(PG.hatBand, tm, hat).position.y = 0.04;
+      part(PG.hatBrim, Materials.straw, hat).position.y = -0.005;
+      part(PG.hatCrown, Materials.strawDark, hat).position.y = 0.03;
+      part(PG.hatBand, tm, hat).position.y = 0.045;
     } else {
       const band = part(G.band, tm, this.head);
       band.position.y = HEAD_R * 0.3;
@@ -218,6 +250,10 @@ export class Stickman {
     this.elbowR = joint('elbowR', this.shoulderR, 0, -UPPER_ARM, 0);
     part(G.forearm, body, this.elbowL);
     part(G.forearm, body, this.elbowR);
+    if (peasant) {
+      // 손목 가죽 토시
+      for (const e of [this.elbowL, this.elbowR]) part(PG.cuff, Materials.leather, e).position.y = -FOREARM + 0.03;
+    }
     this.handL = joint('handL', this.elbowL, 0, -FOREARM - 0.03, 0);
     this.handR = joint('handR', this.elbowR, 0, -FOREARM - 0.03, 0);
     part(G.hand, body, this.handL);
@@ -226,16 +262,20 @@ export class Stickman {
     // 다리: 짧고 굵게 (엉덩이 관절은 몸통 아랫부분 안쪽에 숨겨짐)
     this.hipL = joint('hipL', this.pelvis, HIP_W, -0.02, 0);
     this.hipR = joint('hipR', this.pelvis, -HIP_W, -0.02, 0);
-    part(G.thigh, body, this.hipL);
-    part(G.thigh, body, this.hipR);
+    // 농민: 회색 바지 + 무릎 아래 갈색 장화
+    const legMat = peasant ? Materials.trousers : body;
+    const bootMat = peasant ? Materials.boot : body;
+    part(G.thigh, legMat, this.hipL);
+    part(G.thigh, legMat, this.hipR);
     this.kneeL = joint('kneeL', this.hipL, 0, -THIGH, 0);
     this.kneeR = joint('kneeR', this.hipR, 0, -THIGH, 0);
-    part(G.shin, body, this.kneeL);
-    part(G.shin, body, this.kneeR);
+    part(G.shin, bootMat, this.kneeL);
+    part(G.shin, bootMat, this.kneeR);
+    if (peasant) for (const k of [this.kneeL, this.kneeR]) part(PG.bootTop, Materials.bootDark, k).position.y = -0.05;
     const footL = joint('footL', this.kneeL, 0, -SHIN - 0.03, 0);
     const footR = joint('footR', this.kneeR, 0, -SHIN - 0.03, 0);
-    part(G.foot, body, footL);
-    part(G.foot, body, footR);
+    part(G.foot, bootMat, footL);
+    part(G.foot, bootMat, footR);
     this.footL = footL;
     this.footR = footR;
   }

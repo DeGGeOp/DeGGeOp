@@ -136,21 +136,25 @@ export function createBow(): THREE.Group {
 export function createPitchfork(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'pitchfork';
-  const len = 2.25;
+  const len = 2.35;
   const base = -len * 0.18;
-  const shaft = mesh(new THREE.CylinderGeometry(0.022, 0.024, len, 6), Materials.wood);
+  const shaft = mesh(new THREE.CylinderGeometry(0.021, 0.024, len, 6), Materials.wood);
   shaft.position.y = base;
   const end = base - len / 2;
-  const bar = mesh(new THREE.BoxGeometry(0.26, 0.035, 0.03), Materials.iron);
-  bar.position.y = end - 0.01;
-  g.add(shaft, bar);
-  for (const x of [-0.11, 0, 0.11]) {
-    const tine = mesh(new THREE.CylinderGeometry(0.008, 0.013, 0.32, 4), Materials.iron);
-    tine.position.set(x, end - 0.17, 0);
-    const tip = mesh(new THREE.ConeGeometry(0.01, 0.06, 4), Materials.iron);
-    tip.rotation.x = Math.PI;
-    tip.position.set(x, end - 0.36, 0);
-    g.add(tine, tip);
+  // 자루 끝 쇠 목 → 휘어진 갈퀴 3개 (바깥 두 개는 벌어졌다 다시 앞으로)
+  const neck = mesh(new THREE.CylinderGeometry(0.014, 0.022, 0.12, 5), Materials.iron);
+  neck.position.y = end - 0.05;
+  g.add(shaft, neck);
+  const y0 = end - 0.1;
+  for (const side of [-1, 0, 1]) {
+    const pts = [
+      new THREE.Vector3(0, y0, 0),
+      new THREE.Vector3(side * 0.07, y0 - 0.06, 0),
+      new THREE.Vector3(side * 0.1, y0 - 0.2, 0),
+      new THREE.Vector3(side * 0.085, y0 - 0.38, 0),
+    ];
+    const tine = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.011, 4, false), Materials.iron);
+    g.add(tine);
   }
   return g;
 }
