@@ -4,8 +4,9 @@
  */
 import { DEBUG_KEYS, DebugKey, TEST_CATEGORIES, TestCategory, TestPreset } from '../battle/TestPreset';
 import type { Screens } from './Screens';
+import { demoTechSource } from './TechDemo';
 import { maxLevel, nextCost, resetAllTech, TECH, totalTechCost, levelable } from '../tech/TechTree';
-import { GOLD_ICON } from './TechScreen';
+import { GOLD_ICON, techScreen } from './TechScreen';
 import { addGold, goldNow, KINGDOM_TYPES } from '../campaign/Campaign';
 import { STAGES } from '../campaign/stages';
 import { CONFIG, UNIT_TYPES, unitCost } from '../core/config';
@@ -38,6 +39,7 @@ export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestP
         <button class="sc-btn" data-a="costs">비용 표</button>
         <button class="sc-btn" data-a="techReset">테크 전부 초기화</button>
         ${h.tech ? '<button class="sc-btn" data-a="tech">테크트리</button>' : ''}
+        <button class="sc-btn" data-a="techDemo">노드 등장 연출 확인</button>
       </div>
       <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
     </div>`);
@@ -51,6 +53,8 @@ export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestP
     testMenu(sc, tests, h, tab);
   });
   if (h.tech) sc.on('[data-a=tech]', h.tech);
+  // 가짜 노드로 숨겨진 노드 등장/사라짐 연출 시연 (실제 저장과 무관)
+  sc.on('[data-a=techDemo]', () => techScreen(sc, { back: () => testMenu(sc, tests, h, tab), backLabel: '테스트 메뉴로', source: demoTechSource() }));
   sc.on('[data-tab]', (el) => testMenu(sc, tests, h, el.dataset.tab as TestCategory));
   sc.on('[data-test]', (el) => {
     const t = tests.find((x) => x.id === el.dataset.test);

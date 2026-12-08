@@ -419,7 +419,7 @@ class SoundSystem {
 
   /**
    * 화면 효과음 (위치 없음): 그룹에 파일이 있으면 그 파일, 없으면 합성 소리.
-   * 테크트리: techtree_upgrade(딸깍 + 금속 울림) / techtree_master(팡 + 종소리) / techtree_reveal(종이 펼치는 바람)
+   * 테크트리: techtree_upgrade(딸깍 + 금속 울림) / techtree_master(팡 + 종소리) / techtree_reveal(숨겨진 노드 등장 짧은 종)
    */
   ui(key: 'techtree_upgrade' | 'techtree_master' | 'techtree_reveal', delay = 0) {
     const ctx = this.ctx;
@@ -509,28 +509,11 @@ class SoundSystem {
     }
   }
 
-  /** 지도가 밝혀짐: 종이가 펼쳐지는 듯한 부드러운 바람 */
+  /** 숨겨진 노드 등장: 짧은 종소리 (맑은 음 하나 + 옅은 배음) */
   private synthReveal(t: number, out: AudioNode) {
-    const ctx = this.ctx!;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noise();
-    src.loop = true;
-    const bf = ctx.createBiquadFilter();
-    bf.type = 'bandpass';
-    bf.Q.value = 0.9;
-    bf.frequency.setValueAtTime(380, t);
-    bf.frequency.exponentialRampToValueAtTime(1500, t + 0.35);
-    bf.frequency.exponentialRampToValueAtTime(700, t + 0.75);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(0.32, t + 0.22);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
-    src.connect(bf).connect(g).connect(out);
-    src.start(t);
-    src.stop(t + 0.85);
-    // 종이 바스락: 아주 작은 고음 노이즈 두어 번
-    this.burst(out, t + 0.05, 0.05, 0.08, 'highpass', 4500);
-    this.burst(out, t + 0.2, 0.06, 0.06, 'highpass', 5200);
+    const f = 1318.5;
+    for (const [m, v, d] of [[1, 0.2, 0.7], [2.0, 0.06, 0.45], [3.01, 0.05, 0.3]] as const) this.tone(out, t, f * m, v, d);
+    this.tone(out, t + 0.002, 220, 0.12, 0.08, 'triangle');
   }
 
   /** 매복 발동: 낮은 북소리 */

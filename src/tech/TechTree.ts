@@ -15,7 +15,8 @@ import type { StatKey } from './StatModifier';
 import { addGold, spendGold } from '../campaign/Campaign';
 import { CONFIG } from '../core/config';
 
-export type TechKind = 'root' | 'stat' | 'slot';
+/** root = 병과(네모, 페이지 중심) · stat = 일반 능력(원) · special = 특수 능력(별) · unit = 병과(네모, 숨김 등장용) · slot = 빈 자리 */
+export type TechKind = 'root' | 'stat' | 'special' | 'unit' | 'slot';
 
 export interface TechNode {
   id: string;
@@ -39,8 +40,9 @@ export interface TechNode {
   requireMode?: 'any' | 'all';
   comingSoon?: boolean;
   desc?: string;
-  /** 찍었을 때 밝혀지는 지도 반경(px) [1단계, ..., 마스터] (생략하면 CONFIG.techFog.levelRadius) */
-  reveal?: number[];
+  /** 숨겨진 노드: revealedBy 노드를 마스터하기 전엔 아예 그리지 않음 (revealedBy 가 없으면 계속 숨김) */
+  hidden?: boolean;
+  revealedBy?: string;
   /** 속한 페이지 (불러올 때 채움) */
   page: string;
 }
@@ -77,15 +79,38 @@ export const TECH_PAGES = new Map(TECH.pages.map((p) => [p.id, p]));
 export const START_PAGE = 'infantry';
 export const pageRoot = (page: string) => TECH_PAGES.get(page)?.nodes.find((n) => n.kind === 'root');
 
+/** 시연용 연결선 (registerTechPage) */
+const extraConnections: [string, string][] = [];
+
 /** 페이지에 그릴 연결선 (data 의 connections 중 두 끝이 모두 그 페이지에 있는 것) */
 export const pageConnections = (page: string): [TechNode, TechNode][] =>
-  (data.connections ?? [])
+  [...(data.connections ?? []), ...extraConnections]
     .map(([a, b]) => [TECH_NODES.get(a), TECH_NODES.get(b)] as const)
     .filter((c): c is readonly [TechNode, TechNode] => !!c[0] && !!c[1] && c[0].page === page && c[1].page === page)
     .map(([a, b]) => [a, b]);
 
-/** 찍을 수 있는 노드인지 (단계가 있는 노드) */
-export const levelable = (n: TechNode) => n.kind === 'stat' && !!n.maxLevel && !n.comingSoon;
+/**
+ * 데이터에 없는 페이지 등록 (테스트 메뉴의 '노드 등장 연출 확인' 시연용).
+ * TECH.pages / TECH.nodes 에는 넣지 않으므로 비용 합계·전투 보정에는 영향 없음.
+ */
+export function registerTechPage(p: TechPage, connections: [string, string][]) {
+  if (TECH_PAGES.has(p.id)) return;
+  for (const n of p.nodes) {
+    n.page = p.id;
+    TECH_NODES.set(n.id, n);
+  }
+  TECH_PAGES.set(p.id, p);
+  extraConnections.push(...connections);
+}
+
+/** 찍을 수 있는 노드인지 (단계가 있는 노드: 원, 그리고 준비 중이 아닌 별) */
+export const levelable = (n: TechNode) => (n.kind === 'stat' || n.kind === 'special') && !!n.maxLevel && !n.comingSoon;
+/** 노드가 지금 보이는지: 숨겨진 노드는 revealedBy 노드가 마스터됐을 때만 */
+export function nodeVisible(levels: TechLevels, n: TechNode): boolean {
+  if (!n.hidden) return true;
+  const by = n.revealedBy ? TECH_NODES.get(n.revealedBy) : undefined;
+  return !!by && levelOf(levels, by.id) >= Math.max(1, maxLevel(by));
+}
 export const maxLevel = (n: TechNode) => n.maxLevel ?? 0;
 /** 다음 단계 비용 (없으면 0) */
 export const nextCost = (n: TechNode, lv: number) => n.cost?.[lv] ?? n.cost?.[n.cost.length - 1] ?? 0;
@@ -263,6 +288,7 @@ export function upgradeNode(id: string): string | null {
   const n = TECH_NODES.get(id);
   if (!n || !levelable(n)) return '찍을 수 없는 노드';
   const lv = levelOf(s.levels, id);
+  if (!nodeVisible(s.levels, n)) return '아직 드러나지 않은 노드';
   if (lv >= maxLevel(n)) return '이미 최대 단계';
   if (lv === 0 && !canReach(s.levels, n)) return requiresText(s.levels, n) || '선행 노드를 먼저 찍어야 합니다';
   const cost = nextCost(n, lv);

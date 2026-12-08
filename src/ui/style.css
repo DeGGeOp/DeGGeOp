@@ -1059,28 +1059,16 @@ body.tactics .tac-bubble::after { display: none; }
 #screen:has(.tm) { padding: 0; }
 .tm {
   position: fixed; inset: 0; overflow: hidden; color: #2b2620; touch-action: none; user-select: none; -webkit-user-select: none;
-  background:
-    radial-gradient(ellipse at 50% 45%, #f3ead4 0%, #e6d8b8 55%, #cdb98f 100%),
-    #e4d5b3;
+  /* 깨끗한 양피지 (무늬·얼룩·그림자 없음) */
+  background: #e9ddbf;
 }
-.tm::before {
-  /* 양피지 결: 옅은 얼룩 + 가는 격자 */
-  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0.55;
-  background:
-    radial-gradient(circle at 18% 22%, #b89a6533 0 9%, transparent 10%),
-    radial-gradient(circle at 82% 70%, #a4855233 0 12%, transparent 13%),
-    radial-gradient(circle at 64% 18%, #c2a47122 0 7%, transparent 8%),
-    repeating-linear-gradient(0deg, #8a734d0d 0 1px, transparent 1px 48px),
-    repeating-linear-gradient(90deg, #8a734d0d 0 1px, transparent 1px 48px);
-}
-.tm::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px #6b4f2655; }
 .tm-view { position: absolute; inset: 0; cursor: grab; }
 .tm-view:active { cursor: grabbing; }
 .tm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .tm-lines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .tm-lines line { stroke: #8f8068; stroke-width: 3; stroke-linecap: round; }
-.tm-lines line.on { stroke: #3d8bff; stroke-width: 4; }
-.tm-lines line.soon { stroke-dasharray: 2 8; }
+.tm-lines line { stroke: #5a4630; stroke-width: 2.5; }
+.tm-lines line.on { stroke: #2a5cb4; stroke-width: 3.5; }
 .tm-node {
   position: absolute; transform: translate(-50%, -50%); padding: 0; cursor: pointer; font: inherit;
   display: flex; align-items: center; justify-content: center;
@@ -1096,18 +1084,30 @@ body.tactics .tac-bubble::after { display: none; }
 /* 잠김 */
 .tm-node.s-locked { opacity: 0.5; filter: saturate(0.4); }
 .tm-node.s-soon { opacity: 0.55; border-style: dashed; background: #f1e9d6; }
-.tm-node.k-slot { border-radius: 50%; }
-.tm-node.k-root { border-radius: 26%; border-width: 3.5px; }
+.tm-node.k-slot, .tm-node.k-stat { border-radius: 50%; }
+.tm-node.k-root, .tm-node.k-unit { border-radius: 4px; border-width: 3px; }
+.tm-node.k-unit.s-soon { opacity: 1; border-style: solid; background: #fbf7ec; }
+/* 별 (특수 능력): 버튼은 투명, 별 모양 SVG 가 테두리·바탕 */
+.tm-node.k-special { background: none; border: none; box-shadow: none; animation: none; }
+.tm-node.k-special.s-soon { opacity: 1; }
+.tm-node.k-special > .tt-ic { position: relative; margin-top: 4px; }
+.tm-star { position: absolute; left: -26%; top: -26%; width: 152%; height: 152%; overflow: visible; pointer-events: none; }
+.tm-star polygon { fill: #fbf7ec; stroke: #3a3328; stroke-width: 3.5; stroke-linejoin: round; filter: drop-shadow(0 2px 0 #2b221933); }
+.tm-node.k-special.s-soon .tm-star polygon { fill: #efe4c8; stroke: #8f8068; stroke-dasharray: 6 5; }
+.tm-node.k-special.s-soon > .tt-ic { color: #8f8068; }
+.tm-node.k-special.lit .tm-star polygon { fill: #2b2620; stroke: #2a5cb4; }
+.tm-node.k-special.s-max .tm-star polygon { stroke: #b08d3c; }
+.tm-node.k-special.sel { outline: none; }
+.tm-node.k-special .tm-label { top: calc(126% + 2px); }
+.tm.single .tm-arrow, .tm.single .tm-dots-page { display: none; }
+.tm-node.k-special.sel .tm-star polygon { stroke: #b08d3c; stroke-width: 6; }
 .tm-node.sel { transform: translate(-50%, -50%) scale(1.12); z-index: 3; outline: 3px solid #ffd45e; outline-offset: 3px; }
 .tm-node.just { animation: tm-pop 0.45s ease-out; }
-.tm-node.fog { pointer-events: none; animation: none; filter: brightness(0) opacity(0.45); }
-.tm-node.fog > :not(svg) { visibility: hidden; }
 /* 마스터: 바랜 금색 테두리 + 금색 체크 */
 .tm-node.k-stat.s-max { border-color: #b08d3c; border-width: 3px; box-shadow: 0 3px 0 #0005, 0 0 0 2px #b08d3c55; }
-.tm-node.k-stat.s-max .tm-check { background: #b08d3c; }
-.tm-node.k-stat.s-max .tm-dots i.on { background: #b08d3c; border-color: #b08d3c; }
-/* 밝혀지는 지도 (world 안, 지도 좌표) · 마스터 파편 (화면 좌표) */
-.tm-fog { position: absolute; z-index: 2; pointer-events: none; }
+.tm-node.s-max .tm-check { background: #b08d3c; }
+.tm-node.s-max .tm-dots i.on { background: #b08d3c; border-color: #b08d3c; }
+/* 마스터 파편 (화면 좌표) */
 .tm-fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
 @keyframes tm-glow { 0%, 100% { box-shadow: 0 3px 0 #0000002a, 0 0 0 0 #3d8bff00; } 50% { box-shadow: 0 3px 0 #0000002a, 0 0 0 5px #3d8bff44; } }
 @keyframes tm-pop { 0% { transform: translate(-50%, -50%) scale(1.45); } 100% { transform: translate(-50%, -50%) scale(1.12); } }
