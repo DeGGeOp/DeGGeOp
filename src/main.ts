@@ -1,3 +1,9 @@
+// 웹 폰트 (번들 포함 — 오프라인 앱에서도 동작, 유니코드 범위별로 필요한 글자만 내려받음)
+import '@fontsource/cormorant-garamond/latin-500.css';
+import '@fontsource/cormorant-garamond/latin-700.css';
+import '@fontsource/nanum-myeongjo/400.css';
+import '@fontsource/nanum-myeongjo/700.css';
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './ui/style.css';
 import { Game } from './core/Game';
 import { sfx } from './audio/Sound';

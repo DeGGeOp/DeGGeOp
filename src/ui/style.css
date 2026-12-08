@@ -1059,8 +1059,7 @@ body.tactics .tac-bubble::after { display: none; }
 #screen:has(.tm) { padding: 0; }
 .tm {
   position: fixed; inset: 0; overflow: hidden; color: #2b2620; touch-action: none; user-select: none; -webkit-user-select: none;
-  /* 깨끗한 양피지 (무늬·얼룩·그림자 없음) */
-  background: #e9ddbf;
+  background: var(--tt-paper, #E8DCC0); font-family: var(--tt-sans);
 }
 .tm-view { position: absolute; inset: 0; cursor: grab; }
 .tm-view:active { cursor: grabbing; }
@@ -1126,28 +1125,45 @@ body.tactics .tac-bubble::after { display: none; }
 .tm-label { position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11.5px; font-weight: 700; color: #6b5f4b; }
 .tm-label.big { top: calc(100% + 6px); font-size: 17px; font-weight: 800; color: #2b2620; letter-spacing: 1px; text-shadow: 0 1px 0 #fff8; }
 .tm-top {
-  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4;
-  display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
-  /* 안개 위에서도 읽히게 양피지 판 */
-  padding: 6px 16px 5px; background: #e2d2a8; border: 1px solid #2b2219; border-radius: 3px; box-shadow: 0 2px 3px #2b221940;
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; zoom: var(--ui);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; color: var(--tt-ink);
 }
-.tm-have { display: inline-flex; align-items: center; gap: 6px; font: 800 30px/1 system-ui, sans-serif; color: #2b2620; pointer-events: none; }
-.tm-have .tt-medal { width: 28px; height: 28px; }
-.tm-page { display: flex; align-items: center; gap: 10px; padding: 2px 10px; border-top: 1px solid #2b221955; }
-.tm-page-name { font-size: 16px; letter-spacing: 2px; }
-.tm-dots-page { display: flex; gap: 6px; }
-.tm-dots-page i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid #3a3328; cursor: pointer; }
-.tm-dots-page i.on { background: #3a3328; }
-.tm-bottom { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 4; }
-.tm-bottom .sc-btn { background: #3a3631; border-color: #26231f; padding: 10px 28px; letter-spacing: 1px; }
+/* 장부 머리글: 큰 세리프 골드 · 가는 이중 괘선 · 페이지 이름 · 잉크 마름모 */
+.tm-have { display: inline-flex; align-items: center; gap: 8px; font: 700 var(--tt-gold-size)/1 var(--tt-serif); color: var(--tt-ink-black); pointer-events: none; font-variant-numeric: lining-nums; letter-spacing: 0.5px; }
+.tm-coin { width: 0.72em; height: 0.72em; }
+.tm-rule { display: block; width: 150px; height: 3px; border-top: 1px solid var(--tt-ink); border-bottom: 1px solid var(--tt-ink); opacity: 0.55; margin: 3px 0 2px; }
+.tm-page-name { font: 700 var(--tt-page-size)/1.25 var(--tt-serif); letter-spacing: 3px; color: var(--tt-ink); }
+.tm-dots-page { display: flex; gap: 0; margin-top: 1px; }
+/* 요소 = 터치 영역, ::before = 잉크 마름모 */
+.tm-dots-page i { width: 22px; height: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.tm-dots-page i::before { content: ''; width: var(--tt-diamond); height: var(--tt-diamond); transform: rotate(45deg); border: 1.2px solid var(--tt-ink); }
+.tm-dots-page i.on::before { background: var(--tt-ink); }
+/* 아래쪽: 각진 도장 버튼 (누르면 진한 잉크로 채워짐) */
+.tm-bottom { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 4; zoom: var(--ui); }
+.tm-stamp {
+  min-height: 44px; padding: 0 26px; cursor: pointer; font: 700 15px/1 var(--tt-serif); letter-spacing: 2px; color: var(--tt-ink-black);
+  background: var(--tt-paper); border: var(--tt-btn-border) solid var(--tt-ink); border-radius: var(--tt-btn-radius);
+  outline: 1px solid var(--tt-ink); outline-offset: -5px; transition: background 0.08s, color 0.08s;
+}
+.tm-stamp:hover { background: var(--tt-paper-dark); }
+.tm-stamp:active { background: var(--tt-ink-black); color: var(--tt-paper); outline-color: var(--tt-paper); }
+/* 페이지 화살표: 양피지 위 잉크 화살표 + 옆 페이지 이름 */
 .tm-arrow {
-  position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; cursor: pointer; font: inherit;
-  width: 58px; padding: 14px 0 8px; border-radius: 14px; border: none; color: #fff;
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  background: #3a3631d9; box-shadow: 0 4px 12px #0003;
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 4; cursor: pointer; zoom: var(--ui);
+  min-width: var(--tt-arrow-hit); min-height: var(--tt-arrow-hit); padding: 6px 4px; border: none; background: none; color: var(--tt-ink);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
 }
-.tm-arrow span { font-size: 11px; opacity: 0.8; }
-.tm-arrow:hover { background: #4a453f; }
+.tm-ink-arrow { width: 44px; height: 30px; }
+.tm-arrow.left .tm-ink-arrow { transform: scaleX(-1); }
+.tm-arrow span { font: 700 12px/1.1 var(--tt-serif); letter-spacing: 1px; opacity: 0.85; }
+.tm-arrow:hover { color: var(--tt-ink-black); }
+.tm-arrow:active .tm-ink-arrow { transform: translateX(3px); }
+.tm-arrow.left:active .tm-ink-arrow { transform: scaleX(-1) translateX(3px); }
+/* 배경: 양피지 텍스처 + 옅은 지도 장식 (화면 고정) */
+.tt-paper { position: absolute; inset: 0; pointer-events: none; background-size: 100% 100%; }
+.tt-grid { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tt-compass { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: 18px; }
+.tt-scale { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: 22px; }
 .tm-arrow.left { left: 10px; }
 .tm-arrow.right { right: 10px; }
 .tm-tip {
@@ -1186,18 +1202,22 @@ body.tactics .tac-bubble::after { display: none; }
 .tm-reset { width: 100%; }
 .tm-reset.confirm { border-color: #ff8a7a; color: #ffb3a8; }
 @media (max-height: 520px) {
-  .tm-have { font-size: 24px; }
-  .tm-have .tt-medal { width: 22px; height: 22px; }
+  /* 낮은 화면(모바일 가로): 머리글·버튼을 작게 */
+  .tm-top { top: 4px; gap: 0; }
+  .tm-have { font-size: 22px; }
+  .tm-rule { width: 100px; margin: 1px 0; }
+  .tm-page-name { font-size: 12px; }
+  .tm-dots-page i { height: 16px; }
+  .tm-stamp { min-height: 34px; padding: 0 18px; font-size: 13px; }
+  .tm-arrow span { font-size: 11px; }
+  .tm-ink-arrow { width: 36px; height: 24px; }
   .tm-tip { top: 74px; transform: none; max-height: calc(100% - 132px); right: 66px; width: 250px; font-size: 12.5px; padding: 9px 11px; }
-  .tm-arrow { width: 48px; padding: 10px 0 6px; }
-  .tm-arrow svg { width: 26px; height: 26px; }
-  .tm-page-name { font-size: 14px; }
-  .tm-bottom { bottom: 8px; }
-  .tm-bottom .sc-btn { padding: 7px 22px; }
+  .tm-bottom { bottom: max(6px, env(safe-area-inset-bottom)); }
+  .tt-compass { width: 76px; height: 76px; bottom: 10px; }
 }
 @media (max-width: 620px) {
-  .tm-have { font-size: 24px; }
-  .tm-arrow { width: 44px; top: auto; bottom: 64px; transform: none; }
+  .tm-have { font-size: 26px; }
+  .tm-arrow { top: auto; bottom: 64px; transform: none; }
 }
 .ts-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding: 10px 12px; border-radius: 12px; border: 1px dashed #ffffff33; font-size: 13px; }
 .ts-tools > span { display: inline-flex; align-items: center; gap: 4px; margin-right: auto; }
@@ -1205,13 +1225,14 @@ body.tactics .tac-bubble::after { display: none; }
 .ts-tools .sc-btn { padding: 6px 12px; }
 
 /* ===== 테크트리: 캠페인에서 잠긴 페이지 ===== */
-.tm-dots-page i.lock { border-style: dashed; opacity: 0.55; }
+.tm-dots-page i.lock::before { border-style: dashed; opacity: 0.55; }
 .tm-world.pg-locked { filter: grayscale(0.85) opacity(0.55); }
 .tm-lockpage {
-  position: absolute; left: 50%; top: 74px; transform: translateX(-50%); z-index: 3;
-  background: #3a3328ee; color: #f3ead6; border-radius: 10px; padding: 8px 16px; text-align: center;
-  display: flex; flex-direction: column; gap: 2px; pointer-events: none; box-shadow: 0 4px 14px #0004;
+  position: absolute; left: 50%; top: 104px; transform: translateX(-50%); z-index: 3; zoom: var(--ui);
+  background: var(--tt-paper); color: var(--tt-ink); border: 1px solid var(--tt-seal); border-radius: 2px; padding: 7px 16px; text-align: center;
+  display: flex; flex-direction: column; gap: 2px; pointer-events: none; font-family: var(--tt-serif);
 }
+.tm-lockpage b { color: var(--tt-seal); letter-spacing: 2px; }
 .tm-lockpage[hidden] { display: none; }
 .tm-lockpage small { opacity: 0.8; font-size: 12px; }
 

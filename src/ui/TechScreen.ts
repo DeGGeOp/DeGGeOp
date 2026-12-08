@@ -39,6 +39,15 @@ import { campaignUnlocked, goldNow, UNLOCK_HINT } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { Screens } from './Screens';
 import { TechParticles } from './TechFx';
+import { applyTechtreeStyle } from '../config/techtreeStyle';
+import { mountPaper, paperLayerHtml } from './TechPaper';
+
+/** 장부 머리글의 동전 (잉크 선화 + 바랜 금색) */
+const LEDGER_COIN =
+  '<svg class="tm-coin" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2" fill="var(--tt-gold)" stroke="var(--tt-ink)" stroke-width="1.3"/><circle cx="12" cy="12" r="6.1" fill="none" stroke="var(--tt-ink)" stroke-width="0.9"/><path d="M12 8.2v7.6M9.6 10.3h4.8" stroke="var(--tt-ink)" stroke-width="1" fill="none"/></svg>';
+/** 잉크로 그린 화살표 (살짝 휜 축 + 촉) — 오른쪽 방향, 왼쪽은 뒤집어 씀 */
+const INK_ARROW =
+  '<svg class="tm-ink-arrow" viewBox="0 0 48 32" aria-hidden="true"><path d="M5 17.2c8.5-1.6 19.8-2.6 34.6-1.1" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M30.5 7.6c3.2 3.4 6.6 6.4 10.4 8.6-3.6 2.4-7 5.4-9.8 8.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.4 14.6l-2.6 2.6 2.8 2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 import { CONFIG } from '../core/config';
 import { sfx } from '../audio/Sound';
 
@@ -180,19 +189,24 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   let page = !src.remember ? PAGES[0] : PAGES.includes(lastPage) ? lastPage : START_PAGE;
   sc.show(`
     <div class="tm">
+      ${paperLayerHtml()}
       <div class="tm-view"><div class="tm-world"></div></div>
       <canvas class="tm-fx"></canvas>
       <div class="tm-top">
-        <span class="tm-have">${GOLD_ICON}<b></b></span>
-        <div class="tm-page"><b class="tm-page-name"></b><span class="tm-dots-page">${PAGES.map((id) => `<i data-dot="${id}" title="${esc(TECH_PAGES.get(id)!.label)}"></i>`).join('')}</span></div>
+        <span class="tm-have">${LEDGER_COIN}<b></b></span>
+        <i class="tm-rule" aria-hidden="true"></i>
+        <b class="tm-page-name"></b>
+        <span class="tm-dots-page">${PAGES.map((id) => `<i data-dot="${id}" title="${esc(TECH_PAGES.get(id)!.label)}"></i>`).join('')}</span>
       </div>
-      <button class="tm-arrow left" data-a="prev" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
-      <button class="tm-arrow right" data-a="next" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M9 4l8 8-8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
+      <button class="tm-arrow left" data-a="prev" aria-label="이전 페이지">${INK_ARROW}<span></span></button>
+      <button class="tm-arrow right" data-a="next" aria-label="다음 페이지">${INK_ARROW}<span></span></button>
       <div class="tm-lockpage" hidden></div>
       <div class="tm-tip" hidden></div>
-      <div class="tm-bottom">${h.recruit ? '<button class="sc-btn" data-a="recruit">모병</button>' : ''}<button class="sc-btn primary" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
+      <div class="tm-bottom">${h.recruit ? '<button class="tm-stamp" data-a="recruit">모병</button>' : ''}<button class="tm-stamp" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
     </div>`);
   const root = sc.root.querySelector<HTMLElement>('.tm')!;
+  applyTechtreeStyle(root);
+  mountPaper(root.querySelector<HTMLElement>('.tt-paper')!);
   const viewEl = root.querySelector<HTMLElement>('.tm-view')!;
   const world = root.querySelector<HTMLElement>('.tm-world')!;
   const tipEl = root.querySelector<HTMLElement>('.tm-tip')!;
@@ -210,20 +224,31 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   const view = { x: 0, y: 0, z: 1 };
   const size = () => ({ w: viewEl.clientWidth || window.innerWidth, h: viewEl.clientHeight || window.innerHeight });
   /** 페이지 전체가 들어오는 배율 */
+  /** 머리글 아래 ~ 아래 버튼 위 (지도가 들어갈 세로 구간, 화면 좌표) */
+  const band = () => {
+    const { h: hh } = size();
+    const top = root.querySelector<HTMLElement>('.tm-top')?.getBoundingClientRect().bottom ?? 90;
+    const bot = root.querySelector<HTMLElement>('.tm-bottom')?.getBoundingClientRect().top ?? hh - 60;
+    const vr = viewEl.getBoundingClientRect();
+    return { y0: top - vr.top + 6, y1: Math.min(hh, bot - vr.top - 6) };
+  };
   const fitZoom = () => {
-    const { w, h: hh } = size();
+    const { w } = size();
+    const b = band();
     const L0 = src.levels();
     const nodes = TECH_PAGES.get(page)!.nodes.filter((n) => nodeVisible(L0, n));
     const ex = Math.max(...nodes.map((n) => Math.abs(n.x))) * 2 + 150;
     const ey = Math.max(...nodes.map((n) => Math.abs(n.y))) * 2 + 170;
-    return Math.max(0.5, Math.min(1.15, Math.min((w - 150) / ex, (hh - 130) / ey)));
+    return Math.max(0.4, Math.min(1.15, Math.min((w - 150) / ex, (b.y1 - b.y0 + 40) / ey)));
   };
   const centerOn = (x: number, y: number, z = view.z) => {
     const { w, h: hh } = size();
     view.z = z;
     view.x = w / 2 - x * z;
-    // 위쪽 골드·페이지 표시만큼 조금 아래로
-    view.y = hh / 2 + (hh <= 520 ? 22 : 12) - y * z;
+    // 머리글과 아래 버튼 사이 가운데로
+    const b = band();
+    view.y = (b.y0 + b.y1) / 2 - y * z;
+    void hh;
   };
   const apply = () => {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
@@ -248,7 +273,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const lock = src.lock(page);
     const lockEl = root.querySelector<HTMLElement>('.tm-lockpage')!;
     lockEl.hidden = !lock;
-    if (lock) lockEl.innerHTML = `🔒 <b>${esc(pg.label)} 페이지 잠김</b><small>캠페인 「왕국의 칼」 ${esc(lock)}</small>`;
+    if (lock) lockEl.innerHTML = `<b>${esc(pg.label)} — 잠김</b><small>캠페인 「왕국의 칼」 ${esc(lock)}</small>`;
     world.classList.toggle('pg-locked', !!lock);
     root.classList.toggle('single', PAGES.length < 2);
     const i = PAGES.indexOf(page);
@@ -461,9 +486,10 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   /** 툴팁에 가리지 않는 지도 영역의 가운데 (화면 좌표) */
   const freeCenter = () => {
     const { w, h: hh } = size();
-    if (!picked) return { x: w / 2, y: hh / 2 };
+    const b = band();
+    if (!picked) return { x: w / 2, y: (b.y0 + b.y1) / 2 };
     if (docked()) return { x: w / 2, y: (hh - (tipEl.offsetHeight || 180) - 70) / 2 + 40 };
-    return { x: (w - TIP_W() - 84) / 2 + 30, y: hh / 2 };
+    return { x: (w - TIP_W() - 84) / 2 + 30, y: (b.y0 + b.y1) / 2 };
   };
 
   const pick = (id: string | null) => {
