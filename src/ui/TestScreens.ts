@@ -4,8 +4,11 @@
  */
 import { DEBUG_KEYS, DebugKey, TEST_CATEGORIES, TestCategory, TestPreset } from '../battle/TestPreset';
 import type { Screens } from './Screens';
-import { addBonusMedals, loadTech, medals, resetAllTech } from '../tech/TechTree';
-import { MEDAL_ICON } from './TechScreen';
+import { maxLevel, nextCost, resetAllTech, TECH, totalTechCost, levelable } from '../tech/TechTree';
+import { GOLD_ICON } from './TechScreen';
+import { addGold, goldNow, KINGDOM_TYPES } from '../campaign/Campaign';
+import { STAGES } from '../campaign/stages';
+import { CONFIG, UNIT_TYPES, unitCost } from '../core/config';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -30,17 +33,19 @@ export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestP
         )
         .join('')}</div>
       <div class="ts-tools">
-        <span>${MEDAL_ICON} 테크 테스트 · 보유 훈장 <b>${medals(loadTech())}</b></span>
-        <button class="sc-btn" data-a="medals">훈장 +10</button>
+        <span>${GOLD_ICON} 테크 테스트 · 보유 골드 <b>${goldNow()}</b></span>
+        <button class="sc-btn" data-a="gold">골드 +1000</button>
+        <button class="sc-btn" data-a="costs">비용 표</button>
         <button class="sc-btn" data-a="techReset">테크 전부 초기화</button>
         ${h.tech ? '<button class="sc-btn" data-a="tech">테크트리</button>' : ''}
       </div>
       <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
     </div>`);
-  sc.on('[data-a=medals]', () => {
-    addBonusMedals(10);
+  sc.on('[data-a=gold]', () => {
+    addGold(1000);
     testMenu(sc, tests, h, tab);
   });
+  sc.on('[data-a=costs]', () => costTable(sc, () => testMenu(sc, tests, h, tab)));
   sc.on('[data-a=techReset]', () => {
     resetAllTech();
     testMenu(sc, tests, h, tab);
@@ -150,4 +155,55 @@ export class TestPanel {
   dispose() {
     this.el.remove();
   }
+}
+
+/**
+ * 비용 표 (골드 기준): 테크 노드 단계별 비용 · 모병비 · 캠페인 전체 획득 골드와 비교.
+ */
+export function costTable(sc: Screens, back: () => void) {
+  const eco = CONFIG.economy;
+  const statRows = TECH.pages
+    .filter((p) => p.nodes.some(levelable))
+    .map((p) => {
+      const ns = p.nodes.filter(levelable);
+      return ns
+        .map(
+          (n, i) =>
+            `<tr>${i ? '' : `<td rowspan="${ns.length}"><b>${esc(p.label)}</b><br><small>${totalTechCost(p.id)}</small></td>`}<td>${esc(n.label)}</td>${Array.from({ length: maxLevel(n) }, (_, l) => `<td>${nextCost(n, l)}</td>`).join('')}</tr>`,
+        )
+        .join('');
+    })
+    .join('');
+  const recruit = KINGDOM_TYPES.map((t) => {
+    const u = UNIT_TYPES[t];
+    return { name: u.name, n: u.unitSize, cost: unitCost(u, u.unitSize), per: Math.round(u.cost / u.unitSize) };
+  });
+  const avgUnit = Math.round(recruit.reduce((a, r) => a + r.cost, 0) / recruit.length);
+  const base = STAGES.reduce((a, st) => a + st.reward.gold, 0);
+  const starMax = STAGES.length * 3 * eco.starGold;
+  const tech = totalTechCost();
+  const maxUnits = Math.max(...STAGES.map((st) => st.maxUnits));
+  const army = avgUnit * maxUnits;
+  sc.show(`
+    <div class="sc-panel sc-costs">
+      <h2>비용 표 <small>골드 기준 · 테크 1단계 ≈ 보병 반 부대 모병비</small></h2>
+      <h3>테크 노드 (단계별)</h3>
+      <table class="cost-t"><tr><th>페이지 · 합계</th><th>노드</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr>${statRows}</table>
+      <h3>모병</h3>
+      <table class="cost-t"><tr><th>병과</th><th>기본 인원</th><th>1부대</th><th>보충 1명</th><th>재훈련(같은 인원)</th></tr>${recruit
+        .map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.cost}</td><td>${r.per}</td><td>${Math.round(r.per * r.n * eco.retrainRate)}</td></tr>`)
+        .join('')}</table>
+      <h3>캠페인 ${STAGES.length}스테이지 기준</h3>
+      <table class="cost-t">
+        <tr><td>획득 골드 (기본 보상 합)</td><td>${base}</td></tr>
+        <tr><td>별 보너스 최대 (★ ${STAGES.length * 3}개 × ${eco.starGold})</td><td>${starMax}</td></tr>
+        <tr><td><b>캠페인 전체 획득 골드</b></td><td><b>${base + starMax}</b></td></tr>
+        <tr><td>전체 테크 비용 (모든 노드 최대)</td><td>${tech}</td></tr>
+        <tr><td>평균 모병 비용 (1부대 ${avgUnit} × 최대 편성 ${maxUnits}부대)</td><td>${army}</td></tr>
+        <tr><td><b>테크 전부 + 평균 모병</b></td><td><b>${tech + army}</b></td></tr>
+        <tr><td>재출정 보상 배율 (연속)</td><td>${eco.replayFactors.map((f) => Math.round(f * 100) + '%').join(' → ')} 고정</td></tr>
+      </table>
+      <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
+    </div>`);
+  sc.on('[data-a=back]', back);
 }

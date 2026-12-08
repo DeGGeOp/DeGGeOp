@@ -1,12 +1,14 @@
 /**
  * 캠페인 "왕국의 칼" 화면: 지도 → 스테이지 소개 → 부대 관리(모병·보충) → (배치·전투) → 결과 [결과 확정]/[다시하기] → 후일담.
  */
-import { UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
+import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
 import {
   addRosterUnit,
   CampaignSave,
   KINGDOM_TYPES,
   refill,
+  retrain,
+  retrainCost,
   refillCost,
   RosterUnit,
   StageOutcome,
@@ -16,11 +18,11 @@ import {
   writeSave,
 } from '../campaign/Campaign';
 import { CAMPAIGN_TITLE, CampaignStage, NEXT_NODES, STAGES, stageOpen } from '../campaign/stages';
-import { loadTech, medals, ownedLevels } from '../tech/TechTree';
+import { ownedLevels } from '../tech/TechTree';
 import { techBonus, UnitStats } from '../tech/StatModifier';
 import { unitIcon } from './Icons';
 import { DESC, esc, Screens, stars } from './Screens';
-import { MEDAL_ICON } from './TechScreen';
+import { GOLD_ICON } from './TechScreen';
 import { withCmdIcons } from './CmdIcons';
 
 const fmtTime = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -121,7 +123,7 @@ export function campaignMap(sc: Screens, save: CampaignSave, h: { open: (st: Cam
       <div class="cm">
         <div class="cm-top">
           <div class="cm-title"><small>캠페인</small>${esc(CAMPAIGN_TITLE)}</div>
-          <div class="cm-res"><span>금화 <b class="gold">${save.gold}</b></span><span>${MEDAL_ICON} 훈장 <b>${medals(loadTech())}</b></span><span>부대 <b>${save.roster.length}</b> · ${men}명</span></div>
+          <div class="cm-res"><span>${GOLD_ICON} 골드 <b class="gold">${save.gold}</b></span><span>부대 <b>${save.roster.length}</b> · ${men}명</span></div>
         </div>
         <div class="cm-map">${kingdomSvg(save, sel)}</div>
         <div class="cm-side">
@@ -167,7 +169,7 @@ export function stageIntro(sc: Screens, st: CampaignStage, save: CampaignSave, h
         <li><b>목표</b> ${esc(st.goal)}</li>
         ${st.hint ? `<li>💡 ${withCmdIcons(esc(st.hint))}</li>` : ''}
         <li>별: 승리 ★ · 아군 50% 이상 생존 ★★ · 75% 이상 ★★★</li>
-        <li>보상: 금화 <b class="gold">${rec?.cleared ? Math.round(st.reward.gold * 0.3) : st.reward.gold}</b>${rec?.cleared ? ' (재도전 30%)' : ''}${unlock && !rec?.cleared ? ` · <b class="unlock">${esc(unlock)} 해금</b>` : ''}</li>
+        <li>보상: 골드 <b class="gold">${rec?.cleared ? Math.round(st.reward.gold * 0.3) : st.reward.gold}</b>${rec?.cleared ? ' (재도전 30%)' : ''}${unlock && !rec?.cleared ? ` · <b class="unlock">${esc(unlock)} 해금</b>` : ''}</li>
       </ul>
       <h3>적 병력 <small>${st.battle.enemy.length}부대 · ${total}명 · 농민군</small></h3>
       <div class="sc-enemy">${enemyChips(st)}</div>
@@ -199,6 +201,8 @@ export function armyScreen(
   /** 모병 인원 (병과별) */
   const buySize: Partial<Record<UnitTypeId, number>> = {};
   let confirmRm = -1;
+  /** 재훈련 선택지를 펼친 부대 */
+  let retrainOpen = -1;
   const owned = ownedLevels();
   const render = () => {
     const scroll = sc.root.scrollTop;
@@ -214,8 +218,20 @@ export function armyScreen(
         <div class="cm-u-a">
           ${miss > 0 ? `<button class="sc-btn sm" data-refill="${u.uid}" ${cost > save.gold ? 'disabled' : ''}>보충 +${miss}명 <span class="gold">${cost}</span></button>` : '<span class="cm-full">정원</span>'}
           ${stage ? `<button class="sc-btn sm ${on ? 'primary' : ''}" data-pick="${u.uid}">${on ? '✔ 출정' : '출정 안 함'}</button>` : ''}
-          <button class="sc-btn sm ${confirmRm === u.uid ? 'danger' : ''}" data-rm="${u.uid}">${confirmRm === u.uid ? '정말 해산?' : '해산'}</button>
+          ${save.unlocked.length > 1 ? `<button class="sc-btn sm ${retrainOpen === u.uid ? 'primary' : ''}" data-rtopen="${u.uid}">재훈련</button>` : ''}
+          <button class="sc-btn sm ${confirmRm === u.uid ? 'danger' : ''}" data-rm="${u.uid}">${confirmRm === u.uid ? '해산 확인' : '해산'}</button>
         </div>
+        ${
+          retrainOpen === u.uid
+            ? `<div class="cm-u-a cm-rt"><small>병과 교환 · 경험 ${Math.round(CONFIG.economy.retrainXpKeep * 100)}% 유지</small>${save.unlocked
+                .filter((ty) => ty !== u.type)
+                .map((ty) => {
+                  const c = retrainCost(u, ty);
+                  return `<button class="sc-btn sm" data-rt="${u.uid}:${ty}" ${c > save.gold ? 'disabled' : ''}>${unitIcon(ty, 14)} ${UNIT_TYPES[ty].name} <span class="gold">${c}</span></button>`;
+                })
+                .join('')}</div>`
+            : ''
+        }
       </div>`;
     };
     const buyCard = (type: UnitTypeId) => {
@@ -243,24 +259,37 @@ export function armyScreen(
       <div class="sc-panel cm-army">
         <h2>${stage ? `출정 준비 <small>${stage.id}스테이지 · ${esc(stage.title)}</small>` : '부대 관리'}</h2>
         <div class="sc-budget">
-          <span>보유 금화 <b class="gold">${save.gold}</b></span>
+          <span>보유 골드 <b class="gold">${save.gold}</b></span>
           <span>보유 부대 <b>${save.roster.length}</b> · ${save.roster.reduce((a, u) => a + u.size, 0)}명</span>
           ${stage ? `<span>출정 <b>${pickedList.length}</b>/${stage.maxUnits}부대 · ${men}명</span>` : ''}
         </div>
-        <h3>보유 부대 <small>살아남은 병사·경험은 다음 전투로 이어짐 · 보충 1명 = 병과 비용 ÷ 기본 인원 (새 병사가 섞이면 경험이 묽어짐)</small></h3>
+        <h3>보유 부대 <small>생존 병사·경험 유지 · 보충 1명 = 병과 비용 ÷ 기본 인원 (경험 희석) · 재훈련 = 새 병과 1명 비용 × 인원 × ${Math.round(CONFIG.economy.retrainRate * 100)}%</small></h3>
         <div class="cm-units">${save.roster.length ? save.roster.map(card).join('') : '<span class="sc-empty">보유 부대가 없습니다 — 아래에서 모병하세요</span>'}</div>
-        <h3>모병 <small>금화로 새 부대 (정규군)</small></h3>
+        <h3>모병 <small>골드로 새 부대 (정규군)</small></h3>
         <div class="sc-cards">${KINGDOM_TYPES.map(buyCard).join('')}</div>
         ${stage ? `<h3>적 병력 <small>${stage.battle.enemy.length}부대 · ${stage.battle.enemy.reduce((a, e) => a + e.size, 0)}명</small></h3><div class="sc-enemy">${enemyChips(stage)}</div>` : ''}
         <div class="sc-actions">
           <button class="sc-btn" data-a="back">${stage ? '뒤로' : '지도로'}</button>
-          <button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} ${medals(loadTech())}</small></button>
+          <button class="sc-btn" data-a="tech">테크트리</button>
           ${stage ? `<button class="sc-btn primary" data-a="march" ${pickedList.length ? '' : 'disabled'}>배치하러 가기 →</button>` : ''}
         </div>
       </div>`);
     sc.root.scrollTop = scroll;
     sc.on('[data-refill]', (el) => {
       if (refill(save, Number(el.dataset.refill))) writeSave(save);
+      render();
+    });
+    sc.on('[data-rtopen]', (el) => {
+      const uid = Number(el.dataset.rtopen);
+      retrainOpen = retrainOpen === uid ? -1 : uid;
+      render();
+    });
+    sc.on('[data-rt]', (el) => {
+      const [uid, ty] = el.dataset.rt!.split(':');
+      if (retrain(save, Number(uid), ty as UnitTypeId)) {
+        retrainOpen = -1;
+        writeSave(save);
+      }
       render();
     });
     sc.on('[data-pick]', (el) => {
@@ -346,7 +375,9 @@ export function campaignResult(
         <span>전투 시간 <b>${fmtTime(o.time)}</b></span>
         <span>아군 생존 <b>${alive}</b>/${before}${wounded ? ` · 부상 귀환 <b class="green">+${wounded}</b>` : ''}</span>
         <span>적 처치 <b>${eSize - eAlive}</b>/${eSize}</span>
-        ${o.gold ? `<span>보상 <b class="gold">+${o.gold}</b></span>` : ''}
+        ${o.victory ? `<span>기본 보상 <b class="gold">+${o.gold}</b>${o.replayPct < 1 ? ` <small>(재출정 ${Math.round(o.replayPct * 100)}%)</small>` : ''}</span>` : ''}
+        ${o.starGold ? `<span>별 보너스 <b class="gold">+${o.starGold}</b> <small>(첫 달성 ★${o.newStars})</small></span>` : ''}
+        ${o.victory ? `<span>합계 ${GOLD_ICON} <b class="gold">+${o.gold + o.starGold}</b></span>` : ''}
         ${o.unlocks.length ? `<span><b class="unlock">${o.unlocks.map((t) => UNIT_TYPES[t].name).join(', ')} 해금</b></span>` : ''}
       </div>
       <div class="sc-tables">
@@ -363,14 +394,14 @@ export function campaignResult(
 }
 
 /** 후일담 (승리 확정 후) */
-export function epilogue(sc: Screens, st: CampaignStage, o: StageOutcome, medalsGot: number, h: { map: () => void }) {
+export function epilogue(sc: Screens, st: CampaignStage, o: StageOutcome, h: { map: () => void }) {
   sc.show(`
     <div class="sc-panel cm-epi">
       <p class="tac-kicker">${st.id}스테이지 · ${esc(st.title)} — 진압 완료</p>
       <div class="sc-story cm-story">${st.epilogue.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
       <div class="sc-budget">
-        ${o.gold ? `<span>금화 <b class="gold">+${o.gold}</b></span>` : ''}
-        ${medalsGot ? `<span>${MEDAL_ICON} 훈장 <b class="gold">+${medalsGot}</b></span>` : ''}
+        <span>기본 보상 <b class="gold">+${o.gold}</b></span>
+        ${o.starGold ? `<span>별 보너스 <b class="gold">+${o.starGold}</b></span>` : ''}
       </div>
       ${o.unlocks
         .map(

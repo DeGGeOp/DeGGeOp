@@ -28,7 +28,7 @@ export interface CustomConfig {
   /** 랜덤 맵 시드 (같은 값이면 같은 맵) */
   seed: number;
   mode: 'budget' | 'free';
-  /** 예산 모드: 양측 같은 금화 */
+  /** 예산 모드: 양측 같은 골드 */
   budget: number;
   player: { type: UnitTypeId; size: number }[];
   enemy: { type: UnitTypeId; size: number }[];

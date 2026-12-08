@@ -7,8 +7,7 @@ import type { ChapterDef } from '../tutorial/data';
 import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
 import type { TacticsProgress } from '../tutorial/tactics/progress';
 import { tacticsDiagram } from '../tutorial/tactics/diagram';
-import { loadTech, medals } from '../tech/TechTree';
-import { MEDAL_ICON } from './TechScreen';
+import { GOLD_ICON } from './TechScreen';
 
 /**
  * 캠페인 화면들 (HTML 오버레이): 메인 메뉴 → 장 소개 → 모병 → (배치 막대) → (전투 막대) → 결과.
@@ -46,8 +45,8 @@ export interface BattleResult {
   reward: number;
   /** 결과 이유 (예: '시간 종료') */
   reason?: string;
-  /** 이번에 받은 훈장 (처음 달성한 별) */
-  medals?: number;
+  /** 이번에 받은 별 보너스 골드 (처음 달성한 별) */
+  starGold?: number;
   mine: UnitResult[];
   theirs: UnitResult[];
 }
@@ -114,7 +113,7 @@ export class Screens {
         <p class="sc-sub">20~30명 부대를 지휘하는 중세 전술 전투</p>
         <div class="sc-col">
           <button class="sc-btn primary" data-a="campaign">${started ? '캠페인 이어하기' : '캠페인'} <small>「${esc(CAMPAIGN_TITLE)}」 ${started ? `${cleared}/${STAGES.length} 스테이지 · ★${starSum}` : '농민 반란을 진압하라'}</small></button>
-          <button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} 훈장 ${medals(loadTech())}개 · 병과별 공격력·방어력·체력·기력</small></button>
+          <button class="sc-btn" data-a="tech">테크트리 <small>${GOLD_ICON} ${save.gold} · 병과별 공격력·방어력·체력·기력</small></button>
           <button class="sc-btn" data-a="custom">커스텀 배틀 <small>맵·양측 군대·AI 난이도를 골라 자유롭게</small></button>
           <button class="sc-btn ${started ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
           <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파 · 화력 집중 · 망치와 모루 · 거짓 후퇴</small></button>
@@ -122,7 +121,7 @@ export class Screens {
           <button class="sc-btn sc-test" data-a="tests" title="테스트 시나리오 (개발용)">${TOOL_ICON} 테스트</button>
         </div>
         <div class="sc-foot">
-          <span>보유 금화 <b class="gold">${save.gold}</b></span>
+          <span>보유 골드 <b class="gold">${save.gold}</b></span>
           ${started ? '<button class="sc-link" data-a="reset">캠페인 기록 초기화</button>' : ''}
         </div>
       </div>`);
@@ -134,7 +133,7 @@ export class Screens {
     this.on('[data-a=tactics]', h.tactics);
     this.on('[data-a=settings]', h.settings);
     this.on('[data-a=reset]', () => {
-      if (confirm('캠페인 기록(별점·금화·보유 부대·해금)을 모두 지우고 처음부터 시작할까요?')) h.reset();
+      if (confirm('캠페인 기록(별점·골드·보유 부대·해금)을 모두 지우고 처음부터 시작할까요?')) h.reset();
     });
   }
 
@@ -208,7 +207,7 @@ export class Screens {
   /** 장 결과: 승패 · 별 · 손실률, 패배 시 핵심 힌트 + [다시하기] */
   tacticsResult(
     ch: TacticsChapter,
-    r: { victory: boolean; stars: number; loss: number; time: number; enemyDown: number; enemyTotal: number; medals?: number },
+    r: { victory: boolean; stars: number; loss: number; time: number; enemyDown: number; enemyTotal: number; starGold?: number },
     next: TacticsEntry | null,
     h: { retry: () => void; next?: () => void; list: () => void; menu: () => void },
   ) {
@@ -223,7 +222,7 @@ export class Screens {
           <span>아군 손실 <b>${Math.round(r.loss * 100)}%</b></span>
           <span>무찌른 적 <b>${r.enemyDown}</b>/${r.enemyTotal}부대</span>
           <span>전투 시간 <b>${mm}:${ss}</b></span>
-          ${r.medals ? `<span>${MEDAL_ICON} 훈장 <b class="gold">+${r.medals}</b></span>` : ''}
+          ${r.starGold ? `<span>별 보너스 ${GOLD_ICON} <b class="gold">+${r.starGold}</b></span>` : ''}
         </div>
         ${r.victory ? `<p class="sc-sub">핵심: ${esc(ch.lesson)}${r.stars < 3 ? ' · 손실 30% 미만이면 ★★★' : ''}</p>` : ''}
         <div class="sc-actions">
@@ -301,7 +300,7 @@ export class Screens {
           <span>아군 생존 <b>${a.alive}</b>/${a.size}</span>
           <span>적 처치 <b>${b.size - b.alive}</b>/${b.size}</span>
           ${r.reward ? `<span>보상 <b class="gold">+${r.reward}</b></span>` : ''}
-          ${r.medals ? `<span>${MEDAL_ICON} 훈장 <b class="gold">+${r.medals}</b></span>` : ''}
+          ${r.starGold ? `<span>별 보너스 ${GOLD_ICON} <b class="gold">+${r.starGold}</b></span>` : ''}
         </div>
         <div class="sc-tables">
           <table><caption class="blue">아군</caption><tr><th>부대</th><th>생존</th><th>처치</th></tr>${r.mine.map(row).join('')}</table>

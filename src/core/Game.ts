@@ -42,7 +42,7 @@ import { CustomConfig, customSetup, loadLastCustom, saveLastCustom } from '../ba
 import { testMenu, TestPanel } from '../ui/TestScreens';
 import { customScreen } from '../ui/CustomScreen';
 import { techScreen } from '../ui/TechScreen';
-import { awardStars, ownedLevels, syncEarned } from '../tech/TechTree';
+import { awardStars, markStars, ownedLevels, starsRewarded, syncEarned } from '../tech/TechTree';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
@@ -417,7 +417,7 @@ export class Game {
     const victory = r.result === 'win';
     const stars = r.stars();
     recordTactics(t.ch.id, victory, stars);
-    const medals = victory ? awardStars(`tactics:${t.ch.id}`, stars) : 0;
+    const starGold = victory ? awardStars(`tactics:${t.ch.id}`, stars) : 0;
     const idx = TACTICS.findIndex((e) => e.chapter === t.ch);
     const next = TACTICS[idx + 1] ?? null;
     const res = {
@@ -427,7 +427,7 @@ export class Game {
       time: this.battle.time,
       enemyDown: r.ctx.enemy.filter(down).length,
       enemyTotal: r.ctx.enemy.length,
-      medals,
+      starGold,
     };
     const ch = t.ch;
     this.clearBattle();
@@ -452,6 +452,7 @@ export class Game {
     this.toolbar.update(this.paused, this.speed, false);
     this.cam.target.set(0, 0, 0);
     this.cam.setDistance(70);
+    this.save = loadSave();
     this.screens.mainMenu(this.save, {
       campaign: () => this.showCampaign(),
       tutorial: () => this.showTutorialMenu(),
@@ -491,6 +492,7 @@ export class Game {
   }
 
   private showStageIntro(st: CampaignStage) {
+    this.save = loadSave();
     stageIntro(this.screens, st, this.save, {
       back: () => this.showCampaign(),
       next: () => {
@@ -502,9 +504,11 @@ export class Game {
 
   /** 부대 관리 (stage 가 있으면 출정 준비) */
   private showArmy(st: CampaignStage | null) {
+    // 테크트리에서 쓴 골드가 바로 보이도록 저장소에서 다시 읽음
+    this.save = loadSave();
     armyScreen(this.screens, this.save, st, {
       back: () => (st ? this.showStageIntro(st) : this.showCampaign()),
-      tech: () => this.showTech(() => this.showArmy(st), st ? '출정 준비로 돌아가기' : '부대 관리로 돌아가기'),
+      tech: () => this.showTech(() => this.showArmy(st), st ? '출정 준비로' : '부대 관리로', () => this.showArmy(st)),
       march: st ? (uids) => this.startCampaignBattle(st, this.save.roster.filter((u) => uids.includes(u.uid))) : undefined,
     });
   }
@@ -525,20 +529,21 @@ export class Game {
     if (!c || !r) return;
     const placements = r.setup.player;
     const units = r.runner.ctx.player.map((u, i) => ({ uid: placements[i].uid ?? 0, before: u.size, alive: u.aliveCount + u.fled, kills: u.kills }));
-    const o: StageOutcome = computeOutcome(this.save, c.stage, this.victory, this.battle.time, units);
+    const o: StageOutcome = computeOutcome(this.save, c.stage, this.victory, this.battle.time, units, starsRewarded(`kingdom:${c.stage.id}`));
     const enemy = r.runner.ctx.enemy.map((u) => ({ type: u.type.id, alive: u.aliveCount, size: u.size }));
     this.setPhase('result');
     this.screens.hideBar();
     campaignResult(this.screens, c.stage, o, c.roster, enemy, {
       retry: () => this.startCampaignBattle(c.stage, c.roster),
       confirm: () => {
-        const got = o.victory ? awardStars(`kingdom:${c.stage.id}`, o.stars) : 0;
+        this.save = loadSave();
         applyOutcome(this.save, o);
+        if (o.victory) markStars(`kingdom:${c.stage.id}`, o.stars);
         writeSave(this.save);
         this.camp = null;
         if (o.victory) {
           this.clearBattle();
-          epilogue(this.screens, c.stage, o, got, { map: () => this.showCampaign() });
+          epilogue(this.screens, c.stage, o, { map: () => this.showCampaign() });
         } else this.showCampaign();
       },
     });
@@ -584,7 +589,7 @@ export class Game {
   // 테크트리
   // -------------------------------------------------------------------------
 
-  /** 테크트리 이전에 받은 별도 훈장으로 인정 (훈장 장부는 따로 저장 → 기록을 지워도 줄지 않음) */
+  /** 기록된 별을 '보상받음'으로 맞춤 (장부는 따로 저장 → 기록을 지워도 같은 별로 두 번 받지 않음) */
   private syncMedals() {
     const rec: Record<string, number> = {};
     for (const [id, r] of Object.entries(this.save.stages)) if (r.cleared) rec[`kingdom:${id}`] = r.stars;
@@ -592,10 +597,11 @@ export class Game {
     syncEarned(rec);
   }
 
-  private showTech(back: () => void, backLabel?: string) {
+  /** recruit: [모병] 버튼 (없으면 캠페인 부대 관리로) */
+  private showTech(back: () => void, backLabel?: string, recruit?: () => void) {
     this.setPhase('menu');
     this.screens.hideBar();
-    techScreen(this.screens, { back, backLabel });
+    techScreen(this.screens, { back, backLabel, recruit: recruit ?? (() => this.showArmy(null)) });
   }
 
   private showTests() {

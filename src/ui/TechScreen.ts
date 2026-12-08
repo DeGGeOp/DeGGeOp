@@ -13,8 +13,7 @@ import {
   levelOf,
   loadTech,
   maxLevel,
-  medals,
-  medalsSpent,
+  pageRefund,
   nextCost,
   nodeState,
   NodeState,
@@ -29,7 +28,7 @@ import {
   TechNode,
   upgradeNode,
 } from '../tech/TechTree';
-import { campaignUnlocked, UNLOCK_HINT } from '../campaign/Campaign';
+import { campaignUnlocked, goldNow, UNLOCK_HINT } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { Screens } from './Screens';
 
@@ -74,9 +73,9 @@ export function techIcon(name: string, size = 22) {
 /** 노드 아이콘 이름 (파생 병과 자리는 그 페이지 병과 아이콘) */
 const iconOf = (n: TechNode) => (n.icon === 'derived' ? (TECH_PAGES.get(n.page)?.icon ?? 'slot') : n.icon);
 const CHECK = '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.2 6.4l2.4 2.4 5-5.2" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-/** 훈장 아이콘 (리본 + 메달) */
-export const MEDAL_ICON =
-  '<svg class="tt-medal" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M7 2h4l2 6H9zM13 2h4l-2 6h-4z" fill="#d9534f"/><circle cx="12" cy="15" r="6.5" fill="#ffd45e" stroke="#b8860b" stroke-width="1.2"/><path d="M12 11.2l1.1 2.3 2.5.3-1.8 1.7.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.8-1.7 2.5-.3z" fill="#b8860b"/></svg>';
+/** 골드 아이콘 (금화 한 닢) */
+export const GOLD_ICON =
+  '<svg class="tt-gold" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#c9a24a" stroke="#6e5420" stroke-width="1.5"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="#6e5420" stroke-width="1.2"/></svg>';
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
@@ -105,20 +104,20 @@ function pageLock(id: string): string | null {
 }
 let lastPage = START_PAGE;
 
-export function techScreen(sc: Screens, h: { back: () => void; backLabel?: string }) {
+export function techScreen(sc: Screens, h: { back: () => void; backLabel?: string; recruit?: () => void }) {
   let page = PAGES.includes(lastPage) ? lastPage : START_PAGE;
   sc.show(`
     <div class="tm">
       <div class="tm-view"><div class="tm-world"></div></div>
       <div class="tm-top">
-        <span class="tm-have">${MEDAL_ICON}<b></b></span>
+        <span class="tm-have">${GOLD_ICON}<b></b></span>
         <div class="tm-page"><b class="tm-page-name"></b><span class="tm-dots-page">${PAGES.map((id) => `<i data-dot="${id}" title="${esc(TECH_PAGES.get(id)!.label)}"></i>`).join('')}</span></div>
       </div>
       <button class="tm-arrow left" data-a="prev" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
       <button class="tm-arrow right" data-a="next" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M9 4l8 8-8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
       <div class="tm-lockpage" hidden></div>
       <div class="tm-tip" hidden></div>
-      <div class="tm-bottom"><button class="sc-btn primary" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
+      <div class="tm-bottom">${h.recruit ? '<button class="sc-btn" data-a="recruit">모병</button>' : ''}<button class="sc-btn primary" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
     </div>`);
   const root = sc.root.querySelector<HTMLElement>('.tm')!;
   const viewEl = root.querySelector<HTMLElement>('.tm-view')!;
@@ -126,6 +125,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   const tipEl = root.querySelector<HTMLElement>('.tm-tip')!;
   const haveEl = root.querySelector<HTMLElement>('.tm-have b')!;
   root.querySelector('[data-a=back]')!.addEventListener('click', h.back);
+  if (h.recruit) root.querySelector('[data-a=recruit]')!.addEventListener('click', h.recruit);
 
   // --- 카메라 (지도 좌표 → 화면: x * z + vx) ---
   const view = { x: 0, y: 0, z: 1 };
@@ -142,7 +142,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const { w, h: hh } = size();
     view.z = z;
     view.x = w / 2 - x * z;
-    // 위쪽 훈장·페이지 표시만큼 조금 아래로
+    // 위쪽 골드·페이지 표시만큼 조금 아래로
     view.y = hh / 2 + (hh <= 520 ? 22 : 12) - y * z;
   };
   const apply = () => {
@@ -158,7 +158,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   const render = () => {
     const s = loadTech();
     const L = s.levels;
-    const have = medals(s);
+    const have = goldNow();
     haveEl.textContent = String(have);
     const pg = TECH_PAGES.get(page)!;
     root.querySelector('.tm-page-name')!.textContent = pg.label;
@@ -207,7 +207,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     if (n.kind === 'root') {
       const pg = TECH_PAGES.get(n.page)!;
       const stats = pg.nodes.filter((x) => x.kind === 'stat');
-      const pageSpent = medalsSpent(loadTech(), n.page);
+      const pageSpent = pageRefund(loadTech(), n.page);
       body = `<p>${esc(n.desc ?? '')}</p>`;
       if (stats.length) {
         body += `<div class="tm-sum">${stats
@@ -216,12 +216,12 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
             return `<span>${techIcon(x.icon, 14)} ${esc(TECH.stats[x.stat ?? '']?.label ?? x.label)} <b>${l ? ROMAN[l] : '-'}</b>${l ? ` <em>${esc(effectText(x.effects ?? {}, l))}</em>` : ''}</span>`;
           })
           .join('')}</div>
-          <button class="sc-btn tm-reset ${confirmReset ? 'confirm' : ''}" data-a="reset" ${pageSpent ? '' : 'disabled'}>${
+          ${
             confirmReset
-              ? `한 번 더 누르면 초기화 <small>${esc(pg.label)} 페이지를 모두 풀고 훈장 ${pageSpent}개 돌려받음</small>`
-              : `무료 초기화 <small>${esc(pg.label)} 페이지 훈장 ${pageSpent}개 돌려받기</small>`
-          }</button>`;
-      } else body += `<p class="tm-dim">보유 훈장 ${have}개</p>`;
+              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다.</p><div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset">초기화</button></div></div>`
+              : `<button class="sc-btn tm-reset" data-a="reset" ${levelsOn(L, n.page) ? '' : 'disabled'}>초기화 <small>${esc(pg.label)} 페이지 · ${pageSpent}골드 반환</small></button>`
+          }`;
+      } else body += `<p class="tm-dim">보유 골드 ${have}</p>`;
     } else if (n.kind === 'slot' || n.comingSoon) {
       body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
     } else {
@@ -241,6 +241,10 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       }
       confirmReset = false;
       resetPage(n.page);
+      render();
+    });
+    tipEl.querySelector('[data-a=reset-no]')?.addEventListener('click', () => {
+      confirmReset = false;
       render();
     });
     bindHold(tipEl.querySelector<HTMLButtonElement>('[data-buy]'), () => {
@@ -452,6 +456,9 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   setPage(page);
 }
 
+/** 페이지에 찍은 단계가 있는지 */
+const levelsOn = (L: TechLevels, page: string) => Object.entries(L).some(([id, lv]) => lv > 0 && TECH_NODES.get(id)?.page === page);
+
 /** 지도 위 노드 하나 */
 function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
   const st: NodeState = nodeState(L, n);
@@ -468,7 +475,7 @@ function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
     ${techIcon(iconOf(n), Math.round(r * (n.kind === 'stat' ? 1.05 : n.kind === 'slot' ? 0.9 : 1)))}
     ${n.kind === 'stat' && st === 'max' ? `<span class="tm-check">${CHECK}</span>` : ''}
     ${n.kind === 'stat' ? `<span class="tm-dots">${Array.from({ length: max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span>` : ''}
-    ${buyable ? `<span class="tm-cost ${have < cost ? 'poor' : ''}">${MEDAL_ICON}${cost}</span>` : ''}
+    ${buyable ? `<span class="tm-cost ${have < cost ? 'poor' : ''}">${GOLD_ICON}${cost}</span>` : ''}
     ${n.kind === 'root' ? `<span class="tm-label big">${esc(n.label)}</span>` : n.kind === 'slot' ? `<span class="tm-label">${esc(n.label)}</span>` : ''}
   </button>`;
 }
@@ -481,12 +488,12 @@ function buyRow(n: TechNode, st: NodeState, lv: number, have: number, L: TechLev
     st === 'locked'
       ? req || '연결된 노드를 먼저 찍어야 합니다'
       : have < cost
-        ? '훈장이 부족합니다'
+        ? '골드 부족'
         : '';
   const ok = !reason;
   return `${reason ? `<p class="tm-warn">${esc(reason)}</p>` : ''}
     <div class="tm-buy">
-      <span>비용 ${MEDAL_ICON}<b class="${have < cost ? 'poor' : ''}">${cost}</b> <small>보유 ${have}</small></span>
+      <span>비용 ${GOLD_ICON}<b class="${have < cost ? 'poor' : ''}">${cost}</b> <small>보유 ${have}</small></span>
       <button class="tm-hold" data-buy="${esc(n.id)}" ${ok ? '' : 'disabled'}><i></i><span>${verb}<small>길게 누르기</small></span></button>
     </div>`;
 }

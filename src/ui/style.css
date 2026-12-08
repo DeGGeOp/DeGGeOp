@@ -1292,3 +1292,15 @@ body.tactics .tac-bubble::after { display: none; }
 .cm-unlock { display: flex; gap: 12px; align-items: center; background: #8ee07a22; border: 1px solid #8ee07a66; border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
 .cm-unlock b { display: block; font-size: 17px; color: #8ee07a; }
 .cm-unlock small { opacity: 0.8; }
+
+/* 재화 (골드) */
+.tt-gold { vertical-align: -3px; margin-right: 2px; }
+.tm-confirm { border: 1px solid #c9a24a; border-radius: 3px; padding: 8px 10px; margin-top: 8px; }
+.tm-confirm p { margin: 0 0 8px; }
+.tm-bottom { display: flex; gap: 8px; justify-content: center; }
+.cm-rt { flex-wrap: wrap; border-top: 1px dashed rgba(255,255,255,0.18); padding-top: 6px; margin-top: 4px; }
+.cm-rt small { width: 100%; opacity: .75; }
+.sc-costs { max-width: 760px; }
+.cost-t { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 13px; }
+.cost-t td, .cost-t th { border: 1px solid rgba(255,255,255,0.15); padding: 3px 8px; text-align: right; }
+.cost-t td:first-child, .cost-t th:first-child, .cost-t td[rowspan] + td { text-align: left; }

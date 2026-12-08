@@ -4,9 +4,9 @@
  *
  * 흐름: 지도 → 스테이지 소개 → (모병) → 배치 → 전투 → 결과 [결과 확정] / [다시하기]
  *  - [다시하기]: 이번 전투 결과를 버리고 전투 전 부대 그대로 다시 (저장 안 함)
- *  - [결과 확정]: 생존·부상 귀환·경험치·금화·해금·별을 저장
+ *  - [결과 확정]: 생존·부상 귀환·경험치·골드·해금·별을 저장
  */
-import { clampSize, UNIT_TYPES, UnitTypeId } from '../core/config';
+import { clampSize, CONFIG, UNIT_TYPES, UnitTypeId } from '../core/config';
 import type { StatBonus } from '../tech/StatModifier';
 
 /** 모병한 부대 하나: 병과 + 인원 */
@@ -44,8 +44,10 @@ export interface StageRecord {
 
 export interface CampaignSave {
   version: 2;
-  /** 보유 금화 (보상) — 모병·보충에 씀 */
+  /** 보유 골드 — 게임의 유일한 재화 (모병·보충·재훈련·테크) */
   gold: number;
+  /** 이미 깬 스테이지를 연속으로 다시 이긴 횟수 (보상 감소). 새 스테이지를 깨면 지움 */
+  replay?: { stage: number; count: number } | null;
   stages: Record<number, StageRecord>;
   roster: RosterUnit[];
   /** 모병·테크트리를 쓸 수 있는 병과 */
@@ -71,8 +73,11 @@ export const VETERAN = {
 /** 쓰러진 병사 중 부상으로 돌아오는 비율 (승리 / 패배) */
 export const WOUNDED_RETURN = { win: 0.4, lose: 0.2 };
 
-/** 재클리어 보상 비율 */
-export const REPLAY_REWARD = 0.3;
+/** 다시 이긴 횟수(0부터) → 기본 보상 배율 (CONFIG.economy.replayFactors) */
+export function replayFactor(n: number) {
+  const f = CONFIG.economy.replayFactors;
+  return f[Math.min(n, f.length - 1)] ?? 1;
+}
 
 export function vetRank(u: Pick<RosterUnit, 'xp'>): number {
   let r = 0;
@@ -106,6 +111,26 @@ export function refill(s: CampaignSave, uid: number): boolean {
   s.gold -= cost;
   u.xp = Math.floor((u.xp * u.size) / u.max);
   u.size = u.max;
+  return true;
+}
+
+/** 재훈련(병과 교환) 비용: 새 병과 1명 비용 × 인원 × 비율 */
+export function retrainCost(u: RosterUnit, type: UnitTypeId) {
+  const n = clampSize(UNIT_TYPES[type], u.size);
+  return Math.round(refillCostPer(type) * n * CONFIG.economy.retrainRate);
+}
+/** 재훈련: 병과를 바꾸고 경험치 일부만 남김 (인원은 새 병과 범위로) */
+export function retrain(s: CampaignSave, uid: number, type: UnitTypeId): boolean {
+  const u = s.roster.find((x) => x.uid === uid);
+  if (!u || u.type === type || !s.unlocked.includes(type)) return false;
+  const cost = retrainCost(u, type);
+  if (cost > s.gold) return false;
+  s.gold -= cost;
+  const t = UNIT_TYPES[type];
+  u.type = type;
+  u.size = clampSize(t, u.size);
+  u.max = clampSize(t, u.max);
+  u.xp = Math.floor(u.xp * CONFIG.economy.retrainXpKeep);
   return true;
 }
 
@@ -173,6 +198,28 @@ export function resetSave() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 골드 지갑 (저장소 직접 — 테크트리·전술 교본 보상도 같은 골드를 씀)
+// ---------------------------------------------------------------------------
+
+export function goldNow() {
+  return loadSave().gold;
+}
+export function addGold(n: number) {
+  if (!n) return;
+  const s = loadSave();
+  s.gold += n;
+  writeSave(s);
+}
+/** 골드 쓰기. 모자라면 false (쓰지 않음) */
+export function spendGold(n: number): boolean {
+  const s = loadSave();
+  if (s.gold < n) return false;
+  s.gold -= n;
+  writeSave(s);
+  return true;
+}
+
 /** 지금 저장된 해금 병과 (테크트리 화면이 페이지 잠금에 씀) */
 export function campaignUnlocked(): UnitTypeId[] {
   return loadSave().unlocked;
@@ -184,7 +231,7 @@ export function campaignStarted(s: CampaignSave) {
 }
 
 /**
- * 부대가 모두 사라졌고 금화로 1부대도 못 살 때: 왕국이 지원병(창병 30)을 보냄 → 진행이 막히지 않게.
+ * 부대가 모두 사라졌고 골드로 1부대도 못 살 때: 왕국이 지원병(창병 30)을 보냄 → 진행이 막히지 않게.
  * 보냈으면 true
  */
 export function ensureArmy(s: CampaignSave): boolean {
@@ -221,8 +268,14 @@ export interface StageOutcome {
   time: number;
   stars: number;
   units: UnitOutcome[];
-  /** 결과 확정 시 받을 금화 */
+  /** 결과 확정 시 받을 기본 보상 골드 (재도전이면 감소 반영) */
   gold: number;
+  /** 감소 전 기본 보상 / 적용된 배율 (재도전 표시용) */
+  baseGold: number;
+  replayPct: number;
+  /** 처음 달성한 별 수 · 별 보너스 골드 */
+  newStars: number;
+  starGold: number;
   /** 이번에 처음 해금되는 병과 */
   unlocks: UnitTypeId[];
   /** 부대별 부상 귀환 인원 */
@@ -240,13 +293,21 @@ export function computeOutcome(
   victory: boolean,
   time: number,
   units: UnitOutcome[],
+  /** 이 스테이지에서 이미 보상받은 별 수 */
+  prevStars = 0,
 ): StageOutcome {
   const before = units.reduce((a, u) => a + u.before, 0);
   const alive = units.reduce((a, u) => a + u.alive, 0);
   const stars = starsFor(victory, alive / Math.max(1, before));
   const rec = s.stages[st.id];
   const firstClear = victory && !rec?.cleared;
-  const gold = victory ? (firstClear ? st.reward.gold : Math.round(st.reward.gold * REPLAY_REWARD)) : 0;
+  // 재도전: 같은 스테이지를 연속으로 이길수록 감소 (1회 100% → 80% → 60% → 50% 고정)
+  const streak = s.replay && s.replay.stage === st.id ? s.replay.count : 0;
+  const replayPct = victory && !firstClear ? replayFactor(streak) : 1;
+  const baseGold = victory ? st.reward.gold : 0;
+  const gold = Math.round(baseGold * replayPct);
+  const newStars = victory ? Math.max(0, stars - prevStars) : 0;
+  const starGold = newStars * CONFIG.economy.starGold;
   const unlocks = victory ? (st.reward.unlock ?? []).filter((t) => !s.unlocked.includes(t)) : [];
   const wounded: Record<number, number> = {};
   const ranks: Record<number, [number, number]> = {};
@@ -257,10 +318,10 @@ export function computeOutcome(
     const xp = r.xp + o.kills + (victory && o.alive > 0 ? VETERAN.battleXp : 0);
     ranks[o.uid] = [vetRank(r), vetRank({ xp })];
   }
-  return { stage: st.id, victory, time, stars, units, gold, unlocks, wounded, ranks, firstClear };
+  return { stage: st.id, victory, time, stars, units, gold, baseGold, replayPct, newStars, starGold, unlocks, wounded, ranks, firstClear };
 }
 
-/** [결과 확정]: 로스터·금화·해금·기록에 반영 */
+/** [결과 확정]: 로스터·골드·해금·기록에 반영 */
 export function applyOutcome(s: CampaignSave, o: StageOutcome) {
   for (const u of o.units) {
     const r = s.roster.find((x) => x.uid === u.uid);
@@ -271,7 +332,11 @@ export function applyOutcome(s: CampaignSave, o: StageOutcome) {
     r.xp += u.kills + (o.victory && u.alive > 0 ? VETERAN.battleXp : 0);
   }
   s.roster = s.roster.filter((r) => r.size > 0);
-  s.gold += o.gold;
+  s.gold += o.gold + o.starGold;
+  if (o.victory) {
+    if (o.firstClear) s.replay = null;
+    else s.replay = { stage: o.stage, count: (s.replay?.stage === o.stage ? s.replay.count : 0) + 1 };
+  }
   for (const t of o.unlocks) if (!s.unlocked.includes(t)) s.unlocked.push(t);
   const rec = s.stages[o.stage] ?? { cleared: false, stars: 0, bestTime: 0, plays: 0 };
   rec.plays++;

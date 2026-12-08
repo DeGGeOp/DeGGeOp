@@ -1,5 +1,5 @@
 /**
- * 테크트리 데이터 + 진행 저장 (훈장 · 노드별 단계).
+ * 테크트리 데이터 + 진행 저장 (노드별 단계 · 노드에 쓴 골드). 비용은 캠페인 골드에서 나감.
  * 페이지(내정·보병·창병·기병·궁병)마다 독립된 그물망. 노드·연결선·좌표는 data/techtree.json —
  * 노드를 추가할 때는 그 파일만 고치면 된다 (새 효과 키를 쓸 때만 StatModifier.ts 에 반영 코드 추가).
  *
@@ -12,6 +12,8 @@
 import type { UnitTypeId } from '../core/config';
 import raw from '../../data/techtree.json';
 import type { StatKey } from './StatModifier';
+import { addGold, spendGold } from '../campaign/Campaign';
+import { CONFIG } from '../core/config';
 
 export type TechKind = 'root' | 'stat' | 'slot';
 
@@ -27,7 +29,7 @@ export interface TechNode {
   /** 스탯 이름 (stats 의 키) */
   stat?: string;
   maxLevel?: number;
-  /** 단계별 훈장 비용 (cost[0] = 1단계) */
+  /** 단계별 골드 비용 (cost[0] = 1단계) */
   cost?: number[];
   /** 단계당 효과 (배율 가산: 0.04 = +4%) */
   effects?: Partial<Record<StatKey, number>>;
@@ -98,12 +100,12 @@ export const pageLabel = (id: string) => TECH_PAGES.get(id)?.label ?? id;
 export type TechLevels = Record<string, number>;
 
 export interface TechSave {
-  version: 3;
+  version: 4;
   levels: TechLevels;
-  /** 스테이지별 이미 받은 훈장 (= 처음 달성한 별 수, 'campaign:1' · 'tactics:ch3') */
+  /** 스테이지별 이미 보상받은 별 수 ('kingdom:1' · 'tactics:ch3') — 처음 달성한 별만 골드 */
   earned: Record<string, number>;
-  /** 테스트용으로 더한 훈장 */
-  bonus: number;
+  /** 노드별로 실제 낸 골드 (페이지 초기화 때 그대로 돌려줌). 훈장 시절에 찍은 단계는 0 */
+  paid: Record<string, number>;
 }
 
 const KEY = 'jollaman.tech.v1';
@@ -112,8 +114,11 @@ const KEY = 'jollaman.tech.v1';
 const OLD_BRANCH: Record<string, string> = { sword: 'infantry', spear: 'spear', cavalry: 'cavalry', archer: 'archer' };
 
 function newTech(): TechSave {
-  return { version: 3, levels: {}, earned: {}, bonus: 0 };
+  return { version: 4, levels: {}, earned: {}, paid: {} };
 }
+
+/** 훈장 시절 노드 비용 (단계 n = n 훈장) — 저장 변환용 */
+const OLD_MEDAL_COST = (lv: number) => (lv * (lv + 1)) / 2;
 
 /** 예전 저장을 지금 구조로 (찍은 단계·훈장 유지) */
 function migrate(s: { version?: number; nodes?: string[]; levels?: Record<string, number> }): TechLevels {
@@ -142,7 +147,15 @@ export function loadTech(): TechSave {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!s) return newTech();
-    return { version: 3, levels: migrate(s), earned: s.earned ?? {}, bonus: Number(s.bonus) || 0 };
+    const out: TechSave = { version: 4, levels: migrate(s), earned: s.earned ?? {}, paid: s.paid ?? {} };
+    if (s.version !== 4) {
+      // 훈장 → 골드: 남은 훈장 1개당 200골드 (찍어 둔 단계는 그대로, 이미 쓴 훈장은 변환 안 함)
+      const earned = Object.values(out.earned).reduce((a, b) => a + b, 0) + (Number(s.bonus) || 0);
+      const spent = Object.values(out.levels).reduce((a, lv) => a + OLD_MEDAL_COST(lv), 0);
+      writeTech(out);
+      addGold(Math.max(0, earned - spent) * CONFIG.economy.medalToGold);
+    }
+    return out;
   } catch {
     return newTech();
   }
@@ -159,29 +172,22 @@ export function writeTech(s: TechSave) {
 /** 노드 단계 (페이지 중심은 항상 1) */
 export const levelOf = (levels: TechLevels, id: string) => (TECH_NODES.get(id)?.kind === 'root' ? 1 : (levels[id] ?? 0));
 
-/** 노드 하나에 쓴 훈장 */
+/** 노드 하나의 단계까지 비용 합 (골드) */
 export const nodeSpent = (n: TechNode, lv: number) => {
   let a = 0;
   for (let i = 0; i < lv; i++) a += nextCost(n, i);
   return a;
 };
 
-/** 지금까지 받은 훈장 전체 */
-export const medalsEarned = (s: TechSave) => Object.values(s.earned).reduce((a, b) => a + b, 0) + s.bonus;
-/** 찍은 노드에 쓴 훈장 (page 를 주면 그 페이지만) */
-export const medalsSpent = (s: TechSave, page?: string) =>
-  Object.entries(s.levels).reduce((a, [id, lv]) => {
-    const n = TECH_NODES.get(id);
-    return a + (n && (!page || n.page === page) ? nodeSpent(n, lv) : 0);
-  }, 0);
-/** 보유 훈장 */
-export const medals = (s: TechSave) => medalsEarned(s) - medalsSpent(s);
+/** 페이지 초기화 때 돌려받을 골드 (실제로 낸 골드) */
+export const pageRefund = (s: TechSave, page: string) =>
+  Object.entries(s.paid).reduce((a, [id, g]) => a + (TECH_NODES.get(id)?.page === page ? g : 0), 0);
 
-/**
- * 스테이지 별 평가 → 훈장. 그 스테이지에서 처음 달성한 별만큼만 줌 (반복 파밍 불가).
- * 돌려준 값 = 이번에 받은 훈장 수.
- */
-export function awardStars(key: string, stars: number): number {
+/** 이 스테이지에서 이미 보상받은 별 수 */
+export const starsRewarded = (key: string) => loadTech().earned[key] ?? 0;
+
+/** 별 기록만 (골드는 호출한 쪽이 줌). 돌려준 값 = 처음 달성한 별 수 */
+export function markStars(key: string, stars: number): number {
   const s = loadTech();
   const got = Math.max(0, stars - (s.earned[key] ?? 0));
   if (got > 0) {
@@ -192,8 +198,18 @@ export function awardStars(key: string, stars: number): number {
 }
 
 /**
- * 테크트리 이전에 이미 받은 별도 훈장으로 인정 (시작할 때 한 번씩 맞춤).
- * 캠페인 기록을 지워도 이미 받은 훈장은 줄지 않음.
+ * 스테이지 별 평가 → 골드. 처음 달성한 별 1개당 CONFIG.economy.starGold (반복 파밍 불가).
+ * 돌려준 값 = 이번에 받은 골드.
+ */
+export function awardStars(key: string, stars: number): number {
+  const gold = markStars(key, stars) * CONFIG.economy.starGold;
+  addGold(gold);
+  return gold;
+}
+
+/**
+ * 기록된 별을 '이미 보상받음'으로 맞춤 (시작할 때 한 번씩 — 골드는 주지 않음).
+ * 캠페인 기록을 지워도 장부는 줄지 않아 같은 별로 두 번 받지 않음.
  */
 export function syncEarned(records: Record<string, number>) {
   const s = loadTech();
@@ -250,32 +266,32 @@ export function upgradeNode(id: string): string | null {
   const lv = levelOf(s.levels, id);
   if (lv >= maxLevel(n)) return '이미 최대 단계';
   if (lv === 0 && !canReach(s.levels, n)) return '연결된 노드를 먼저 찍어야 합니다';
-  if (medals(s) < nextCost(n, lv)) return '훈장이 부족합니다';
+  const cost = nextCost(n, lv);
+  if (!spendGold(cost)) return '골드가 부족합니다';
   s.levels[id] = lv + 1;
+  s.paid[id] = (s.paid[id] ?? 0) + cost;
   writeTech(s);
   return null;
 }
 
-/** 무료 초기화: 페이지 하나를 모두 풀고 훈장을 돌려받음 */
-export function resetPage(page: string) {
+/** 페이지 초기화: 페이지 하나를 모두 풀고 낸 골드를 100% 돌려받음. 돌려준 골드 */
+export function resetPage(page: string): number {
   const s = loadTech();
+  const back = pageRefund(s, page);
   for (const id of Object.keys(s.levels)) if (TECH_NODES.get(id)?.page === page) delete s.levels[id];
+  for (const id of Object.keys(s.paid)) if (TECH_NODES.get(id)?.page === page) delete s.paid[id];
   writeTech(s);
+  addGold(back);
+  return back;
 }
 
-/** 테스트 메뉴: 테크 전부 초기화 (훈장은 모두 돌려받음) */
+/** 테스트 메뉴: 테크 전부 초기화 (낸 골드는 모두 돌려받음) */
 export function resetAllTech() {
-  const s = loadTech();
-  s.levels = {};
-  writeTech(s);
+  for (const p of TECH.pages) resetPage(p.id);
 }
 
-/** 테스트 메뉴: 훈장 더하기 */
-export function addBonusMedals(n: number) {
-  const s = loadTech();
-  s.bonus += n;
-  writeTech(s);
-}
+/** 테크 전체 비용 (모든 노드 최대 단계) — 비용 표 */
+export const totalTechCost = (page?: string) => TECH.nodes.reduce((a, n) => a + (levelable(n) && (!page || n.page === page) ? nodeSpent(n, maxLevel(n)) : 0), 0);
 
 /** 전투 적용용: 노드별 단계 */
 export const ownedLevels = (): TechLevels => ({ ...loadTech().levels });

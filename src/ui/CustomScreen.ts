@@ -29,7 +29,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
   let presetMsg = '';
 
   const left = (side: Side) => cfg.budget - armyCost(cfg[side]);
-  /** 이 부대를 늘릴 수 있는 최대 인원 (예산 모드는 남은 금화 안에서) */
+  /** 이 부대를 늘릴 수 있는 최대 인원 (예산 모드는 남은 골드 안에서) */
   const maxSize = (side: Side, i: number) => {
     const u = cfg[side][i];
     const t = UNIT_TYPES[u.type];
@@ -48,7 +48,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
     const men = army.reduce((a, u) => a + u.size, 0);
     const money =
       cfg.mode === 'budget'
-        ? `남은 금화 <b class="gold cu-left" data-side="${side}">${left(side)}</b> / ${cfg.budget}`
+        ? `남은 골드 <b class="gold cu-left" data-side="${side}">${left(side)}</b> / ${cfg.budget}`
         : `비용 <b class="gold cu-left" data-side="${side}">${armyCost(army)}</b>`;
     return `<div class="cu-side ${side === 'player' ? 'blue' : 'red'}">
       <h3>${side === 'player' ? '아군' : '적군'} <small>${army.length}/${MAX_UNITS}부대 · <b class="cu-men" data-side="${side}">${men}</b>명</small></h3>
@@ -95,7 +95,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
           ${seg('mode', [{ v: 'budget', label: '예산 모드' }, { v: 'free', label: '자유 모드' }], cfg.mode)}
           ${
             cfg.mode === 'budget'
-              ? `<div class="cu-budget"><span>양측 금화</span><input type="range" class="cu-budget-range" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="500" value="${cfg.budget}"><b class="gold cu-budget-v">${cfg.budget}</b></div>`
+              ? `<div class="cu-budget"><span>양측 골드</span><input type="range" class="cu-budget-range" min="${BUDGET_MIN}" max="${BUDGET_MAX}" step="500" value="${cfg.budget}"><b class="gold cu-budget-v">${cfg.budget}</b></div>`
               : '<p class="cu-note">비용 제한 없이 편성 (진영당 최대 12부대)</p>'
           }
         </div>
@@ -122,7 +122,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
           <button class="sc-btn" data-a="back">뒤로</button>
           <button class="sc-btn primary" data-a="start" ${ready() ? '' : 'disabled'}>배치하러 가기 →</button>
         </div>
-        ${overBudget('player') || overBudget('enemy') ? '<p class="cu-warn">예산을 넘은 진영이 있습니다 — 인원을 줄이거나 금화를 늘리세요</p>' : ''}
+        ${overBudget('player') || overBudget('enemy') ? '<p class="cu-warn">예산을 넘은 진영이 있습니다 — 인원을 줄이거나 골드를 늘리세요</p>' : ''}
       </div>`);
     const root = sc.root;
     const parse = (v: string) => {
@@ -167,7 +167,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
       r.addEventListener('input', () => {
         const n = Math.min(Number(r.value), maxSize(side, i));
         cfg[side][i].size = n;
-        r.value = String(n); // 금화가 모자라면 손잡이가 넘어가지 않게
+        r.value = String(n); // 골드가 모자라면 손잡이가 넘어가지 않게
         root.querySelector(`[data-n="${side}:${i}"]`)!.textContent = `${n}명`;
         root.querySelector(`.cu-left[data-side=${side}]`)!.textContent = String(cfg.mode === 'budget' ? left(side) : armyCost(cfg[side]));
         root.querySelector(`.cu-men[data-side=${side}]`)!.textContent = String(cfg[side].reduce((a, u) => a + u.size, 0));
