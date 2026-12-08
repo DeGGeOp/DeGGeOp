@@ -206,8 +206,21 @@ function ch6Hammer(c: TacCtx, dt: number, mode: 'rear' | 'front') {
       if (dist(k.center, goal) < 10) c.mem[key] = 'attack';
       return;
     }
-    // 공격: 같은 쪽에서 가장 가까운 살아있는 적
-    const t = k.attackTarget && !down(k.attackTarget) ? k.attackTarget : nearestUnit(c.enemy, k.center);
+    // 공격: 'front' = 가장 가까운 적 / 'rear' = 등을 보이는 적만 (없으면 가장 가까운 적의 뒤로 돌아감)
+    let t = k.attackTarget && !down(k.attackTarget) ? k.attackTarget : null;
+    if (!t && mode === 'rear') {
+      const back = (e: Unit) => (k.center.x - e.center.x) * Math.sin(e.facing) + (k.center.z - e.center.z) * Math.cos(e.facing) < 0;
+      t = nearestUnit(c.enemy, k.center, (e) => !down(e) && back(e));
+      if (!t) {
+        const e = nearestUnit(c.enemy, k.center);
+        if (e && k.order !== 'move') {
+          k.orderMove(e.center.x - Math.sin(e.facing) * 22, e.center.z - Math.cos(e.facing) * 22);
+          k.setRunning(true);
+        }
+        return;
+      }
+    }
+    if (!t) t = nearestUnit(c.enemy, k.center);
     if (t && (k.order !== 'attack' || k.attackTarget !== t)) {
       k.orderAttack(t);
       k.setRunning(true);

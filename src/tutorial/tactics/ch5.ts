@@ -1,7 +1,8 @@
 /**
  * 제5장 · 화력 집중
  * 맵을 가로지르는 깊은 강(건널 수 없음) + 가운데 나무 다리 하나 (폭 6m, 길이 26m).
- * 적 창병 8부대가 4부대씩 두 번의 파도로, 좁은 종대로 뛰어서 다리를 건너옴 → 앞이 막히면 다리 위·입구에 줄 서서 밀집.
+ * 적 창병 8부대가 두 파도로 건너옴: 1파 4부대가 동시에 출발해 다리 입구에 몰려 종대로 연달아 건너고(다리 위·입구에 밀집),
+ * 1파 선두가 출구에서 맞붙고 15초 뒤(또는 1파 2부대가 무너지면 즉시) 2파 4부대가 동시에 출발.
  * 궁병 3부대 이상이 한 적을 동시에 쏘면 그 적의 사기가 빠르게 꺾임(집중 사격 공포) — 흩어 쏘면 출구가 버티지 못함.
  * 아군 검병 2부대로 출구를 막고, 둔덕 위 궁병 4부대가 다리 위에 몰린 적을 집중 사격.
  * 출구가 뚫리면(앞을 막는 검병이 없으면) 건너온 적은 넓게 펼쳐 궁병을 덮침.
@@ -14,16 +15,18 @@ import { fieldMap } from './maps';
 import { dist, down, inMelee, nearestUnit, TacCtx, TacticsChapter } from './types';
 
 /** 밸런스 조정은 여기서 */
-/** 이 장 적의 사기 상한 (기본 100) — 다리 위에서 화살 맞으며 무너지게 */
-const ENEMY_MORALE = 92;
-/** 첫 적 출발 시각 (초) — 그동안 배치 */
+/** 이 장 적의 사기 상한 (기본 100) */
+const ENEMY_MORALE = 100;
+/** 이 장 적이 받는 사기 하락 배율 — 일반 부대보다 약간 쉽게 흔들림 (다리 위에서 화살 맞으며 무너지게) */
+const ENEMY_MORALE_LOSS = 1.0;
+/** 1파(앞 4부대) 출발 시각 (초) — 그동안 배치 */
 const FIRST_GO = 25;
-/** 파상 공격: WAVE 부대씩 WAVE_GAP 초 간격 (파도 안에서는 WAVE_STAGGER 초 차이로 종대) */
+/** 한 파도는 WAVE 부대가 동시에 출발 (다리 입구에서 WAVE_STAGGER 초 차이로 종대로 몰려듦) */
 const WAVE = 4;
-const WAVE_GAP = 70;
-const WAVE_STAGGER = 2.5;
-/** 출발한 적이 모두 쓰러지고 이 시간이 지나면 다음 파도를 앞당김 */
-const QUIET = 18;
+const WAVE_STAGGER = 1;
+/** 2파: 1파 선두가 출구에서 아군과 맞붙고 WAVE2_DELAY 초 뒤 (또는 1파 중 WAVE2_ROUTED 부대가 무너지면 즉시) */
+const WAVE2_DELAY = 15;
+const WAVE2_ROUTED = 2;
 /** 집중 사격 공포: 궁병 FOCUS_MIN 부대 이상이 한 부대를 동시에 쏘면 초당 FOCUS_RATE × (초과+1) 사기 하락 */
 const FOCUS_MIN = 3;
 const FOCUS_RATE = 6;
@@ -77,14 +80,20 @@ function enemyAI(c: TacCtx, dt: number) {
     m.state = new Map<Unit, EState>();
     m.next = 0;
     m.routT = new Map<Unit, number>();
+    m.goAt = new Map<Unit, number>();
+    m.life = [] as number[];
     for (const e of c.enemy) e.rallies = 99;
   }
   const state: Map<Unit, EState> = m.state;
-  for (const e of c.enemy) if (e.morale > ENEMY_MORALE) e.morale = ENEMY_MORALE;
+  for (const e of c.enemy) {
+    if (e.morale > ENEMY_MORALE) e.morale = ENEMY_MORALE;
+    e.moraleLossMul = ENEMY_MORALE_LOSS;
+  }
 
   // 패주한 적: 잠깐 뒤 사라짐 (격파로 집계, 다리를 막지 않게)
   for (const e of c.enemy) {
     if (!e.alive || !e.routing) continue;
+    if (!m.routT.has(e) && m.goAt.has(e)) m.life.push(c.time - m.goAt.get(e));
     const t = (m.routT.get(e) ?? 0) + dt;
     m.routT.set(e, t);
     if (t > FLEE_GONE) for (const s of e.soldiers) if (s.alive) s.leave();
@@ -93,21 +102,28 @@ function enemyAI(c: TacCtx, dt: number) {
   const live = c.player.filter((u) => !down(u));
   if (!live.length) return;
 
-  // 출발: WAVE 부대씩 묶어 파상 공격. WAVE_GAP 초마다 (앞 파도가 모두 쓰러진 지 QUIET 초가 지나면 앞당김)
-  const released = c.enemy.slice(0, m.next);
-  if (released.length && released.every(down)) m.quiet = (m.quiet ?? 0) + dt;
-  else m.quiet = 0;
-  const due = FIRST_GO + Math.floor(m.next / WAVE) * WAVE_GAP + (m.next % WAVE) * WAVE_STAGGER;
-  if (m.next < c.enemy.length && (c.time >= due || (m.quiet > QUIET && m.next % WAVE === 0))) {
-    const e = c.enemy[m.next++];
-    m.quiet = 0;
-    if (!down(e)) {
+  // 출발: 1파 4부대 동시 → 1파 선두가 출구에서 맞붙고 WAVE2_DELAY 초 뒤 (또는 1파 2부대 패주 시 즉시) 2파 4부대 동시
+  const first = c.enemy.slice(0, WAVE);
+  if (m.contactAt === undefined && first.some((e) => state.get(e) === 'fight' && inMelee(e))) m.contactAt = c.time;
+  const wave2Due =
+    m.wave2At === undefined &&
+    m.next >= WAVE &&
+    ((m.contactAt !== undefined && c.time - m.contactAt >= WAVE2_DELAY) || first.filter(down).length >= WAVE2_ROUTED);
+  if (wave2Due) m.wave2At = c.time;
+  const goFrom = (start: number) => {
+    const t0 = start === 0 ? FIRST_GO : m.wave2At;
+    while (m.next < Math.min(start + WAVE, c.enemy.length) && c.time >= t0 + (m.next - start) * WAVE_STAGGER) {
+      const e = c.enemy[m.next++];
+      if (down(e)) continue;
       state.set(e, 'cross');
+      m.goAt.set(e, c.time);
       // 다리 건너편 출구 너머로 좁은 종대 (앞이 막히면 그대로 줄 서서 대기) — 화살을 피해 뛰어서 건넘
       e.orderMove(0, EXIT_Z - 8, COLUMN_COLS);
       e.setRunning(true);
     }
-  }
+  };
+  if (c.time >= FIRST_GO) goFrom(0);
+  if (m.wave2At !== undefined) goFrom(WAVE);
 
   // 집중 사격 공포: 여러 궁병 부대가 한 부대를 동시에 쏘면(사방에서 화살) 사기가 빠르게 꺾임 — 흩어 쏘면 생기지 않음
   const archers = c.player.filter((u) => u.type.ranged && !down(u) && u.ammoLeft > 0);
@@ -237,6 +253,12 @@ export const CH5: TacticsChapter = {
         const e = c.enemy.find((u) => !down(u) && onBridge(u));
         return e ? { x: e.center.x, z: e.center.z } : null;
       },
+    },
+    {
+      id: 'wave2',
+      text: '적 후속 부대가 진격합니다! 화살을 아끼세요.',
+      when: (c) => c.mem.wave2At !== undefined,
+      duration: 7,
     },
     {
       id: 'ammo',

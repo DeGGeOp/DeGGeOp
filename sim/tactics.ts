@@ -31,7 +31,9 @@ function runOnce(ch: TacticsChapter, st: Strategy) {
   const arch = run.ctx.player.filter((u) => u.type.ranged);
   const full = arch.reduce((a, u) => a + u.size * (u.type.ranged?.ammo ?? 0), 0);
   const ammo = full ? arch.reduce((a, u) => a + u.ammoLeft, 0) / full : -1;
-  return { chased: !!run.ctx.mem.chaseStarted, anvilBreak, arrive: run.ctx.mem.s6_arrive ?? -1, win: run.result === 'win', timeout: !run.result, time: battle.time, loss: run.lossRatio(), stars: run.stars(), ammo };
+  const life: number[] = run.ctx.mem.life ?? [];
+  const wave2: number = run.ctx.mem.wave2At ?? -1;
+  return { wave2, life: life.length ? life.reduce((a, b) => a + b, 0) / life.length : -1, chased: !!run.ctx.mem.chaseStarted, anvilBreak, arrive: run.ctx.mem.s6_arrive ?? -1, win: run.result === 'win', timeout: !run.result, time: battle.time, loss: run.lossRatio(), stars: run.stars(), ammo };
 }
 
 const args = process.argv.slice(2);
@@ -68,6 +70,7 @@ for (const e of TACTICS) {
         (wins ? ` · 별 ${(rs.filter((r) => r.win).reduce((a, r) => a + r.stars, 0) / wins).toFixed(1)}` : '') +
         (rs[0].ammo >= 0 ? ` · 남은 화살 ${Math.round(avg((r) => r.ammo) * 100)}% (바닥난 판 ${rs.filter((r) => r.ammo < 0.03).length})` : '') +
         (to ? ` · 시간 초과 ${to}` : '') +
+        (ch.id === 'ch5' ? ` · 적 출발→패주 평균 ${fmtT(rs.map((r) => r.life))} · 2파 출발 ${fmtT(rs.map((r) => r.wave2 ?? -1))}` : '') +
         (ch.id === 'ch7' ? ` · 적 추격 발생 ${rs.filter((r) => r.chased).length}판` : '') +
         (ch.id === 'ch6' ? ` · 첫 보병 패주 ${fmtT(rs.map((r) => r.anvilBreak))} · 기병 도착 ${fmtT(rs.map((r) => r.arrive))}` : ''),
     );
