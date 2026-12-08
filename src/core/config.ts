@@ -895,6 +895,8 @@ export const CONFIG = {
   render: {
     /** 애니메이션 LOD 거리 배율 (작을수록 가까운 병사만 매 프레임 포즈 계산) */
     lodScale: 1,
+    /** 이 거리(m, lodScale 배율 적용)보다 먼 병사는 문장·버클·토시 띠 같은 작은 장식을 그리지 않음 */
+    detailDist: 38,
   },
 };
 

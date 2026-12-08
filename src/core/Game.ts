@@ -622,6 +622,7 @@ export class Game {
       this.applySettings();
     }
     this.startSetup(t, 'test');
+    if (t.peaceful) this.battle.peaceful = true;
     const r = this.run!;
     r.test = t;
     r.panel = new TestPanel(

@@ -3,6 +3,7 @@ import { CONFIG, moraleState, staminaStage } from '../core/config';
 import { terrainInfo } from '../core/Terrain';
 import { Unit } from '../units/Unit';
 import { unitIcon } from './Icons';
+import { emblemCell, emblemCss } from '../units/Heraldry';
 
 /**
  * 부대 깃발 (HTML 오버레이 빌보드).
@@ -37,8 +38,8 @@ export class Flags {
     root.className = `flag team-${unit.team}`;
     root.innerHTML = `
       <div class="flag-banner">
-        <span class="flag-icon">${unitIcon(unit.type.id, 22)}</span>
-        <span class="flag-count"></span>
+        <span class="flag-crest"><i style="${emblemCss(emblemCell(unit.team, unit.type.faction))}"></i></span>
+        <span class="flag-row"><span class="flag-icon">${unitIcon(unit.type.id, 17)}</span><span class="flag-count"></span></span>
         <span class="flag-stam"></span>
         <span class="flag-mor"><i></i></span>
       </div>

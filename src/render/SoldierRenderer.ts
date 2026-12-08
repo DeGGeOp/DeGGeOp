@@ -7,7 +7,7 @@ import { LooseHead } from '../units/LooseHead';
 import { HorseRig } from '../units/Horse';
 import { createPose } from '../units/Pose';
 import { idlePose, seatPose } from '../animations/locomotion';
-import { CONFIG, UnitLook, WeaponModel } from '../core/config';
+import { CONFIG, UnitClass, UnitLook, WeaponModel } from '../core/config';
 
 /**
  * 병사 렌더러 (InstancedMesh).
@@ -22,15 +22,25 @@ interface Batch {
   mesh: THREE.InstancedMesh;
   capacity: number;
   count: number;
+  /** 인스턴스 컬러 사용 (팀 색 천) */
+  tinted: boolean;
+}
+
+/** 템플릿 부위: 메시 + 배치 + (인스턴스 컬러) + 먼 거리 생략 여부 */
+interface Part {
+  mesh: THREE.Mesh;
+  batch: Batch;
+  color: THREE.Color | null;
+  lod: boolean;
 }
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 interface Template {
   rig: Stickman;
-  parts: { mesh: THREE.Mesh; batch: Batch }[];
+  parts: Part[];
   /** 머리 그룹 안의 부위들 (떨어진 머리 렌더링용, 머리 그룹 기준 로컬 행렬) */
-  headParts: { local: THREE.Matrix4; batch: Batch }[];
+  headParts: { local: THREE.Matrix4; batch: Batch; color: THREE.Color | null }[];
   /** 기병창: 기본 로컬 회전 + 안장 위 카우치 자세에서의 몸(root) 기준 회전 */
   lance?: { obj: THREE.Object3D; local: THREE.Quaternion; rest: THREE.Quaternion };
 }
@@ -38,7 +48,7 @@ interface Template {
 export class SoldierRenderer {
   private batches = new Map<string, Batch>();
   private templates = new Map<string, Template>();
-  private horses = new Map<string, { rig: HorseRig; parts: { mesh: THREE.Mesh; batch: Batch }[] }>();
+  private horses = new Map<string, { rig: HorseRig; parts: Part[] }>();
   private group = new THREE.Group();
   private frustum = new THREE.Frustum();
   private projView = new THREE.Matrix4();
@@ -51,18 +61,33 @@ export class SoldierRenderer {
     scene.add(this.group);
   }
 
-  private getBatch(geo: THREE.BufferGeometry, mat: THREE.Material): Batch {
+  private getBatch(geo: THREE.BufferGeometry, mat: THREE.Material, tinted = false): Batch {
     const key = geo.uuid + '|' + (mat as THREE.Material).uuid;
     let b = this.batches.get(key);
     if (!b) {
-      b = { mesh: this.makeMesh(geo, mat, 64), capacity: 64, count: 0 };
+      b = { mesh: this.makeMesh(geo, mat, 64, tinted), capacity: 64, count: 0, tinted };
       this.batches.set(key, b);
     }
     return b;
   }
 
-  private makeMesh(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number) {
+  /** 메시 → 부위 (userData.color = 인스턴스 컬러, userData.lod = 먼 거리 생략) */
+  private toPart(mesh: THREE.Mesh): Part {
+    const c = mesh.userData.color as number | undefined;
+    return {
+      mesh,
+      batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material, c !== undefined),
+      color: c !== undefined ? new THREE.Color(c) : null,
+      lod: !!mesh.userData.lod,
+    };
+  }
+
+  private makeMesh(geo: THREE.BufferGeometry, mat: THREE.Material, capacity: number, tinted = false) {
     const m = new THREE.InstancedMesh(geo, mat, capacity);
+    if (tinted) {
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+      m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    }
     m.castShadow = true;
     m.receiveShadow = true;
     m.frustumCulled = false; // 인스턴스가 맵 전체에 흩어져 있으므로 직접 컬링
@@ -77,9 +102,10 @@ export class SoldierRenderer {
     let cap = b.capacity;
     while (cap < needed) cap *= 2;
     const old = b.mesh;
-    const m = this.makeMesh(old.geometry, old.material as THREE.Material, cap);
-    // 기존 행렬 복사
+    const m = this.makeMesh(old.geometry, old.material as THREE.Material, cap, b.tinted);
+    // 기존 행렬·색 복사
     (m.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array as Float32Array);
+    if (old.instanceColor && m.instanceColor) (m.instanceColor.array as Float32Array).set(old.instanceColor.array as Float32Array);
     old.removeFromParent();
     old.dispose();
     b.mesh = m;
@@ -108,25 +134,27 @@ export class SoldierRenderer {
   /**
    * 템플릿 = 팀 × 무기 × (무기 모양) × (외형·변형). 농민군처럼 외형이 다른 병과는 따로 만든다.
    */
-  private getTemplate(team: Team, weapon: WeaponType, ghost = false, look?: UnitLook, variant = 0, model?: WeaponModel): Template {
-    const key = team + '|' + weapon + '|' + (model ?? '') + '|' + (look ?? '') + (look ? variant : '') + (ghost ? '|ghost' : '');
+  private getTemplate(team: Team, weapon: WeaponType, ghost = false, look?: UnitLook, variant = 0, model?: WeaponModel, kit: UnitClass = 'sword'): Template {
+    const key = team + '|' + weapon + '|' + (model ?? '') + '|' + (look ? look + variant : kit) + (ghost ? '|ghost' : '');
     let t = this.templates.get(key);
     if (!t) {
-      const rig = new Stickman(team, look, variant);
+      const rig = new Stickman(team, look, variant, kit);
       rig.setWeapon(weapon, model);
       if (ghost) this.ghostify(rig.root);
       const parts: Template['parts'] = [];
       rig.root.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+        if (mesh.isMesh) parts.push(this.toPart(mesh));
       });
+      // 떨어진 머리: 머리 그룹 기준 로컬 행렬 (투구처럼 한 단계 더 들어간 부위도)
       const headParts: Template['headParts'] = [];
-      rig.head.updateMatrix();
+      rig.root.updateMatrixWorld(true);
+      const inv = new THREE.Matrix4().copy(rig.head.matrixWorld).invert();
       rig.head.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.updateMatrix();
-        headParts.push({ local: mesh.matrix.clone(), batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+        const p = this.toPart(mesh);
+        headParts.push({ local: new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld), batch: p.batch, color: p.color });
       });
       t = { rig, parts, headParts };
       const lo = rig.lanceObj;
@@ -153,10 +181,10 @@ export class SoldierRenderer {
     if (!h) {
       const rig = new HorseRig(team);
       if (ghost) this.ghostify(rig.root);
-      const parts: { mesh: THREE.Mesh; batch: Batch }[] = [];
+      const parts: Part[] = [];
       rig.root.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (mesh.isMesh) parts.push({ mesh, batch: this.getBatch(mesh.geometry, mesh.material as THREE.Material) });
+        if (mesh.isMesh) parts.push(this.toPart(mesh));
       });
       h = { rig, parts };
       this.horses.set(key, h);
@@ -164,13 +192,17 @@ export class SoldierRenderer {
     return h;
   }
 
-  private pushParts(parts: { mesh: THREE.Mesh; batch: Batch }[]) {
+  /** far = 카메라에서 멀어 작은 장식을 생략 */
+  private pushParts(parts: Part[], far = false) {
     for (const part of parts) {
+      if (far && part.lod) continue;
       const b = part.batch;
       this.ensure(b, b.count + 1);
+      if (part.color) b.mesh.setColorAt(b.count, part.color);
       b.mesh.setMatrixAt(b.count++, part.mesh.matrixWorld);
     }
   }
+  private camPos = new THREE.Vector3();
 
   private qa = new THREE.Quaternion();
   private qb = new THREE.Quaternion();
@@ -183,6 +215,9 @@ export class SoldierRenderer {
     this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projView);
     this.drawn = 0;
+    this.camPos.setFromMatrixPosition(camera.matrixWorld);
+    const dd = CONFIG.render.detailDist * CONFIG.render.lodScale;
+    const detail2 = dd * dd;
 
     for (const s of soldiers) {
       if (!s.visible) continue;
@@ -193,6 +228,7 @@ export class SoldierRenderer {
       this.sphere.radius = s.mounted ? 3.2 : 2.2;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       this.drawn++;
+      const far = this.camPos.distanceToSquared(s.position) > detail2;
 
       if (s.mounted) {
         const h = this.getHorse(s.team, ghost);
@@ -201,12 +237,12 @@ export class SoldierRenderer {
         h.rig.root.rotation.set(0, s.alive ? s.heading : s.horseHeading, 0);
         h.rig.applyPose(s.horsePose);
         h.rig.root.updateMatrixWorld(true);
-        this.pushParts(h.parts);
+        this.pushParts(h.parts, far);
       }
 
       const ty = s.type;
       // 궁병 단검 전환 등 기본 무기가 아닐 때는 무기 모양을 쓰지 않음
-      const t = this.getTemplate(s.team, s.weapon, ghost, ty.look, ty.look ? s.variant : 0, s.weapon === ty.weapon ? ty.model : undefined);
+      const t = this.getTemplate(s.team, s.weapon, ghost, ty.look, ty.look ? s.variant : 0, s.weapon === ty.weapon ? ty.model : undefined, ty.cls);
       const root = t.rig.root;
       root.position.copy(s.position);
       root.position.y += s.riderLift;
@@ -224,7 +260,7 @@ export class SoldierRenderer {
         ln.obj.quaternion.copy(ln.local).slerp(this.qb, lock);
         ln.obj.updateMatrixWorld(true);
       }
-      this.pushParts(t.parts);
+      this.pushParts(t.parts, far);
       if (ln && lock > 0.01) ln.obj.quaternion.copy(ln.local);
     }
     this.sphere.radius = 2.2;
@@ -241,13 +277,17 @@ export class SoldierRenderer {
         const b = part.batch;
         this.ensure(b, b.count + 1);
         this.hm2.multiplyMatrices(this.hm, part.local);
+        if (part.color) b.mesh.setColorAt(b.count, part.color);
         b.mesh.setMatrixAt(b.count++, this.hm2);
       }
     }
 
     for (const b of this.batches.values()) {
       b.mesh.count = b.count;
-      if (b.count > 0) b.mesh.instanceMatrix.needsUpdate = true;
+      if (b.count > 0) {
+        b.mesh.instanceMatrix.needsUpdate = true;
+        if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 }

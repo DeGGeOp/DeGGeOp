@@ -18,6 +18,7 @@ export default defineTest({
   camera: { x: OX, z: OZ + 9, distance: 20, yaw: -Math.PI / 2 - 0.5 },
   player: [unit('spear', OX - 7, OZ, 0, { size: 12, cols: 6 }), unit('sword', OX + 7, OZ, 0, { size: 12, cols: 6 })],
   enemy: [unit('peasantSpear', OX - 7, OZ + 14, Math.PI, { size: 12, cols: 6 }), unit('peasantScythe', OX + 7, OZ + 14, Math.PI, { size: 12, cols: 6 })],
+  peaceful: true,
   won: () => false,
   lost: () => false,
   measure: () => `${ROW('peasantSpear')} | ${ROW('peasantScythe')}`,

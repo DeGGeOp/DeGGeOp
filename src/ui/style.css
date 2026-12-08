@@ -55,39 +55,56 @@ button { font-family: inherit; touch-action: manipulation; }
   pointer-events: auto;
   cursor: pointer;
   margin-left: -4px;
-  margin-top: -64px;
+  margin-top: -82px;
   will-change: transform;
 }
 .flag-pole {
   position: absolute;
-  left: 2px; top: 0;
-  width: 3px; height: 64px;
+  left: 2px; top: -6px;
+  width: 3px; height: 88px;
   background: linear-gradient(#e9d9a8, #6d5532);
   border-radius: 2px;
 }
+.flag-pole::before { content: ''; position: absolute; left: -2px; top: -3px; width: 7px; height: 7px; border-radius: 50%; background: #e8c45a; }
+/* 세로형 깃발: 아래가 둥근 천 + 노란 테두리 방패 안 진영 문장 + 병과 아이콘·인원 */
 .flag-banner {
   position: relative;
   margin-left: 5px;
-  min-width: 46px;
-  height: 46px;
-  padding: 3px 14px 3px 6px;
+  width: 44px;
+  height: 70px;
+  padding: 5px 0 12px;
   box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   color: #fff;
-  clip-path: polygon(0 0, 100% 0, 84% 50%, 100% 100%, 0 100%);
-  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.25);
+  border-radius: 0 0 22px 22px;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,0.22), 0 2px 4px rgba(0,0,0,0.35);
   transition: filter 0.15s;
 }
-.team-blue .flag-banner { background: linear-gradient(135deg, #3d82ee, #1f4fa8); }
-.team-red .flag-banner { background: linear-gradient(135deg, #e0483f, #9c241d); }
+.team-blue .flag-banner { background: linear-gradient(180deg, #3170d2, #1d4592); --flag-dark: #163370; }
+.team-red .flag-banner { background: linear-gradient(180deg, #c93d32, #84231b); --flag-dark: #5e1812; }
+.flag-crest {
+  position: relative;
+  width: 24px; height: 28px;
+  flex: none;
+  background: #f2c94c;
+  clip-path: polygon(0 0, 100% 0, 100% 56%, 50% 100%, 0 56%);
+}
+.flag-crest i {
+  position: absolute; inset: 2px;
+  background-color: var(--flag-dark);
+  background-repeat: no-repeat;
+  clip-path: polygon(0 0, 100% 0, 100% 56%, 50% 100%, 0 56%);
+}
+.flag-row { display: flex; align-items: center; gap: 1px; }
 .flag-icon { display: flex; filter: drop-shadow(0 1px 1px #0006); }
-.flag-count { font-weight: 700; font-size: 15px; text-shadow: 0 1px 2px #0008; }
+.flag-count { font-weight: 700; font-size: 13px; text-shadow: 0 1px 2px #0008; }
 .flag-stam {
   position: absolute;
-  left: 6px; bottom: 3px;
-  width: 22px; height: 4px;
+  left: 6px; bottom: 6px;
+  width: 14px; height: 4px;
   border-radius: 2px;
 }
 .flag.selected .flag-banner {
@@ -113,12 +130,14 @@ button { font-family: inherit; touch-action: manipulation; }
 @media (max-height: 500px) {
   #hud { font-size: 11px; padding: 5px 8px; }
   .hud-toggle { width: 22px; height: 22px; }
-  .flag-banner { height: 34px; min-width: 38px; padding: 2px 11px 2px 4px; }
-  .flag-banner svg { width: 16px; height: 16px; }
-  .flag-count { font-size: 12px; }
-  .flag-stam { width: 16px; height: 3px; bottom: 2px; left: 4px; }
-  .flag { margin-top: -50px; }
-  .flag-pole { height: 50px; }
+  .flag-banner { width: 34px; height: 53px; padding: 3px 0 9px; gap: 1px; border-radius: 0 0 17px 17px; }
+  .flag-crest { width: 18px; height: 21px; }
+  .flag-crest i { inset: 1.5px; }
+  .flag-banner svg { width: 13px; height: 13px; }
+  .flag-count { font-size: 11px; }
+  .flag-stam { width: 10px; height: 3px; bottom: 4px; left: 5px; }
+  .flag { margin-top: -62px; }
+  .flag-pole { height: 68px; }
 }
 /* ---------- 세로 모드 안내 ---------- */
 #rotate-notice {
@@ -549,9 +568,9 @@ body.phase-menu #paused-banner { display: none !important; }
 /* 사기 */
 .flag-mor {
   position: absolute;
-  left: 32px;
-  bottom: 3px;
-  width: 22px;
+  left: 24px;
+  bottom: 6px;
+  width: 14px;
   height: 4px;
   border-radius: 2px;
   background: #0006;
@@ -564,7 +583,7 @@ body.phase-menu #paused-banner { display: none !important; }
 .flag.routing .flag-info { background: #b3261e; }
 @keyframes routflag { 50% { transform: rotate(-5deg); } }
 @media (max-height: 500px) {
-  .flag-mor { width: 14px; height: 3px; left: 23px; bottom: 2px; }
+  .flag-mor { width: 10px; height: 3px; left: 19px; bottom: 4px; }
 }
 .sc-status { font-style: normal; font-size: 11px; color: #ffb07a; margin-left: 4px; }
 #toasts {
@@ -585,7 +604,7 @@ body.phase-menu #paused-banner { display: none !important; }
 .flag-cd {
   position: absolute;
   top: -7px;
-  left: 44px;
+  left: 42px;
   width: 15px;
   height: 15px;
   border-radius: 50%;
@@ -593,7 +612,7 @@ body.phase-menu #paused-banner { display: none !important; }
   pointer-events: none;
 }
 @media (max-height: 500px) {
-  .flag-cd { width: 11px; height: 11px; left: 34px; top: -5px; }
+  .flag-cd { width: 11px; height: 11px; left: 33px; top: -5px; }
 }
 
 /* ---------------- 튜토리얼 ---------------- */

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { Materials, Team, teamMaterial } from './Materials';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { detail, Materials, Team, tinted } from './Materials';
+import { emblemMaterial, HERALDRY, mapUvToCell, type EmblemCell } from './Heraldry';
 import { Pose } from './Pose';
-import { createAxe, createBow, createDagger, createLance, createPitchfork, createShield, createSickle, createSpear, createSword, WeaponType } from './Weapons';
-import type { UnitLook, WeaponModel } from '../core/config';
+import { createAxe, createBow, createDagger, createLance, createPitchfork, createQuiver, createSheath, createShield, createSickle, createSpear, createSword, WeaponType } from './Weapons';
+import type { UnitClass, UnitLook, WeaponModel } from '../core/config';
 
 /**
  * 졸라맨 리그 (Group 계층 기반) — 둥글통통한 마네킹 스타일.
@@ -92,7 +94,6 @@ const G = {
   // 뭉툭한 둥근 발: 앞으로 길쭉하고 바닥이 평평한 덩어리
   foot: new THREE.SphereGeometry(0.1, 12, 9).scale(0.9, 0.62, 1.35).translate(0, -0.012, 0.045),
   belt: new THREE.TorusGeometry(0.218, 0.018, 6, 24).scale(1, 1, 0.86).rotateX(Math.PI / 2),
-  band: new THREE.TorusGeometry(HEAD_R * 0.99, 0.014, 5, 24).rotateX(Math.PI / 2),
 };
 
 /**
@@ -150,6 +151,95 @@ const PG = {
   bootTop: new THREE.CylinderGeometry(LEG_R * 1.2, LEG_R * 1.12, 0.09, 10),
 };
 
+// ---------------------------------------------------------------------------
+// 정규군 제복 (철 투구 · 팀 색 타바드 + 가슴 문장 · 소매 · 올리브 바지 · 가죽 부츠)
+// ---------------------------------------------------------------------------
+
+/** 타바드(소매 없는 튜닉) 단면: [반지름, 높이] — 몸통보다 살짝 크고 엉덩이 아래까지 */
+const TABARD: [number, number][] = [
+  [0.258, -0.215],
+  [0.25, -0.12],
+  [0.241, -0.03],
+  [0.243, 0.06],
+  [0.237, 0.15],
+  [0.219, 0.25],
+  [0.197, 0.33],
+  [0.166, 0.41],
+  [0.124, 0.468],
+];
+const TABARD_Z = 0.88;
+
+function profileR(prof: [number, number][], y: number) {
+  for (let i = 1; i < prof.length; i++) {
+    const [r0, y0] = prof[i - 1];
+    const [r1, y1] = prof[i];
+    if (y <= y1) return r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+  }
+  return prof[prof.length - 1][0];
+}
+
+function shell(prof: [number, number][], grow = 0, from = -1, to = 1) {
+  const pts = prof.filter(([, y]) => y >= from && y <= to).map(([r, y]) => new THREE.Vector2(r + grow, y));
+  return new THREE.LatheGeometry(pts, 22).scale(1, 1, TABARD_Z);
+}
+
+/**
+ * 가슴 문장 데칼: 타바드 곡면을 따라 휜 원뿔대 조각 (평면이면 가장자리가 옷에 묻힘).
+ * y = 문장 중심 높이, size = 한 변, grow = 타바드보다 바깥으로
+ */
+function emblemGeometry(cell: EmblemCell, y: number, size: number, grow: number) {
+  const rTop = profileR(TABARD, y + size / 2) + grow;
+  const rBot = profileR(TABARD, y - size / 2) + grow;
+  const span = size / ((rTop + rBot) / 2);
+  const g = new THREE.CylinderGeometry(rTop, rBot, size, 8, 1, true, -span / 2, span);
+  mapUvToCell(g, cell);
+  g.translate(0, y, 0).scale(1, 1, TABARD_Z);
+  return g;
+}
+
+function helmGeometry(nasal: boolean) {
+  const parts: THREE.BufferGeometry[] = [
+    new THREE.SphereGeometry(HEAD_R * 1.08, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    new THREE.TorusGeometry(HEAD_R * 1.09, 0.02, 4, 18).rotateX(Math.PI / 2),
+    new THREE.TorusGeometry(HEAD_R * 1.08, 0.013, 4, 12, Math.PI).rotateY(Math.PI / 2),
+  ];
+  if (nasal) parts.push(new THREE.BoxGeometry(0.045, 0.16, 0.025).rotateX(0.12).translate(0, -0.06, HEAD_R * 1.08));
+  return mergeGeometries(parts);
+}
+
+const UG = {
+  /** 둥근 철 투구 = 반구 + 테두리 + 앞뒤 솔기 (한 메시로 합침 → 부위 수 절약) */
+  helm: helmGeometry(false),
+  /** 기병: 코 보호대 달린 투구 */
+  helmNasal: helmGeometry(true),
+  /** 타바드 = 정규군 몸통 (흰 몸통 대신 그림 → 삼각형 추가 없음). 위는 어깨까지 닫음 */
+  tabard: shell([...TABARD, [0.075, 0.5], [0, 0.514]]),
+  /** 타바드 아랫단 진한 테두리 */
+  hem: new THREE.TorusGeometry(0.255, 0.014, 4, 24).scale(1, 1, TABARD_Z).rotateX(Math.PI / 2),
+  /** 궁병 사슬 조끼 (가슴~허리) */
+  vest: shell(TABARD, 0.014, -0.04, 0.47),
+  belt: new THREE.TorusGeometry(0.247, 0.02, 5, 24).scale(1, 1, TABARD_Z).rotateX(Math.PI / 2),
+  buckle: new THREE.BoxGeometry(0.06, 0.05, 0.02),
+  emblem: [0, 1, 2, 3].map((c) => emblemGeometry(c as EmblemCell, 0.24, 0.2, 0.006)),
+  emblemVest: [0, 1, 2, 3].map((c) => emblemGeometry(c as EmblemCell, 0.24, 0.2, 0.021)),
+  /** 소매: 팔보다 조금 굵은 천/사슬 (맨팔 대신 그림) */
+  sleeveCap: new THREE.SphereGeometry(ARM_R * 1.25, 10, 8),
+  sleeveUpper: limbGeometry(ARM_R * 1.15, ARM_R * 1.08, UPPER_ARM),
+  sleeveFore: limbGeometry(ARM_R * 1.06, ARM_R * 1.1, FOREARM),
+  /** 팔뚝 토시 위 감은 띠 */
+  wrapBands: mergeGeometries([-0.05, -0.12].map((y) => new THREE.TorusGeometry(ARM_R * 1.15, 0.009, 4, 10).rotateX(Math.PI / 2).translate(0, y, 0))),
+  /** 바지: 허벅지보다 살짝 굵게 */
+  trouser: limbGeometry(LEG_R * 1.1, LEG_R * 1.0, THIGH),
+  /** 부츠: 정강이·발 (종아리까지) */
+  /** 부츠 (정강이 + 접힌 윗단) */
+  boot: mergeGeometries([limbGeometry(LEG_R * 1.02, LEG_R * 1.06, SHIN), new THREE.CylinderGeometry(LEG_R * 1.2, LEG_R * 1.12, 0.07, 10).translate(0, -0.04, 0)]),
+  foot: new THREE.SphereGeometry(0.105, 12, 9).scale(0.9, 0.62, 1.35).translate(0, -0.012, 0.045),
+};
+
+/** 병과별 소매 (bow = 궁병: 파란 소매 + 흰 토시, mail = 기병: 사슬, blue = 검병, linen = 창병: 흰 소매) */
+type SleeveKit = 'archer' | 'mail' | 'blue' | 'linen';
+const SLEEVE: Record<UnitClass, SleeveKit> = { archer: 'archer', cavalry: 'mail', sword: 'blue', spear: 'linen' };
+
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D): THREE.Mesh {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = true;
@@ -193,19 +283,34 @@ export class Stickman {
     readonly team: Team,
     readonly look?: UnitLook,
     readonly variant = 0,
+    /** 정규군 병과 (제복 차이: 소매·투구·허리 장비) */
+    readonly kit: UnitClass = 'sword',
   ) {
     const body = Materials.body;
-    // (torsoMesh 는 아래에서 할당)
-    const tm = teamMaterial(team);
+    const her = HERALDRY[team];
+    const peasant = look === 'peasant';
+    const regular = !peasant;
+    const sleeve = SLEEVE[kit];
 
     this.body = joint('body', this.root);
     this.pelvis = joint('pelvis', this.body, 0, PELVIS_HEIGHT, 0);
 
     // 몸통 (squash & stretch 대상) + 팀 색 허리띠
     this.torso = joint('torso', this.pelvis, 0, 0, 0);
-    this.torsoMesh = part(G.torso, body, this.torso);
-    part(G.belt, tm, this.torsoMesh).position.y = 0.04;
-    const peasant = look === 'peasant';
+    // 정규군: 몸통 자리에 팀 색 타바드를 바로 그림 (옷 밑 몸통은 그리지 않음)
+    this.torsoMesh = regular ? tinted(part(UG.tabard, Materials.tint, this.torso), her.main) : part(G.torso, body, this.torso);
+    if (peasant) tinted(part(G.belt, Materials.tint, this.torsoMesh), her.main).position.y = 0.04;
+    if (regular) {
+      // 진한 아랫단 + 가죽 허리띠·버클 + 가슴 문장
+      tinted(detail(part(UG.hem, Materials.tint, this.torsoMesh)), her.dark).position.y = -0.205;
+      if (kit === 'archer') {
+        // 궁병: 타바드 위 짧은 사슬 조끼
+        part(UG.vest, Materials.mail, this.torsoMesh);
+      }
+      part(UG.belt, Materials.leather, this.torsoMesh).position.y = 0.035;
+      detail(part(UG.buckle, Materials.brass, this.torsoMesh)).position.set(0, 0.035, 0.245 * TABARD_Z + 0.02);
+      detail(part((kit === 'archer' ? UG.emblemVest : UG.emblem)[her.emblem], emblemMaterial, this.torsoMesh));
+    }
     if (peasant) {
       // 소매 없는 튜닉 (파랑 / 갈색) + 목 테두리 + 앞여밈 끈 + 밧줄 허리띠 + 등에 덧댄 천
       part(PG.tunic, variant ? Materials.clothBrown : Materials.clothBlue, this.torsoMesh);
@@ -232,24 +337,46 @@ export class Stickman {
       hat.rotation.z = variant ? 0.06 : -0.05;
       part(PG.hatBrim, Materials.straw, hat).position.y = -0.005;
       part(PG.hatCrown, Materials.strawDark, hat).position.y = 0.03;
-      part(PG.hatBand, tm, hat).position.y = 0.045;
+      tinted(part(PG.hatBand, Materials.tint, hat), her.main).position.y = 0.045;
     } else {
-      const band = part(G.band, tm, this.head);
-      band.position.y = HEAD_R * 0.3;
-      band.rotation.x = -0.15;
+      // 둥근 철 투구 (이마 위까지 덮음) + 테두리 + 솔기, 기병은 코 보호대
+      const helm = joint('helm', this.head, 0, HEAD_R * 0.05, -0.005);
+      helm.rotation.x = -0.12;
+      part(kit === 'cavalry' ? UG.helmNasal : UG.helm, Materials.helmet, helm);
     }
 
     // 팔: 어깨 구체로 몸통과 이음매를 메움
     this.shoulderL = joint('shoulderL', this.torso, SHOULDER_W, SHOULDER_Y, 0);
     this.shoulderR = joint('shoulderR', this.torso, -SHOULDER_W, SHOULDER_Y, 0);
-    part(G.shoulderBall, body, this.shoulderL);
-    part(G.shoulderBall, body, this.shoulderR);
-    part(G.upperArm, body, this.shoulderL);
-    part(G.upperArm, body, this.shoulderR);
     this.elbowL = joint('elbowL', this.shoulderL, 0, -UPPER_ARM, 0);
     this.elbowR = joint('elbowR', this.shoulderR, 0, -UPPER_ARM, 0);
-    part(G.forearm, body, this.elbowL);
-    part(G.forearm, body, this.elbowR);
+    if (peasant) {
+      part(G.shoulderBall, body, this.shoulderL);
+      part(G.shoulderBall, body, this.shoulderR);
+      part(G.upperArm, body, this.shoulderL);
+      part(G.upperArm, body, this.shoulderR);
+      part(G.forearm, body, this.elbowL);
+      part(G.forearm, body, this.elbowR);
+    }
+    if (regular) {
+      // 소매 (맨팔 대신): 궁병 = 파란 소매 + 팔뚝 흰 토시, 기병 = 사슬, 검병 = 파란 천, 창병 = 흰 아마천 + 가죽 토시
+      const upMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : Materials.tint;
+      const foreMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : sleeve === 'archer' ? Materials.wrap : Materials.tint;
+      for (const [sh, el] of [[this.shoulderL, this.elbowL], [this.shoulderR, this.elbowR]] as const) {
+        const cap = part(UG.sleeveCap, upMat, sh);
+        const up = part(UG.sleeveUpper, upMat, sh);
+        if (upMat === Materials.tint) {
+          tinted(cap, her.main);
+          tinted(up, her.main);
+        }
+        const fo = part(UG.sleeveFore, foreMat, el);
+        if (foreMat === Materials.tint) tinted(fo, her.main);
+        if (sleeve === 'archer') {
+          detail(part(UG.wrapBands, Materials.bootRegDark, el));
+        }
+        if (sleeve === 'linen') detail(part(PG.cuff, Materials.leather, el)).position.y = -FOREARM + 0.04;
+      }
+    }
     if (peasant) {
       // 손목 가죽 토시
       for (const e of [this.elbowL, this.elbowR]) part(PG.cuff, Materials.leather, e).position.y = -FOREARM + 0.03;
@@ -262,20 +389,37 @@ export class Stickman {
     // 다리: 짧고 굵게 (엉덩이 관절은 몸통 아랫부분 안쪽에 숨겨짐)
     this.hipL = joint('hipL', this.pelvis, HIP_W, -0.02, 0);
     this.hipR = joint('hipR', this.pelvis, -HIP_W, -0.02, 0);
-    // 농민: 회색 바지 + 무릎 아래 갈색 장화
-    const legMat = peasant ? Materials.trousers : body;
-    const bootMat = peasant ? Materials.boot : body;
-    part(G.thigh, legMat, this.hipL);
-    part(G.thigh, legMat, this.hipR);
+    // 농민: 회색 바지 + 무릎 아래 갈색 장화 / 정규군: 올리브 바지 + 종아리까지 가죽 부츠
+    const legMat = peasant ? Materials.trousers : Materials.olive;
+    const bootMat = peasant ? Materials.boot : Materials.bootReg;
+    const thighG = regular ? UG.trouser : G.thigh;
+    const shinG = regular ? UG.boot : G.shin;
+    const footG = regular ? UG.foot : G.foot;
+    part(thighG, legMat, this.hipL);
+    part(thighG, legMat, this.hipR);
     this.kneeL = joint('kneeL', this.hipL, 0, -THIGH, 0);
     this.kneeR = joint('kneeR', this.hipR, 0, -THIGH, 0);
-    part(G.shin, bootMat, this.kneeL);
-    part(G.shin, bootMat, this.kneeR);
-    if (peasant) for (const k of [this.kneeL, this.kneeR]) part(PG.bootTop, Materials.bootDark, k).position.y = -0.05;
+    part(shinG, bootMat, this.kneeL);
+    part(shinG, bootMat, this.kneeR);
+    for (const k of [this.kneeL, this.kneeR]) {
+      if (peasant) part(PG.bootTop, Materials.bootDark, k).position.y = -0.05;
+    }
     const footL = joint('footL', this.kneeL, 0, -SHIN - 0.03, 0);
     const footR = joint('footR', this.kneeR, 0, -SHIN - 0.03, 0);
-    part(G.foot, bootMat, footL);
-    part(G.foot, bootMat, footR);
+    part(footG, bootMat, footL);
+    part(footG, bootMat, footR);
+
+    // 궁병: 오른쪽 엉덩이 뒤 화살통 + 왼쪽 허리 단검 칼집
+    if (regular && kit === 'archer') {
+      const q = createQuiver();
+      q.position.set(-0.2, 0.08, -0.14);
+      q.rotation.set(-0.25, 0, 0.3);
+      this.torso.add(q);
+      const sh = createSheath();
+      sh.position.set(0.235, -0.07, 0.06);
+      sh.rotation.set(0.35, 0, 0.12);
+      this.torso.add(sh);
+    }
     this.footL = footL;
     this.footR = footR;
   }

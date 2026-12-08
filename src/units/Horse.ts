@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { Team, teamMaterial, Materials } from './Materials';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { Team, Materials, tinted, detail } from './Materials';
+import { HERALDRY } from './Heraldry';
 
 /**
  * 말 리그 — 졸라맨과 같은 둥근 마네킹 스타일.
@@ -19,8 +21,10 @@ export const HORSE_BODY_Y = 1.12;
 export const SADDLE_LIFT = 0.97;
 
 export const HorseMaterials = {
-  coat: new THREE.MeshStandardMaterial({ color: 0xe4ddd0, roughness: 0.8 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x6f6256, roughness: 0.85 }),
+  /** 갈색 털 · 짙은 갈기/꼬리 · 발굽 */
+  coat: new THREE.MeshStandardMaterial({ color: 0x6e4529, roughness: 0.72 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.9 }),
+  hoof: new THREE.MeshStandardMaterial({ color: 0x3a332d, roughness: 0.7 }),
 };
 
 /** 말 포즈 (라디안, 다리 +가 앞으로) */
@@ -211,17 +215,27 @@ const HG = {
   chest: new THREE.SphereGeometry(0.31, 14, 10).scale(0.9, 1, 1),
   rump: new THREE.SphereGeometry(0.33, 14, 10).scale(0.95, 1, 1),
   neck: new THREE.CapsuleGeometry(0.15, 0.5, 4, 10).translate(0, 0.38, 0),
-  mane: new THREE.BoxGeometry(0.05, 0.6, 0.1).translate(0, 0.42, -0.13),
+  mane: new THREE.BoxGeometry(0.07, 0.66, 0.13).translate(0, 0.4, -0.13),
   head: new THREE.CapsuleGeometry(0.12, 0.34, 4, 10).rotateX(Math.PI / 2).translate(0, 0, 0.2),
   ear: new THREE.ConeGeometry(0.035, 0.12, 5),
-  tail: new THREE.CapsuleGeometry(0.06, 0.42, 3, 8).translate(0, -0.26, 0),
+  tail: new THREE.CapsuleGeometry(0.075, 0.5, 3, 8).scale(1, 1, 0.7).translate(0, -0.3, 0),
   upper: limb(0.1, 0.075, UPPER),
   lower: limb(0.058, 0.062, LOWER),
   hoof: new THREE.CylinderGeometry(0.07, 0.08, 0.09, 10),
   cloth: new THREE.BoxGeometry(0.74, 0.035, 0.66),
-  clothSide: new THREE.BoxGeometry(0.03, 0.3, 0.62),
-  saddle: new THREE.BoxGeometry(0.4, 0.09, 0.44),
-  pommel: new THREE.BoxGeometry(0.22, 0.09, 0.06),
+  clothSide: new THREE.BoxGeometry(0.03, 0.34, 0.62),
+  /** 안장 천 가장자리 진한 테두리 (옆판보다 조금 크게, 바깥쪽 얇은 판) */
+  clothTrim: new THREE.BoxGeometry(0.024, 0.39, 0.68),
+  /** 가죽 마구 한 메시: 안장(앞뒤 턱) + 배띠 + 가슴 가죽끈 */
+  tack: mergeGeometries([
+    new THREE.BoxGeometry(0.4, 0.1, 0.46).translate(0, 0.385, -0.04),
+    new THREE.BoxGeometry(0.22, 0.12, 0.07).translate(0, 0.45, 0.17),
+    new THREE.BoxGeometry(0.3, 0.1, 0.06).translate(0, 0.44, -0.25),
+    new THREE.TorusGeometry(0.36, 0.022, 4, 18, Math.PI).rotateZ(Math.PI).translate(0, 0, 0.12),
+    new THREE.TorusGeometry(0.34, 0.022, 4, 16, Math.PI).rotateX(Math.PI / 2).translate(0, 0.02, 0.5),
+  ]),
+  /** 가슴끈 쇠 장식 3개 */
+  studs: mergeGeometries([-0.5, 0, 0.5].map((a) => new THREE.SphereGeometry(0.025, 6, 4).translate(Math.sin(a) * 0.35, 0.02, 0.5 + Math.cos(a) * 0.35))),
 };
 
 function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) {
@@ -252,17 +266,21 @@ export class HorseRig {
   constructor(team: Team) {
     const coat = HorseMaterials.coat;
     const dark = HorseMaterials.dark;
-    const tm = teamMaterial(team);
+    const her = HERALDRY[team];
+    const tint = Materials.tint;
     this.body = joint(this.root, 0, HORSE_BODY_Y, 0);
     mesh(HG.barrel, coat, this.body);
     mesh(HG.chest, coat, this.body, 0, 0.04, 0.5);
     mesh(HG.rump, coat, this.body, 0, 0.03, -0.46);
-    // 안장
-    mesh(HG.cloth, tm, this.body, 0, 0.33, -0.02);
-    mesh(HG.clothSide, tm, this.body, 0.31, 0.2, -0.02).rotation.z = 0.25;
-    mesh(HG.clothSide, tm, this.body, -0.31, 0.2, -0.02).rotation.z = -0.25;
-    mesh(HG.saddle, Materials.leather, this.body, 0, 0.38, -0.04);
-    mesh(HG.pommel, Materials.leather, this.body, 0, 0.44, 0.17);
+    // 안장 아래 팀 색 천 (가장자리 진한 테두리) + 갈색 가죽 안장
+    tinted(mesh(HG.cloth, tint, this.body, 0, 0.33, -0.02), her.main);
+    for (const s of [1, -1]) {
+      tinted(mesh(HG.clothSide, tint, this.body, s * 0.275, 0.17, -0.02), her.main).rotation.z = s * 0.3;
+      tinted(mesh(HG.clothTrim, tint, this.body, s * 0.265, 0.165, -0.02), her.dark).rotation.z = s * 0.3;
+    }
+    // 안장·배띠·가슴 가죽끈 (쇠 장식)
+    mesh(HG.tack, Materials.leather, this.body);
+    detail(mesh(HG.studs, Materials.steel, this.body));
     // 목/머리
     this.neck = joint(this.body, 0, 0.16, 0.62);
     mesh(HG.neck, coat, this.neck);
@@ -289,7 +307,7 @@ export class HorseRig {
       mesh(HG.upper, coat, hip);
       const knee = joint(hip, 0, -UPPER, 0);
       mesh(HG.lower, coat, knee);
-      mesh(HG.hoof, dark, knee, 0, -LOWER - 0.03, 0);
+      mesh(HG.hoof, HorseMaterials.hoof, knee, 0, -LOWER - 0.03, 0);
       this.hips[k] = hip;
       this.knees[k] = knee;
     }

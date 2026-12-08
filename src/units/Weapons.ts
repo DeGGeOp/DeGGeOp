@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { Materials, Team, teamMaterial } from './Materials';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { detail, Materials, Team, tinted } from './Materials';
+import { emblemMaterial, HERALDRY, mapUvToCell } from './Heraldry';
 
 /**
  * 무기 모델 (기본 도형 조합).
@@ -54,18 +56,49 @@ export function createDagger(): THREE.Group {
   return g;
 }
 
-/** 둥근 방패: 팀 색 앞면 + 쇠 테두리 + 중앙 돌기. 앞면 법선은 +X */
+/** 연 모양(카이트) 방패 외곽선: 위는 둥근 아치, 아래는 뾰족 (XY 평면, 세로 0.92m) */
+function kiteShape(k = 1) {
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.25 * k, 0.27 * k);
+  sh.quadraticCurveTo(0, 0.42 * k, 0.25 * k, 0.27 * k);
+  sh.lineTo(0.25 * k, 0.1 * k);
+  sh.quadraticCurveTo(0.235 * k, -0.22 * k, 0, -0.5 * k);
+  sh.quadraticCurveTo(-0.235 * k, -0.22 * k, -0.25 * k, 0.1 * k);
+  sh.closePath();
+  return sh;
+}
+
+const KITE = (() => {
+  const face = new THREE.ExtrudeGeometry(kiteShape(), { depth: 0.03, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, -0.01);
+  const rim = new THREE.ExtrudeGeometry(kiteShape(1.07), { depth: 0.032, bevelEnabled: false, curveSegments: 8 }).translate(0, 0, -0.02);
+  // 물결무늬 데칼: 방패 모양 그대로, UV 를 아틀라스 3번 칸에 맞춤
+  const deco = new THREE.ShapeGeometry(kiteShape(0.97), 8);
+  const pos = deco.attributes.position;
+  const uv = deco.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + 0.25) / 0.5, (pos.getY(i) + 0.5) / 0.92);
+  mapUvToCell(deco, 3, 0);
+  deco.translate(0, 0, 0.022);
+  const boss = new THREE.SphereGeometry(0.06, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2);
+  return { face, rim, deco, boss };
+})();
+
+/**
+ * 연 모양 방패: 팀 색 면(인스턴스 컬러) + 어두운 가죽 테두리 + 흰 물결무늬 + 쇠 돌기.
+ * 앞면 법선은 +X (왼팔 바깥), 뾰족한 끝은 팔을 앞으로 들었을 때 아래로.
+ */
 export function createShield(team: Team): THREE.Group {
   const g = new THREE.Group();
   g.name = 'shield';
-  const face = mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.04, 20), teamMaterial(team));
-  face.rotation.z = Math.PI / 2;
-  const rim = mesh(new THREE.TorusGeometry(0.34, 0.022, 6, 24), Materials.steel);
-  rim.rotation.y = Math.PI / 2;
-  const boss = mesh(new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), Materials.steel);
-  boss.rotation.z = -Math.PI / 2;
-  boss.position.x = 0.02;
-  g.add(face, rim, boss);
+  const k = new THREE.Group();
+  k.rotation.y = Math.PI / 2; // 방패 앞(+Z) → 팔 바깥(+X)
+  g.rotation.x = 1.15; // 긴 축을 팔뚝과 엇갈리게 (앞으로 든 팔에선 거의 세로)
+  g.add(k);
+  k.add(tinted(mesh(KITE.face, Materials.tint), HERALDRY[team].main));
+  k.add(mesh(KITE.rim, Materials.bootRegDark));
+  k.add(detail(mesh(KITE.deco, emblemMaterial)));
+  const boss = mesh(KITE.boss, Materials.steel);
+  boss.position.set(0, 0.06, 0.02);
+  k.add(boss);
   return g;
 }
 
@@ -97,8 +130,7 @@ export function createLance(team: Team): THREE.Group {
   const vamplate = mesh(new THREE.ConeGeometry(0.11, 0.2, 10, 1, true), Materials.steel);
   vamplate.rotation.x = Math.PI;
   vamplate.position.y = -0.12;
-  const pennant = mesh(new THREE.PlaneGeometry(0.22, 0.32), teamMaterial(team));
-  (pennant.material as THREE.Material).side = THREE.DoubleSide;
+  const pennant = tinted(mesh(new THREE.PlaneGeometry(0.22, 0.32), Materials.tint), HERALDRY[team].main);
   pennant.position.set(0, -len * 0.3 - len / 2 + 0.25, 0.16);
   pennant.rotation.y = Math.PI / 2;
   g.add(shaft, tip, vamplate, pennant);
@@ -110,12 +142,12 @@ export function createBow(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'bow';
   const halfLen = 0.6; // 활 끝까지 세로 길이의 절반
-  const depth = 0.22; // 손잡이 대비 활 끝이 뒤로 휘는 정도
+  const depth = 0.26; // 손잡이 대비 활 끝이 뒤로 휘는 정도
   const pts: THREE.Vector3[] = [];
   for (let i = 0; i <= 12; i++) {
     const t = i / 12 * 2 - 1; // -1..1
-    // 끝으로 갈수록 뒤로(-Z) 휘고, 끝부분은 살짝 앞으로 젖힘(리커브 느낌)
-    const z = -depth * t * t + 0.05 * Math.pow(Math.abs(t), 6);
+    // 리커브: 끝으로 갈수록 뒤로(-Z) 휘다가 끝부분은 앞으로 젖혀져 평평해짐
+    const z = -depth * t * t + 0.12 * Math.pow(t, 4);
     pts.push(new THREE.Vector3(0, t * halfLen, z));
   }
   const curve = new THREE.CatmullRomCurve3(pts);
@@ -123,8 +155,15 @@ export function createBow(): THREE.Group {
   const endZ = pts[0].z;
   const str = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, halfLen * 2, 3), Materials.string);
   str.position.z = endZ;
-  const grip = mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.12, 6), Materials.leather);
+  // 손잡이·활대에 감은 흰 천
+  const grip = mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.14, 6), Materials.wrap);
   g.add(arc, str, grip);
+  for (const t of [-0.55, 0.55]) {
+    const w = detail(mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 5), Materials.wrap));
+    const p = curve.getPoint((t + 1) / 2);
+    w.position.copy(p);
+    g.add(w);
+  }
   return g;
 }
 
@@ -187,5 +226,41 @@ export function createAxe(): THREE.Group {
   const edge = mesh(new THREE.BoxGeometry(0.03, 0.025, 0.2), Materials.iron);
   edge.position.set(0.18, 0, 0.52);
   g.add(handle, head, edge);
+  return g;
+}
+
+// ---------------------------------------------------------------------------
+// 허리에 차는 장비 (궁병)
+// ---------------------------------------------------------------------------
+
+/** 화살통 지오메트리: 가죽 통 + 테두리 (한 메시) / 삐져나온 깃 4개 (한 메시) */
+const QUIVER = {
+  tube: mergeGeometries([
+    new THREE.CylinderGeometry(0.06, 0.05, 0.44, 8),
+    new THREE.TorusGeometry(0.06, 0.012, 4, 10).rotateX(Math.PI / 2).translate(0, 0.2, 0),
+  ]),
+  fletch: mergeGeometries(
+    [0, 1, 2, 3].map((i) => {
+      const a = (i / 4) * Math.PI * 2;
+      return new THREE.BoxGeometry(0.008, 0.11, 0.035).rotateY(a).translate(Math.cos(a) * 0.025, 0.27, Math.sin(a) * 0.025);
+    }),
+  ),
+  sheath: mergeGeometries([new THREE.BoxGeometry(0.045, 0.22, 0.026), new THREE.CylinderGeometry(0.016, 0.016, 0.09, 5).translate(0, 0.15, 0)]),
+};
+
+/** 화살통: 가죽 통 + 위로 삐져나온 깃 (통 축 = 로컬 Y) */
+export function createQuiver(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'quiver';
+  g.add(mesh(QUIVER.tube, Materials.leather));
+  g.add(detail(mesh(QUIVER.fletch, Materials.linen)));
+  return g;
+}
+
+/** 단검 칼집 (허리 왼쪽): 가죽 칼집 + 손잡이 */
+export function createSheath(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'sheath';
+  g.add(mesh(QUIVER.sheath, Materials.leather));
   return g;
 }

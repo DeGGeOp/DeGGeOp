@@ -20,7 +20,32 @@ export const Materials = {
   bootDark: new THREE.MeshStandardMaterial({ color: 0x6e4126, roughness: 0.85 }),
   patch: new THREE.MeshStandardMaterial({ color: 0xb59a6e, roughness: 0.95, side: THREE.DoubleSide }),
   iron: new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: 0.55, metalness: 0.5 }),
+  /**
+   * 팀 색 천 (흰 바탕 + 인스턴스 컬러): 튜닉·안장 천·깃발 천·방패 면 등.
+   * 메시의 userData.color 에 색을 넣으면 렌더러가 인스턴스 컬러로 칠함 → 팀마다 재질을 만들지 않음
+   */
+  tint: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, side: THREE.DoubleSide }),
+  /** 정규군 제복: 철 투구, 사슬 갑옷, 흰 아마천 소매, 올리브 바지, 갈색 가죽 부츠 */
+  helmet: new THREE.MeshStandardMaterial({ color: 0x9a9ea4, roughness: 0.32, metalness: 0.7 }),
+  mail: new THREE.MeshStandardMaterial({ color: 0x7e8289, roughness: 0.62, metalness: 0.45 }),
+  linen: new THREE.MeshStandardMaterial({ color: 0xebe5d6, roughness: 0.92 }),
+  wrap: new THREE.MeshStandardMaterial({ color: 0xd9d2c1, roughness: 0.95 }),
+  olive: new THREE.MeshStandardMaterial({ color: 0x4d5034, roughness: 0.92 }),
+  bootReg: new THREE.MeshStandardMaterial({ color: 0x74482a, roughness: 0.8 }),
+  bootRegDark: new THREE.MeshStandardMaterial({ color: 0x55331c, roughness: 0.8 }),
+  brass: new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.4, metalness: 0.7 }),
 };
+
+/** 인스턴스 컬러로 칠할 메시 표시 (Materials.tint 와 함께) */
+export function tinted<T extends THREE.Object3D>(o: T, color: number): T {
+  o.userData.color = color;
+  return o;
+}
+/** 멀리서 생략하는 작은 장식 표시 (문장·버클·토시 띠 등) */
+export function detail<T extends THREE.Object3D>(o: T): T {
+  o.userData.lod = true;
+  return o;
+}
 
 export type Team = 'blue' | 'red';
 

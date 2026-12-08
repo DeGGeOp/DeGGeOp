@@ -34,6 +34,8 @@ export interface TestPreset extends BattleSetup {
   order: number;
   /** 한 줄 설명 */
   desc: string;
+  /** 외형 확인용: 서로 찾지 않음 (사격·교전 없음) */
+  peaceful?: boolean;
   /** 시작할 때 켜 두는 디버그 표시 */
   debug?: DebugKey[];
   /**
