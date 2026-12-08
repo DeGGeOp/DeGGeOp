@@ -212,7 +212,7 @@ export class CommandPanel {
     const locked = live.some((u) => u.immobile);
     const hidden = live.every((u) => u.hidden);
     const key = [
-      this.expanded, this.collapsed, ab, abOn, Math.round(abP * 10), locked, hidden, ti.name, tMods.join(), live.map((u) => u.id).join(','),
+      this.expanded, first.stats.boosted, this.collapsed, ab, abOn, Math.round(abP * 10), locked, hidden, ti.name, tMods.join(), live.map((u) => u.id).join(','),
       Math.round(morale), ms.name, flank, count, Math.round(hp * 100), Math.round(stam), Math.round(horse), act, ammo, firing, mode, allRun,
       [...orders].join(), formedTxt,
     ].join('|');
@@ -228,7 +228,7 @@ export class CommandPanel {
     const stateTxt = allRout ? (ms.name === '붕괴' ? '붕괴 (이탈 중)' : '패주 중') : orders.size === 1 ? ORDER_NAMES[first.order] : '혼합';
     const sub = allRout ? '' : firing ? '사격 중' : formedTxt;
     const bar = (label: string, v: number, color: string, txt = '', extra = '') =>
-      `<div class="up-bar" ${extra}><label>${label}</label><i style="--v:${v.toFixed(0)}%;--c:${color}"></i>${txt ? `<em style="color:${color}">${txt}</em>` : ''}</div>`;
+      `<div class="up-bar" ${extra}><label>${label}</label><i style="--v:${Math.min(100, v).toFixed(0)}%;--c:${color}"></i>${txt ? `<em style="color:${color}">${txt}</em>` : ''}</div>`;
     // 상태 아이콘 줄
     const chips: string[] = [];
     chips.push(`<span title="${ti.name}${tMods.length ? ' · ' + tMods.join(' · ') : ''}">${ti.icon}</span>`);
@@ -246,12 +246,19 @@ export class CommandPanel {
       const vs = Object.entries(t.bonusVs)
         .map(([k, v]) => `${UNIT_TYPES[k as keyof typeof UNIT_TYPES].name} ×${v}`)
         .join(' · ');
+      // 테크 보너스는 초록색 (예: 공격 24 (+4))
+      const sx = first.stats;
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      const plus = (v: number, base: number) => (r1(v - base) > 0 ? ` <span class="up-bonus">(+${r1(v - base)})</span>` : '');
+      const pct = (m: number, inv = false) => (Math.round((m - 1) * 100) !== 0 ? ` <span class="up-bonus">(${inv ? '' : '+'}${Math.round((m - 1) * 100)}%)</span>` : '');
+      const dmg = t.damage * sx.damageMul;
       const rows = [
-        `공격 <b>${t.attack}</b> · 방어 <b>${t.defense}</b> · 피해 <b>${t.damage}</b>`,
+        `공격 <b>${r1(sx.attack)}</b>${plus(sx.attack, t.attack)} · 방어 <b>${r1(sx.defense)}</b>${plus(sx.defense, t.defense)} · 피해 <b>${r1(dmg)}</b>${plus(dmg, t.damage)}`,
+        `체력 <b>${r1(sx.hp)}</b>${plus(sx.hp, t.hp)}${sx.staminaMax > 100 ? ` · 기력 최대 <b>${r1(sx.staminaMax)}</b>${plus(sx.staminaMax, 100)} · 회복${pct(sx.staminaRecoverMul)} · 소모${pct(sx.staminaDrainMul, true)}` : ''}`,
         `사거리 <b>${t.reach}m</b> · 속도 <b>${t.walkSpeed}m/s</b>`,
         vs ? `상성: ${vs}` : '',
         first.isCavalry ? `돌격 배율 ×${CONFIG.cavalry.cavalryChargeMultiplier}${ab === 'wedge' ? ` · 쐐기대형 돌격 피해 +${Math.round(CONFIG.abilities.wedge.chargeDamage * 100)}%` : ''}` : '',
-        t.ranged ? `활: 사거리 ${t.ranged.range}m · 화살 피해 ${t.ranged.damage}` : '',
+        t.ranged ? `활: 사거리 ${t.ranged.range}m · 화살 피해 ${r1(t.ranged.damage * sx.damageMul)}${plus(t.ranged.damage * sx.damageMul, t.ranged.damage)}` : '',
         horse >= 0 ? `말 기력: <b style="color:${hst.color}">${hst.name}</b>` : '',
         `지형 ${ti.icon} ${ti.name}${tMods.length ? ': ' + tMods.join(' · ') : ''}`,
         act ? `${act} · 효율 ${Math.round(st.efficiency * 100)}%` : '',

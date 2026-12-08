@@ -107,6 +107,7 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
         <div class="cu-sec cu-opts"><h4>옵션</h4>
           <div class="cu-opt"><span>스태미나</span>${seg('stamina', [{ v: 'on', label: '켜기' }, { v: 'off', label: '끄기' }], cfg.stamina ? 'on' : 'off')}</div>
           <div class="cu-opt"><span>숲 은폐</span>${seg('conceal', [{ v: 'on', label: '켜기' }, { v: 'off', label: '끄기' }], cfg.conceal ? 'on' : 'off')}</div>
+          <div class="cu-opt"><span>테크 적용 <small>(아군만)</small></span>${seg('tech', [{ v: 'on', label: '켜기' }, { v: 'off', label: '끄기' }], cfg.tech ? 'on' : 'off')}</div>
           <div class="cu-opt"><span>제한 시간</span>${seg('limit', [{ v: 0, label: '없음' }, { v: 5, label: '5분' }, { v: 10, label: '10분' }], cfg.timeLimit)}</div>
         </div>
         <div class="cu-sec"><h4>프리셋</h4>
@@ -191,6 +192,10 @@ export function customScreen(sc: Screens, initial: CustomConfig, h: { start: (cf
     });
     sc.on('[data-stamina]', (el) => {
       cfg.stamina = el.dataset.stamina === 'on';
+      render();
+    });
+    sc.on('[data-tech]', (el) => {
+      cfg.tech = el.dataset.tech === 'on';
       render();
     });
     sc.on('[data-conceal]', (el) => {

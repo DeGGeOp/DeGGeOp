@@ -244,7 +244,7 @@ export class Soldier {
     readonly team: Team,
     readonly type: UnitTypeConfig,
   ) {
-    this.hp = type.hp;
+    this.hp = unit.stats?.hp ?? type.hp;
     this.stance = type.weapon;
     this.weapon = type.weapon;
     this.ammo = type.ranged?.ammo ?? 0;

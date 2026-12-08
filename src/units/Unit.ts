@@ -12,6 +12,7 @@ import {
   formationFromCenter,
 } from './Formation';
 import { Team } from './Materials';
+import { StatBonus, UnitStats } from '../tech/StatModifier';
 import { Soldier } from './Soldier';
 import { tutorialMods } from '../tutorial/mods';
 
@@ -104,6 +105,8 @@ export class Unit {
   readonly id = nextId++;
   readonly type: UnitTypeConfig;
   readonly soldiers: Soldier[] = [];
+  /** 최종 기본 능력치 (config × 테크 보정, src/tech/StatModifier.ts) */
+  stats: UnitStats;
 
   order: OrderKind = 'hold';
   attackTarget: Unit | null = null;
@@ -270,6 +273,7 @@ export class Unit {
     size?: number,
   ) {
     this.type = UNIT_TYPES[typeId];
+    this.stats = new UnitStats(this.type);
     const n = clampSize(this.type, size ?? this.type.unitSize);
     this.size = n;
     this.baseCols = autoCols(n, this.type.formAspect);
@@ -292,6 +296,15 @@ export class Unit {
     return this.aliveCount > 0;
   }
 
+  /** 능력치 보정 적용 (전투 시작 전, 배치 직후). 체력·기력은 새 최대치로 채움 */
+  applyBonus(b: StatBonus) {
+    const old = this.stats;
+    this.stats = new UnitStats(this.type, b);
+    for (const s of this.soldiers) if (s.alive && s.hp >= old.hp) s.hp = this.stats.hp;
+    if (this.stamina >= old.staminaMax) this.stamina = this.stats.staminaMax;
+    if (this.horseStamina >= old.staminaMax) this.horseStamina = this.stats.staminaMax;
+  }
+
   get facing() {
     return this.formation.facing;
   }
@@ -304,7 +317,7 @@ export class Unit {
   hpRatio(): number {
     let hp = 0;
     for (const s of this.soldiers) if (s.alive) hp += s.hp;
-    return hp / (this.type.hp * this.size);
+    return hp / (this.stats.hp * this.size);
   }
 
   onSoldierDied(_s: Soldier) {
@@ -860,23 +873,24 @@ export class Unit {
     let d = 0;
     if (combat) d -= c.combatDrain * w;
     if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
-    d *= this.tStamina * tutorialMods.staminaDrain; // 지형·오르막 배율 (튜토리얼 배율은 평소 1)
+    const st0 = this.stats;
+    d *= this.tStamina * tutorialMods.staminaDrain * st0.staminaDrainMul; // 지형·오르막 배율 (튜토리얼 배율은 평소 1) × 테크
     // 회복: 숲 그늘에서 쉬면 +20%, 습지·여울 안에서는 -50%
     const tr = this.tRecover > 1 ? (isMoving || combat ? 1 : this.tRecover) : this.tRecover;
     const recov = (running ? c.recoverRunningRatio : isMoving ? c.recoverMovingRatio : 1) * tr;
-    if (!combat) d += c.recoverIdle * recov * tutorialMods.staminaRecover;
-    this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, 100);
+    if (!combat) d += c.recoverIdle * recov * tutorialMods.staminaRecover * st0.staminaRecoverMul;
+    this.stamina = THREE.MathUtils.clamp(this.stamina + d * dt, 0, st0.staminaMax);
 
     if (this.isCavalry) {
       const h = c.horse;
       let hd = 0;
       if (combat) hd -= h.combatDrain;
       if (isMoving) hd -= running ? h.runDrain : h.walkDrain;
-      hd *= this.tStamina;
-      if (!combat) hd += h.recoverIdle * recov;
-      this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, 100);
+      hd *= this.tStamina * st0.staminaDrainMul;
+      if (!combat) hd += h.recoverIdle * recov * st0.staminaRecoverMul;
+      this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, st0.staminaMax);
     }
-    if (tutorialMods.noStamina) this.stamina = this.horseStamina = 100;
+    if (tutorialMods.noStamina) this.stamina = this.horseStamina = st0.staminaMax;
 
     // 단계가 바뀌면 병사 애니메이션 속도·이동 속도 갱신
     const st = this.staminaStage;

@@ -9,6 +9,7 @@ import { CH5 } from '../tutorial/tactics/ch5';
 import { CH6 } from '../tutorial/tactics/ch6';
 import { fieldMap } from '../tutorial/tactics/maps';
 import type { AiDifficulty, BattleSetup } from './BattleSetup';
+import { ownedNodes } from '../tech/TechTree';
 import { autoPlacements, mirrorZone, PLAYER_ZONE } from './deploy';
 
 export type CustomMapId = 'plain' | 'hill' | 'river' | 'forest' | 'rocks' | 'random';
@@ -34,6 +35,8 @@ export interface CustomConfig {
   difficulty: AiDifficulty;
   stamina: boolean;
   conceal: boolean;
+  /** 테크트리 보정을 아군에 적용 */
+  tech: boolean;
   /** 제한 시간 (분, 0 = 없음) */
   timeLimit: 0 | 5 | 10;
 }
@@ -55,6 +58,7 @@ export function defaultCustom(): CustomConfig {
     difficulty: 'normal',
     stamina: true,
     conceal: true,
+    tech: true,
     timeLimit: 0,
   };
 }
@@ -152,6 +156,7 @@ export function customSetup(cfg: CustomConfig): BattleSetup {
     ai: { difficulty: cfg.difficulty, patience: cfg.difficulty === 'easy' ? 60 : 35 },
     options: { stamina: cfg.stamina, conceal: cfg.conceal, timeLimit: cfg.timeLimit * 60 },
     deploy: { zone },
+    tech: cfg.tech ? { player: ownedNodes() } : undefined,
   };
 }
 
@@ -195,6 +200,7 @@ function sanitize(c: Partial<CustomConfig>): CustomConfig {
     budget: Math.max(BUDGET_MIN, Math.min(BUDGET_MAX, Number(c.budget) || d.budget)),
     player: army(c.player) ?? d.player,
     enemy: army(c.enemy) ?? d.enemy,
+    tech: c.tech !== false,
     timeLimit: ([0, 5, 10] as const).includes(c.timeLimit as 0) ? c.timeLimit! : 0,
   };
 }

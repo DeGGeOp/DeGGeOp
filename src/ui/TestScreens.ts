@@ -4,12 +4,14 @@
  */
 import { DEBUG_KEYS, DebugKey, TEST_CATEGORIES, TestCategory, TestPreset } from '../battle/TestPreset';
 import type { Screens } from './Screens';
+import { addBonusMedals, loadTech, medals, resetAllTech } from '../tech/TechTree';
+import { MEDAL_ICON } from './TechScreen';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 let lastTab: TestCategory = 'cavalry';
 
-export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestPreset) => void; back: () => void }, tab: TestCategory = lastTab) {
+export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestPreset) => void; back: () => void; tech?: () => void }, tab: TestCategory = lastTab) {
   lastTab = tab;
   const cats = TEST_CATEGORIES.filter((c) => tests.some((t) => t.category === c.id));
   const list = tests.filter((t) => t.category === tab);
@@ -27,8 +29,23 @@ export function testMenu(sc: Screens, tests: TestPreset[], h: { start: (t: TestP
           </div>`,
         )
         .join('')}</div>
+      <div class="ts-tools">
+        <span>${MEDAL_ICON} 테크 테스트 · 보유 훈장 <b>${medals(loadTech())}</b></span>
+        <button class="sc-btn" data-a="medals">훈장 +10</button>
+        <button class="sc-btn" data-a="techReset">테크 전부 초기화</button>
+        ${h.tech ? '<button class="sc-btn" data-a="tech">테크트리</button>' : ''}
+      </div>
       <div class="sc-actions"><button class="sc-btn" data-a="back">뒤로</button></div>
     </div>`);
+  sc.on('[data-a=medals]', () => {
+    addBonusMedals(10);
+    testMenu(sc, tests, h, tab);
+  });
+  sc.on('[data-a=techReset]', () => {
+    resetAllTech();
+    testMenu(sc, tests, h, tab);
+  });
+  if (h.tech) sc.on('[data-a=tech]', h.tech);
   sc.on('[data-tab]', (el) => testMenu(sc, tests, h, el.dataset.tab as TestCategory));
   sc.on('[data-test]', (el) => {
     const t = tests.find((x) => x.id === el.dataset.test);

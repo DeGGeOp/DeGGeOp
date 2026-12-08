@@ -85,11 +85,11 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const dh = att.position.y - def.position.y;
   const attHigh = dh >= sc.meleeHighDiff || (dh > 0 && att.unit.highGround > 0) ? 1 + sc.highGroundBonus : 1;
   const defHigh = -dh >= sc.meleeHighDiff || (dh < 0 && def.unit.highGround > 0) ? 1 + sc.highGroundBonus : 1;
-  const attack = att.type.attack * atkEff * att.unit.moraleMul * attHigh * att.unit.ambushMul;
+  const attack = att.unit.stats.attack * atkEff * att.unit.moraleMul * attHigh * att.unit.ambushMul;
   // 상대가 공격 중이면 방어가 약해짐, 패주 중이면 거의 무방비
   // 지형 방어 배율 (습지 -10%, 여울 -20%)
   const defense =
-    def.type.defense * defEff * def.unit.moraleMul * def.tDefense * defHigh * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
+    def.unit.stats.defense * defEff * def.unit.moraleMul * def.tDefense * defHigh * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
   // 측면/후방 보너스
   const side = attackSide(def, att.position.x, att.position.z);
   const fl = CONFIG.flank;
@@ -114,7 +114,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   }
   const bonus = att.type.bonusVs[def.type.id] ?? 1;
   // 모멘텀 보너스: 1 + 가속계수 × (속도 / 최대 속도)
-  let dmg = att.type.damage * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * att.unit.ambushMul * def.unit.hitTakenMul * (1 + momK) * (0.85 + Math.random() * 0.3);
+  let dmg = att.type.damage * att.unit.stats.damageMul * bonus * sideDmg * (lying ? m.downedDamageMul : 1) * (clip.meta.damageMul ?? 1) * atkEff * att.unit.ambushMul * def.unit.hitTakenMul * (1 + momK) * (0.85 + Math.random() * 0.3);
   if (side !== 'front') def.unit.loseMorale(side === 'rear' ? CONFIG.morale.rearHit : CONFIG.morale.flankHit);
   // 창벽진 정면으로 달려든 돌격(모멘텀 공격): 피해 감소 + 막아 낸 만큼 반사 (기병 2배, 보병 1배)
   const wp = def.unit.wallP;

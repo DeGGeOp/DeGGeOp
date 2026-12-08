@@ -39,6 +39,9 @@ import { TESTS } from '../battle/tests';
 import { CustomConfig, customSetup, loadLastCustom, saveLastCustom } from '../battle/custom';
 import { testMenu, TestPanel } from '../ui/TestScreens';
 import { customScreen } from '../ui/CustomScreen';
+import { techScreen } from '../ui/TechScreen';
+import { awardStars, ownedNodes, syncEarned } from '../tech/TechTree';
+import { techBonus } from '../tech/StatModifier';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
@@ -140,6 +143,7 @@ export class Game {
   private custom: CustomConfig = loadLastCustom();
 
   constructor(container: HTMLElement) {
+    this.syncMedals();
     this.renderer = new Renderer(container);
     this.input = new Input(this.renderer.domElement);
     this.cam = new RtsCamera(window.innerWidth / window.innerHeight);
@@ -414,6 +418,7 @@ export class Game {
     const victory = r.result === 'win';
     const stars = r.stars();
     recordTactics(t.ch.id, victory, stars);
+    const medals = victory ? awardStars(`tactics:${t.ch.id}`, stars) : 0;
     const idx = TACTICS.findIndex((e) => e.chapter === t.ch);
     const next = TACTICS[idx + 1] ?? null;
     const res = {
@@ -423,6 +428,7 @@ export class Game {
       time: this.battle.time,
       enemyDown: r.ctx.enemy.filter(down).length,
       enemyTotal: r.ctx.enemy.length,
+      medals,
     };
     const ch = t.ch;
     this.clearBattle();
@@ -458,6 +464,7 @@ export class Game {
       tutorial: () => this.showTutorialMenu(),
       tactics: () => this.showTacticsMenu(),
       custom: () => this.showCustom(),
+      tech: () => this.showTech(() => this.showMainMenu()),
       tests: () => this.showTests(),
       settings: () => this.settingsMenu.show(),
       reset: () => {
@@ -475,10 +482,14 @@ export class Game {
     });
   }
 
-  private showRecruit(stage: StageDef) {
-    const prev = this.save.pending?.stage === stage.id ? this.save.pending.army : [];
+  private showRecruit(stage: StageDef, army?: ArmyEntry[]) {
+    const prev = army ?? (this.save.pending?.stage === stage.id ? this.save.pending.army : []);
     this.screens.recruit(stage, prev, {
       back: () => this.showIntro(stage),
+      tech: (cur) => {
+        const keep = cur.map((a) => ({ ...a }));
+        this.showTech(() => this.showRecruit(stage, keep), '모병으로 돌아가기');
+      },
       done: (army) => {
         this.save.pending = { stage: stage.id, army: army.map((a) => ({ ...a })) };
         writeSave(this.save);
@@ -523,13 +534,31 @@ export class Game {
   // 테스트 · 커스텀 배틀 (BattleSetup 공통)
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // 테크트리
+  // -------------------------------------------------------------------------
+
+  /** 테크트리 이전에 받은 별도 훈장으로 인정 (훈장 장부는 따로 저장 → 기록을 지워도 줄지 않음) */
+  private syncMedals() {
+    const rec: Record<string, number> = {};
+    for (const [id, r] of Object.entries(this.save.stages)) if (r.cleared) rec[`campaign:${id}`] = r.stars;
+    for (const [id, r] of Object.entries(loadTactics())) if (r.cleared) rec[`tactics:${id}`] = r.stars;
+    syncEarned(rec);
+  }
+
+  private showTech(back: () => void, backLabel?: string) {
+    this.setPhase('menu');
+    this.screens.hideBar();
+    techScreen(this.screens, { back, backLabel });
+  }
+
   private showTests() {
     this.clearBattle();
     this.restoreDebug();
     this.ensureMap(MAP_BORDER_FIELD);
     this.setPhase('menu');
     this.screens.hideBar();
-    testMenu(this.screens, TESTS, { start: (t) => this.startTest(t), back: () => this.showMainMenu() });
+    testMenu(this.screens, TESTS, { start: (t) => this.startTest(t), back: () => this.showMainMenu(), tech: () => this.showTech(() => this.showTests()) });
   }
 
   private startTest(t: TestPreset) {
@@ -685,7 +714,12 @@ export class Game {
     this.zone = stage ? stage.deployZone : FREE_ZONE;
     this.setPhase('deploy');
     for (const e of stage ? stage.enemies : []) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
-    for (const a of army) this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
+    // 캠페인: 아군에만 테크 적용 (적 테크는 나중에 StageDef 에 레벨을 두면 여기서 적용)
+    const tech = stage ? ownedNodes() : [];
+    for (const a of army) {
+      const u = this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
+      if (tech.length) u.applyBonus(techBonus(tech, a.type));
+    }
     this.autoDeploy();
     this.battle.peaceful = true;
     this.zoneMesh.show(this.zone);
@@ -853,7 +887,9 @@ export class Game {
     const stars = starsFor(this.victory, alive / Math.max(1, this.start0.blue));
     const stage = this.stage;
     let reward = 0;
+    let medals = 0;
     if (stage) {
+      if (this.victory) medals = awardStars(`campaign:${stage.id}`, stars);
       const rec = this.save.stages[stage.id] ?? { cleared: false, stars: 0, bestTime: 0, plays: 0 };
       rec.plays++;
       if (this.victory) {
@@ -867,7 +903,7 @@ export class Game {
       writeSave(this.save);
     }
     const run = this.run;
-    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars, reward, reason: run?.runner.reason, mine, theirs: res('red') };
+    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars, reward, reason: run?.runner.reason, medals, mine, theirs: res('red') };
     this.setPhase('result');
     this.screens.hideBar();
     if (run?.kind === 'custom' && run.cfg) {

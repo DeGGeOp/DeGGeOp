@@ -6,6 +6,9 @@ import type { ChapterDef } from '../tutorial/data';
 import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
 import type { TacticsProgress } from '../tutorial/tactics/progress';
 import { tacticsDiagram } from '../tutorial/tactics/diagram';
+import { loadTech, medals, ownedNodes } from '../tech/TechTree';
+import { techBonus, UnitStats } from '../tech/StatModifier';
+import { MEDAL_ICON } from './TechScreen';
 
 /**
  * 캠페인 화면들 (HTML 오버레이): 메인 메뉴 → 장 소개 → 모병 → (배치 막대) → (전투 막대) → 결과.
@@ -43,6 +46,8 @@ export interface BattleResult {
   reward: number;
   /** 결과 이유 (예: '시간 종료') */
   reason?: string;
+  /** 이번에 받은 훈장 (처음 달성한 별) */
+  medals?: number;
   mine: UnitResult[];
   theirs: UnitResult[];
 }
@@ -92,6 +97,7 @@ export class Screens {
       tutorial: () => void;
       tactics: () => void;
       custom: () => void;
+      tech: () => void;
       tests: () => void;
       settings: () => void;
       reset: () => void;
@@ -109,6 +115,7 @@ export class Screens {
         <div class="sc-col">
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
+          <button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} 훈장 ${medals(loadTech())}개 · 병과별 공격력·방어력·체력·기력</small></button>
           <button class="sc-btn" data-a="custom">커스텀 배틀 <small>맵·양측 군대·AI 난이도를 골라 자유롭게</small></button>
           <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
           <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파 · 화력 집중 · 망치와 모루 · 거짓 후퇴</small></button>
@@ -123,6 +130,7 @@ export class Screens {
     this.on('[data-a=campaign]', h.campaign);
     this.on('[data-a=resume]', h.resume);
     this.on('[data-a=custom]', h.custom);
+    this.on('[data-a=tech]', h.tech);
     this.on('[data-a=tests]', h.tests);
     this.on('[data-a=tutorial]', h.tutorial);
     this.on('[data-a=tactics]', h.tactics);
@@ -202,7 +210,7 @@ export class Screens {
   /** 장 결과: 승패 · 별 · 손실률, 패배 시 핵심 힌트 + [다시하기] */
   tacticsResult(
     ch: TacticsChapter,
-    r: { victory: boolean; stars: number; loss: number; time: number; enemyDown: number; enemyTotal: number },
+    r: { victory: boolean; stars: number; loss: number; time: number; enemyDown: number; enemyTotal: number; medals?: number },
     next: TacticsEntry | null,
     h: { retry: () => void; next?: () => void; list: () => void; menu: () => void },
   ) {
@@ -217,6 +225,7 @@ export class Screens {
           <span>아군 손실 <b>${Math.round(r.loss * 100)}%</b></span>
           <span>무찌른 적 <b>${r.enemyDown}</b>/${r.enemyTotal}부대</span>
           <span>전투 시간 <b>${mm}:${ss}</b></span>
+          ${r.medals ? `<span>${MEDAL_ICON} 훈장 <b class="gold">+${r.medals}</b></span>` : ''}
         </div>
         ${r.victory ? `<p class="sc-sub">핵심: ${esc(ch.lesson)}${r.stars < 3 ? ' · 손실 30% 미만이면 ★★★' : ''}</p>` : ''}
         <div class="sc-actions">
@@ -296,7 +305,7 @@ export class Screens {
     this.on('[data-a=next]', h.next);
   }
 
-  recruit(stage: StageDef, initial: ArmyEntry[], h: { done: (army: ArmyEntry[]) => void; back: () => void }) {
+  recruit(stage: StageDef, initial: ArmyEntry[], h: { done: (army: ArmyEntry[]) => void; back: () => void; tech?: (army: ArmyEntry[]) => void }) {
     const army = initial.map((a) => ({ ...a }));
     /** 인원을 고치는 중인 부대 (내 군대 목록 번호) */
     let sel = army.length ? army.length - 1 : -1;
@@ -348,6 +357,7 @@ export class Screens {
       const full = army.length >= stage.maxUnits;
       const u = sel >= 0 ? army[sel] : null;
       const ut = u ? UNIT_TYPES[u.type] : null;
+      const owned = ownedNodes();
       this.show(`
         <div class="sc-panel sc-recruit">
           <h2>모병 <small>${esc(stage.title)}</small></h2>
@@ -363,7 +373,12 @@ export class Screens {
             return `<button class="sc-card" data-add="${t}" ${can ? '' : 'disabled'}>
               <div class="sc-card-h">${unitIcon(t, 30)}<b>${c.name}</b><span class="gold">${unitCost(c, c.unitSize)}</span></div>
               <div class="sc-stats">
-                <span>체력 ${c.hp}</span><span>공격 ${c.attack}</span><span>방어 ${c.defense}</span><span>속도 ${c.walkSpeed}</span>
+                ${(() => {
+                  // 테크 보너스는 초록색 (예: 공격 46 (+4))
+                  const x = new UnitStats(c, techBonus(owned, t));
+                  const b = (v: number, base: number) => (Math.round(v - base) > 0 ? ` <i class="bonus">(+${Math.round(v - base)})</i>` : '');
+                  return `<span>체력 ${c.hp}${b(x.hp, c.hp)}</span><span>공격 ${c.attack}${b(x.attack, c.attack)}</span><span>방어 ${c.defense}${b(x.defense, c.defense)}</span><span>속도 ${c.walkSpeed}</span>`;
+                })()}
               </div>
               <p>${DESC[t]}</p>
               <em>+ 부대 추가 (기본 ${c.unitSize}명 · ${c.minSize}~${c.maxSize}명)</em>
@@ -403,6 +418,7 @@ export class Screens {
             .join('')}</div>
           <div class="sc-actions">
             <button class="sc-btn" data-a="back">뒤로</button>
+            ${h.tech ? `<button class="sc-btn" data-a="tech">테크트리 <small>${MEDAL_ICON} 훈장 ${medals(loadTech())}개</small></button>` : ''}
             <button class="sc-btn" data-a="clear" ${army.length ? '' : 'disabled'}>모두 해산</button>
             <button class="sc-btn primary" data-a="done" ${army.length ? '' : 'disabled'}>배치하러 가기 →</button>
           </div>
@@ -443,6 +459,7 @@ export class Screens {
       });
       this.on('[data-a=back]', h.back);
       this.on('[data-a=done]', () => h.done(army));
+      if (h.tech) this.on('[data-a=tech]', () => h.tech!(army));
       if (sel >= 0) refresh();
       this.root.scrollTop = scroll;
       if (focusEd) this.root.querySelector('.sc-editor')?.scrollIntoView({ block: 'nearest' });
@@ -476,6 +493,7 @@ export class Screens {
           <span>아군 생존 <b>${a.alive}</b>/${a.size}</span>
           <span>적 처치 <b>${b.size - b.alive}</b>/${b.size}</span>
           ${r.reward ? `<span>보상 <b class="gold">+${r.reward}</b></span>` : ''}
+          ${r.medals ? `<span>${MEDAL_ICON} 훈장 <b class="gold">+${r.medals}</b></span>` : ''}
         </div>
         <div class="sc-tables">
           <table><caption class="blue">아군</caption><tr><th>부대</th><th>생존</th><th>처치</th></tr>${r.mine.map(row).join('')}</table>

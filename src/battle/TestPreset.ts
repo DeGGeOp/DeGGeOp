@@ -6,12 +6,13 @@ import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import type { Unit } from '../units/Unit';
 import { BattleCtx, BattleSetup, down, nearestUnit, Placement } from './BattleSetup';
 
-export type TestCategory = 'cavalry' | 'ability' | 'terrain' | 'morale' | 'perf';
+export type TestCategory = 'cavalry' | 'ability' | 'terrain' | 'morale' | 'tech' | 'perf';
 export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
   { id: 'cavalry', label: '기병' },
   { id: 'ability', label: '특수능력' },
   { id: 'terrain', label: '지형' },
   { id: 'morale', label: '보병·사기' },
+  { id: 'tech', label: '테크' },
   { id: 'perf', label: '성능·사운드' },
 ];
 
@@ -39,6 +40,8 @@ export interface TestPreset extends BattleSetup {
    * 없으면 결과만 보고 (판정 없음).
    */
   expect?: (r: TestOutcome) => string | null;
+  /** sim:tests 판정: 여러 판의 아군 승률 목표 범위 (예: [0.8, 0.9]) — 한 판씩이 아니라 승률로 볼 때 */
+  winRate?: [number, number];
 }
 
 /** sim:tests 한 판 결과 */

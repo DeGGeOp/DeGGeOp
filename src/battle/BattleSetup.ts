@@ -5,6 +5,7 @@
  */
 import type { UnitTypeId } from '../core/config';
 import type { MapDef } from '../core/MapDef';
+import type { TeamTech } from '../tech/StatModifier';
 import type { Unit } from '../units/Unit';
 
 /** 부대 하나의 배치 */
@@ -82,6 +83,8 @@ export interface BattleSetup {
   ai?: AiSetup;
   options?: BattleOptions;
   deploy?: DeploySetup;
+  /** 테크 적용 (진영별 찍은 노드 id). 없으면 미적용 — 튜토리얼·전술 교본은 항상 없음 */
+  tech?: TeamTech;
 
   // --- 특수 스크립트 ---
   /** 매 스텝 (적 스크립트 등) */

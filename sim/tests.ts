@@ -41,15 +41,17 @@ for (const t of TESTS) {
     });
   }
   const fails = t.expect ? outs.map((o) => t.expect!(o)).filter((x): x is string => !!x) : [];
+  const wr = outs.filter((o) => o.result === 'win').length / outs.length;
+  if (t.winRate && (wr < t.winRate[0] || wr > t.winRate[1])) fails.push(`아군 승률 ${Math.round(wr * 100)}% (목표 ${t.winRate.map((v) => Math.round(v * 100)).join('~')}%)`);
   if (fails.length) ok = false;
   const avg = (f: (o: TestOutcome) => number) => outs.reduce((a, o) => a + f(o), 0) / outs.length;
   const res = (o: TestOutcome) => (o.result === 'win' ? '승' : o.result === 'lose' ? '패' : '끝까지');
-  const mark = !t.expect ? '🔸' : fails.length ? '❌' : '✅';
+  const mark = !t.expect && !t.winRate ? '🔸' : fails.length ? '❌' : '✅';
   console.log(
-    `  ${mark} ${t.title} — 아군 손실 ${Math.round(avg((o) => o.blueLoss) * 100)}% · 적 손실 ${Math.round(avg((o) => o.redLoss) * 100)}% · 평균 ${avg((o) => o.time).toFixed(0)}초 · 결과 ${outs.map(res).join('/')}`,
+    `  ${mark} ${t.title} — 아군 손실 ${Math.round(avg((o) => o.blueLoss) * 100)}% · 적 손실 ${Math.round(avg((o) => o.redLoss) * 100)}% · 평균 ${avg((o) => o.time).toFixed(0)}초 · 결과 ${outs.map(res).join('/')}` + (outs.length > 1 ? ` · 아군 승률 ${Math.round(wr * 100)}%` : ''),
   );
-  for (const o of outs) if (o.measure) console.log(`       ${o.measure}`);
-  if (fails.length) console.log(`       문제: ${[...new Set(fails)].join(', ')} (${fails.length}/${RUNS}판)`);
+  for (const o of outs.slice(0, 5)) if (o.measure) console.log(`       ${o.measure}`);
+  if (fails.length) console.log(`       문제: ${[...new Set(fails)].join(', ')} (${t.winRate ? '승률 판정' : `${fails.length}/${RUNS}판`})`);
 }
 console.log(`\n${ok ? '판정 있는 테스트 모두 통과' : '문제 있는 테스트 있음'} (🔸 = 판정 없이 결과만, ${((Date.now() - t0) / 1000).toFixed(0)}초)`);
 process.exitCode = ok ? 0 : 1;

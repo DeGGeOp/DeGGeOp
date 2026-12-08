@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "branches": [
+    {
+      "id": "spear",
+      "label": "창병",
+      "unitType": "spear"
+    },
+    {
+      "id": "sword",
+      "label": "검병",
+      "unitType": "sword"
+    },
+    {
+      "id": "archer",
+      "label": "궁병",
+      "unitType": "archer"
+    },
+    {
+      "id": "cavalry",
+      "label": "기병",
+      "unitType": "cavalry"
+    },
+    {
+      "id": "domestic",
+      "label": "내정",
+      "comingSoon": true
+    }
+  ],
+  "stats": {
+    "attack": {
+      "label": "공격력",
+      "icon": "sword",
+      "dir": "up"
+    },
+    "defense": {
+      "label": "방어력",
+      "icon": "shield",
+      "dir": "right"
+    },
+    "hp": {
+      "label": "체력",
+      "icon": "heart",
+      "dir": "down"
+    },
+    "stamina": {
+      "label": "기력",
+      "icon": "bolt",
+      "dir": "left"
+    }
+  },
+  "nodes": [
+    {"id":"spear.attack.1","branch":"spear","stat":"attack","level":1,"cost":1,"effects":{"attack":0.04},"requires":[]},
+    {"id":"spear.attack.2","branch":"spear","stat":"attack","level":2,"cost":2,"effects":{"attack":0.04},"requires":["spear.attack.1"]},
+    {"id":"spear.attack.3","branch":"spear","stat":"attack","level":3,"cost":3,"effects":{"attack":0.04},"requires":["spear.attack.2"]},
+    {"id":"spear.attack.4","branch":"spear","stat":"attack","level":4,"cost":4,"effects":{"attack":0.04},"requires":["spear.attack.3"]},
+    {"id":"spear.attack.5","branch":"spear","stat":"attack","level":5,"cost":5,"effects":{"attack":0.04},"requires":["spear.attack.4"]},
+    {"id":"spear.defense.1","branch":"spear","stat":"defense","level":1,"cost":1,"effects":{"defense":0.04},"requires":[]},
+    {"id":"spear.defense.2","branch":"spear","stat":"defense","level":2,"cost":2,"effects":{"defense":0.04},"requires":["spear.defense.1"]},
+    {"id":"spear.defense.3","branch":"spear","stat":"defense","level":3,"cost":3,"effects":{"defense":0.04},"requires":["spear.defense.2"]},
+    {"id":"spear.defense.4","branch":"spear","stat":"defense","level":4,"cost":4,"effects":{"defense":0.04},"requires":["spear.defense.3"]},
+    {"id":"spear.defense.5","branch":"spear","stat":"defense","level":5,"cost":5,"effects":{"defense":0.04},"requires":["spear.defense.4"]},
+    {"id":"spear.hp.1","branch":"spear","stat":"hp","level":1,"cost":1,"effects":{"hp":0.05},"requires":[]},
+    {"id":"spear.hp.2","branch":"spear","stat":"hp","level":2,"cost":2,"effects":{"hp":0.05},"requires":["spear.hp.1"]},
+    {"id":"spear.hp.3","branch":"spear","stat":"hp","level":3,"cost":3,"effects":{"hp":0.05},"requires":["spear.hp.2"]},
+    {"id":"spear.hp.4","branch":"spear","stat":"hp","level":4,"cost":4,"effects":{"hp":0.05},"requires":["spear.hp.3"]},
+    {"id":"spear.hp.5","branch":"spear","stat":"hp","level":5,"cost":5,"effects":{"hp":0.05},"requires":["spear.hp.4"]},
+    {"id":"spear.stamina.1","branch":"spear","stat":"stamina","level":1,"cost":1,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":[]},
+    {"id":"spear.stamina.2","branch":"spear","stat":"stamina","level":2,"cost":2,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["spear.stamina.1"]},
+    {"id":"spear.stamina.3","branch":"spear","stat":"stamina","level":3,"cost":3,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["spear.stamina.2"]},
+    {"id":"spear.stamina.4","branch":"spear","stat":"stamina","level":4,"cost":4,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["spear.stamina.3"]},
+    {"id":"spear.stamina.5","branch":"spear","stat":"stamina","level":5,"cost":5,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["spear.stamina.4"]},
+    {"id":"sword.attack.1","branch":"sword","stat":"attack","level":1,"cost":1,"effects":{"attack":0.04},"requires":[]},
+    {"id":"sword.attack.2","branch":"sword","stat":"attack","level":2,"cost":2,"effects":{"attack":0.04},"requires":["sword.attack.1"]},
+    {"id":"sword.attack.3","branch":"sword","stat":"attack","level":3,"cost":3,"effects":{"attack":0.04},"requires":["sword.attack.2"]},
+    {"id":"sword.attack.4","branch":"sword","stat":"attack","level":4,"cost":4,"effects":{"attack":0.04},"requires":["sword.attack.3"]},
+    {"id":"sword.attack.5","branch":"sword","stat":"attack","level":5,"cost":5,"effects":{"attack":0.04},"requires":["sword.attack.4"]},
+    {"id":"sword.defense.1","branch":"sword","stat":"defense","level":1,"cost":1,"effects":{"defense":0.04},"requires":[]},
+    {"id":"sword.defense.2","branch":"sword","stat":"defense","level":2,"cost":2,"effects":{"defense":0.04},"requires":["sword.defense.1"]},
+    {"id":"sword.defense.3","branch":"sword","stat":"defense","level":3,"cost":3,"effects":{"defense":0.04},"requires":["sword.defense.2"]},
+    {"id":"sword.defense.4","branch":"sword","stat":"defense","level":4,"cost":4,"effects":{"defense":0.04},"requires":["sword.defense.3"]},
+    {"id":"sword.defense.5","branch":"sword","stat":"defense","level":5,"cost":5,"effects":{"defense":0.04},"requires":["sword.defense.4"]},
+    {"id":"sword.hp.1","branch":"sword","stat":"hp","level":1,"cost":1,"effects":{"hp":0.05},"requires":[]},
+    {"id":"sword.hp.2","branch":"sword","stat":"hp","level":2,"cost":2,"effects":{"hp":0.05},"requires":["sword.hp.1"]},
+    {"id":"sword.hp.3","branch":"sword","stat":"hp","level":3,"cost":3,"effects":{"hp":0.05},"requires":["sword.hp.2"]},
+    {"id":"sword.hp.4","branch":"sword","stat":"hp","level":4,"cost":4,"effects":{"hp":0.05},"requires":["sword.hp.3"]},
+    {"id":"sword.hp.5","branch":"sword","stat":"hp","level":5,"cost":5,"effects":{"hp":0.05},"requires":["sword.hp.4"]},
+    {"id":"sword.stamina.1","branch":"sword","stat":"stamina","level":1,"cost":1,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":[]},
+    {"id":"sword.stamina.2","branch":"sword","stat":"stamina","level":2,"cost":2,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["sword.stamina.1"]},
+    {"id":"sword.stamina.3","branch":"sword","stat":"stamina","level":3,"cost":3,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["sword.stamina.2"]},
+    {"id":"sword.stamina.4","branch":"sword","stat":"stamina","level":4,"cost":4,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["sword.stamina.3"]},
+    {"id":"sword.stamina.5","branch":"sword","stat":"stamina","level":5,"cost":5,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["sword.stamina.4"]},
+    {"id":"archer.attack.1","branch":"archer","stat":"attack","level":1,"cost":1,"effects":{"attack":0.04},"requires":[]},
+    {"id":"archer.attack.2","branch":"archer","stat":"attack","level":2,"cost":2,"effects":{"attack":0.04},"requires":["archer.attack.1"]},
+    {"id":"archer.attack.3","branch":"archer","stat":"attack","level":3,"cost":3,"effects":{"attack":0.04},"requires":["archer.attack.2"]},
+    {"id":"archer.attack.4","branch":"archer","stat":"attack","level":4,"cost":4,"effects":{"attack":0.04},"requires":["archer.attack.3"]},
+    {"id":"archer.attack.5","branch":"archer","stat":"attack","level":5,"cost":5,"effects":{"attack":0.04},"requires":["archer.attack.4"]},
+    {"id":"archer.defense.1","branch":"archer","stat":"defense","level":1,"cost":1,"effects":{"defense":0.04},"requires":[]},
+    {"id":"archer.defense.2","branch":"archer","stat":"defense","level":2,"cost":2,"effects":{"defense":0.04},"requires":["archer.defense.1"]},
+    {"id":"archer.defense.3","branch":"archer","stat":"defense","level":3,"cost":3,"effects":{"defense":0.04},"requires":["archer.defense.2"]},
+    {"id":"archer.defense.4","branch":"archer","stat":"defense","level":4,"cost":4,"effects":{"defense":0.04},"requires":["archer.defense.3"]},
+    {"id":"archer.defense.5","branch":"archer","stat":"defense","level":5,"cost":5,"effects":{"defense":0.04},"requires":["archer.defense.4"]},
+    {"id":"archer.hp.1","branch":"archer","stat":"hp","level":1,"cost":1,"effects":{"hp":0.05},"requires":[]},
+    {"id":"archer.hp.2","branch":"archer","stat":"hp","level":2,"cost":2,"effects":{"hp":0.05},"requires":["archer.hp.1"]},
+    {"id":"archer.hp.3","branch":"archer","stat":"hp","level":3,"cost":3,"effects":{"hp":0.05},"requires":["archer.hp.2"]},
+    {"id":"archer.hp.4","branch":"archer","stat":"hp","level":4,"cost":4,"effects":{"hp":0.05},"requires":["archer.hp.3"]},
+    {"id":"archer.hp.5","branch":"archer","stat":"hp","level":5,"cost":5,"effects":{"hp":0.05},"requires":["archer.hp.4"]},
+    {"id":"archer.stamina.1","branch":"archer","stat":"stamina","level":1,"cost":1,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":[]},
+    {"id":"archer.stamina.2","branch":"archer","stat":"stamina","level":2,"cost":2,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["archer.stamina.1"]},
+    {"id":"archer.stamina.3","branch":"archer","stat":"stamina","level":3,"cost":3,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["archer.stamina.2"]},
+    {"id":"archer.stamina.4","branch":"archer","stat":"stamina","level":4,"cost":4,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["archer.stamina.3"]},
+    {"id":"archer.stamina.5","branch":"archer","stat":"stamina","level":5,"cost":5,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["archer.stamina.4"]},
+    {"id":"cavalry.attack.1","branch":"cavalry","stat":"attack","level":1,"cost":1,"effects":{"attack":0.04},"requires":[]},
+    {"id":"cavalry.attack.2","branch":"cavalry","stat":"attack","level":2,"cost":2,"effects":{"attack":0.04},"requires":["cavalry.attack.1"]},
+    {"id":"cavalry.attack.3","branch":"cavalry","stat":"attack","level":3,"cost":3,"effects":{"attack":0.04},"requires":["cavalry.attack.2"]},
+    {"id":"cavalry.attack.4","branch":"cavalry","stat":"attack","level":4,"cost":4,"effects":{"attack":0.04},"requires":["cavalry.attack.3"]},
+    {"id":"cavalry.attack.5","branch":"cavalry","stat":"attack","level":5,"cost":5,"effects":{"attack":0.04},"requires":["cavalry.attack.4"]},
+    {"id":"cavalry.defense.1","branch":"cavalry","stat":"defense","level":1,"cost":1,"effects":{"defense":0.04},"requires":[]},
+    {"id":"cavalry.defense.2","branch":"cavalry","stat":"defense","level":2,"cost":2,"effects":{"defense":0.04},"requires":["cavalry.defense.1"]},
+    {"id":"cavalry.defense.3","branch":"cavalry","stat":"defense","level":3,"cost":3,"effects":{"defense":0.04},"requires":["cavalry.defense.2"]},
+    {"id":"cavalry.defense.4","branch":"cavalry","stat":"defense","level":4,"cost":4,"effects":{"defense":0.04},"requires":["cavalry.defense.3"]},
+    {"id":"cavalry.defense.5","branch":"cavalry","stat":"defense","level":5,"cost":5,"effects":{"defense":0.04},"requires":["cavalry.defense.4"]},
+    {"id":"cavalry.hp.1","branch":"cavalry","stat":"hp","level":1,"cost":1,"effects":{"hp":0.05},"requires":[]},
+    {"id":"cavalry.hp.2","branch":"cavalry","stat":"hp","level":2,"cost":2,"effects":{"hp":0.05},"requires":["cavalry.hp.1"]},
+    {"id":"cavalry.hp.3","branch":"cavalry","stat":"hp","level":3,"cost":3,"effects":{"hp":0.05},"requires":["cavalry.hp.2"]},
+    {"id":"cavalry.hp.4","branch":"cavalry","stat":"hp","level":4,"cost":4,"effects":{"hp":0.05},"requires":["cavalry.hp.3"]},
+    {"id":"cavalry.hp.5","branch":"cavalry","stat":"hp","level":5,"cost":5,"effects":{"hp":0.05},"requires":["cavalry.hp.4"]},
+    {"id":"cavalry.stamina.1","branch":"cavalry","stat":"stamina","level":1,"cost":1,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":[]},
+    {"id":"cavalry.stamina.2","branch":"cavalry","stat":"stamina","level":2,"cost":2,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["cavalry.stamina.1"]},
+    {"id":"cavalry.stamina.3","branch":"cavalry","stat":"stamina","level":3,"cost":3,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["cavalry.stamina.2"]},
+    {"id":"cavalry.stamina.4","branch":"cavalry","stat":"stamina","level":4,"cost":4,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["cavalry.stamina.3"]},
+    {"id":"cavalry.stamina.5","branch":"cavalry","stat":"stamina","level":5,"cost":5,"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03},"requires":["cavalry.stamina.4"]}
+  ]
+}
