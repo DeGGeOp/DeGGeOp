@@ -36,6 +36,8 @@ export interface SoldierWorld {
   pickArrowTarget(s: Soldier, unit: Unit): Soldier | null;
   /** 화살 발사 */
   fireArrow(s: Soldier, target: Soldier, accuracy: number): void;
+  /** (x,z) 에서 r 안 가장 가까운 team 의 적 병사 */
+  nearestEnemy(x: number, z: number, r: number, team: Team): Soldier | null;
 }
 
 type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot' | 'down' | 'swap';
@@ -441,6 +443,17 @@ export class Soldier {
     return this.type.walkSpeed * (this.type.runMultiplier ?? CONFIG.movement.runMultiplier);
   }
 
+  /** 디버그: 이번 프레임 이동 판단 상태 이름 (병사 방향 디버그 표시·로그용) */
+  navState = '';
+  /** 적 앞 몸 방향 고정용: 가까운 적 (scanInterval 마다 다시 찾음) */
+  private nearFoe: Soldier | null = null;
+  private nearScanT = Math.random() * 0.2;
+  /** 보행 주기 진행 방향: 뒷걸음질이면 -1 (다리를 거꾸로 놀림) */
+  private gaitDir = 1;
+  /** 마지막 이동 방향 (멈추며 감속할 때 미끄러지는 방향 — 뒷걸음질 중이면 뒤로) */
+  private lastMoveX = 0;
+  private lastMoveZ = 0;
+
   /** 마지막으로 교전 자세였던 뒤 지난 시간 (방어 무시 '이동 중' 판정) */
   engageT = 99;
 
@@ -655,15 +668,36 @@ export class Soldier {
     let moveX = 0;
     let moveZ = 0;
     let face: number | null = null;
+    const fc = CONFIG.movement.facing;
+    // 가까운 적 (몸 방향 고정·바로 옆 위협 확인용, 보병만)
+    if (!this.mounted && !down) {
+      this.nearScanT -= dt;
+      if (this.nearScanT <= 0) {
+        this.nearScanT = fc.scanInterval * (0.8 + Math.random() * 0.4);
+        this.nearFoe = world.nearestEnemy(this.position.x, this.position.z, fc.lockDist, this.team);
+      }
+      if (this.nearFoe && !this.nearFoe.alive) this.nearFoe = null;
+      // 바로 옆·뒤에 붙은 적이 지금 목표보다 훨씬 가까우면 그쪽으로 (멀리 있는 목표만 보다 등을 찔리지 않게)
+      const f = this.nearFoe;
+      const t0 = this.target;
+      if (!fc.legacy && f && t0 && t0.alive && f !== t0 && !this.attacking && !this.unit.immobile && (this.unit.order !== 'attack' || f.unit === t0.unit)) {
+        const df = Math.hypot(f.position.x - this.position.x, f.position.z - this.position.z);
+        const dtg = Math.hypot(t0.position.x - this.position.x, t0.position.z - this.position.z);
+        if (df < this.reachTo(f) + 0.3 && dtg > df + fc.threatGap) this.target = f;
+      }
+    }
     const t = this.target;
     let inCombat = this.unit.engaged;
     /** 목표 지점까지 거리 (기병 회전 반경 감속 판단용) */
     let aimDist = Infinity;
 
+    this.navState = 'idle';
     if (down) {
       // 넘어진 동안: 아무것도 못 함
+      this.navState = 'down';
     } else if (t && t.alive) {
       inCombat = true;
+      this.navState = 'fight';
       // 누운 적은 몸통 쪽을 노림
       const dx = t.hitX - this.position.x;
       const dz = t.hitZ - this.position.z;
@@ -696,6 +730,7 @@ export class Soldier {
         if (Math.abs(da) > lim) face = gf + Math.sign(da) * lim;
       }
       if (wall && d > reach * 0.9 + this.pokeBonus) {
+        this.navState = 'wall';
         this.strafeT = 0;
         if (this.goal) {
           const gx = this.goal.x - this.position.x;
@@ -708,6 +743,7 @@ export class Soldier {
           }
         }
       } else if (d > reach * 0.9 + this.pokeBonus) {
+        this.navState = 'chase';
         desiredSpeed = this.goalSpeed;
         moveX = dx / d;
         moveZ = dz / d;
@@ -728,6 +764,7 @@ export class Soldier {
           : (t.lieAmount > 0.4 && pickDownAttack(this.stance)) || (pike ? pickPikeAttack() : pickAttack(this.stance));
         this.action.play(clip, rate);
         this.actionKind = 'attack';
+        this.navState = 'attack';
         this.attackTarget = t;
         this.attackMomentum = this.momentum;
         this.momentum = 0;
@@ -739,6 +776,7 @@ export class Soldier {
           this.strafeDir = Math.random() < 0.5 ? -1 : 1;
         }
         if (this.strafeT > 0) {
+          this.navState = 'strafe';
           this.strafeT -= dt;
           desiredSpeed = 0.7;
           // 상대를 바라본 채 옆으로
@@ -748,6 +786,7 @@ export class Soldier {
       }
     } else if (this.goal && !down && this.goalVel) {
       // 기병 대형 기동: 슬롯은 목표점일 뿐, 각자 느슨하게 따라감 (앞서거나 뒤처지며 흔들림)
+      this.navState = 'cav';
       const nc = CONFIG.cavalryNav;
       const gv = this.goalVel;
       const gvs = Math.hypot(gv.x, gv.z);
@@ -769,7 +808,7 @@ export class Soldier {
       const vx = gv.x + cx;
       const vz = gv.z + cz;
       const v = Math.hypot(vx, vz);
-      const dir = v > 0.05 ? Math.atan2(vx, vz) : gf;
+      const dir = v > CONFIG.movement.facing.minTurnSpeed ? Math.atan2(vx, vz) : gf;
       let da = dir - this.heading;
       da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
       const turnSpd = this.type.walkSpeed * nc.turnSpeed * (1 + this.speedVar * nc.personalVar);
@@ -811,11 +850,13 @@ export class Soldier {
       const dz = this.goal.z - this.position.z;
       const d = Math.hypot(dx, dz);
       aimDist = d;
+      this.navState = this.goal === this.supportPoint ? 'support' : 'slot';
       if (d > 0.12) {
         desiredSpeed = Math.min(this.goalSpeed, d * 2.2);
         moveX = dx / d;
         moveZ = dz / d;
-        if (d > 0.6) face = Math.atan2(dx, dz);
+        // 이동 방향으로 몸을 돌리는 건 충분히 움직일 때만 (작은 떨림·밀림에 몸이 돌지 않게)
+        if (d > 0.6 && desiredSpeed > CONFIG.movement.facing.minTurnSpeed) face = Math.atan2(dx, dz);
         else face = this.goalFacing;
       } else face = this.goalFacing;
     }
@@ -834,6 +875,7 @@ export class Soldier {
     const su = this.shootUnit;
     if (!down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && !su.hidden && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
       shooting = true;
+      this.navState = 'shoot';
       face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
       desiredSpeed = 0;
       if (!this.action.playing && this.cooldown <= 0) {
@@ -943,6 +985,41 @@ export class Soldier {
       }
     }
 
+    // --- 적 앞 몸 방향: 목표 적(또는 가장 가까운 적)이 lockDist 안이면 이동 방향이 아니라 그 적을 바라봄 ---
+    // 접촉 직전 '지원 자리·진형 자리로 옮기기', 밀림·넉백 뒤 제자리 복귀가 몸을 뒤로 돌려 등(방어 무시)을 보이던 문제.
+    // 보병 공통 (검·창·파이크·궁병 단검). 기병은 말 머리 방향으로만 달리므로 제외, 패주·이동 명령(후퇴)도 제외.
+    let lockFace = false;
+    if (!fc.legacy && !this.mounted && !down && !shooting && !breaking && !this.unit.routing) {
+      const px = this.position.x;
+      const pz = this.position.z;
+      if (t && t.alive && Math.hypot(t.position.x - px, t.position.z - pz) < fc.lockDist) {
+        lockFace = true; // face 는 이미 목표 적 쪽 (창벽진은 정면 ±45° 제한 포함)
+      } else if (this.unit.order !== 'move' && (!this.goal || Math.hypot(this.goal.x - px, this.goal.z - pz) < fc.lockDist)) {
+        // 목표 없이 근처 자리로 옮기는 중(받쳐 서기·자리 복귀·밀린 뒤 제자리): 가까운 적을 본 채로.
+        // 멀리 가는 이동(후퇴 지점으로 대기 명령 등)은 평소처럼 돌아서 걷거나 달림
+        const f = this.nearFoe;
+        if (f && f.alive && Math.hypot(f.position.x - px, f.position.z - pz) < fc.lockDist * 1.15) {
+          lockFace = true;
+          face = Math.atan2(f.position.x - px, f.position.z - pz);
+          if (this.unit.immobile) {
+            const gf = this.unit.formation.facing;
+            const da = Math.atan2(Math.sin(face - gf), Math.cos(face - gf));
+            if (Math.abs(da) > Math.PI / 4) face = gf + Math.sign(da) * (Math.PI / 4);
+          }
+        } else this.nearFoe = null;
+      }
+    }
+    // 바라보는 쪽 반대로 움직이면 뒷걸음질: 느리게, 다리는 거꾸로
+    if (desiredSpeed > 0 || this.speed < 0.05) this.gaitDir = 1;
+    if (lockFace && desiredSpeed > 0 && face !== null) {
+      const ml = Math.hypot(moveX, moveZ) || 1;
+      const along = (moveX * Math.sin(face) + moveZ * Math.cos(face)) / ml;
+      if (along < -0.5) {
+        desiredSpeed = Math.min(desiredSpeed, this.type.walkSpeed * fc.backStepSpeed);
+        this.gaitDir = -1;
+      }
+    }
+
     // --- 이동/회전 적용 ---
     // 말은 가속이 느리고(돌격하려면 거리가 필요) 회전도 느림
     const accel = this.mounted
@@ -955,7 +1032,7 @@ export class Soldier {
         ? 5
         : 9;
     this.speed += THREE.MathUtils.clamp(desiredSpeed - this.speed, -accel * dt, accel * dt);
-    let turn = this.mounted ? CONFIG.cavalry.turnRate : CONFIG.movement.turnRate;
+    let turn = this.mounted ? CONFIG.cavalry.turnRate : lockFace ? Math.min(CONFIG.movement.turnRate, fc.nearTurnRate) : CONFIG.movement.turnRate;
     // 말: 일정 속도 이상에서는 제자리 회전 불가 — 진행 방향(머리 방향)으로만 달리며 회전 반경만큼 돌아감
     const nav = CONFIG.cavalryNav;
     const gallopTurn = this.mounted && !down && face !== null && desiredSpeed > nav.pivotSpeed;
@@ -990,8 +1067,18 @@ export class Soldier {
       moveZ = Math.cos(this.heading);
     }
     const step = this.speed * dt;
-    if (desiredSpeed > 0) this.moveBy(moveX * step, moveZ * step);
-    else if (this.speed > 0) this.moveBy(Math.sin(this.heading) * step, Math.cos(this.heading) * step);
+    if (desiredSpeed > 0) {
+      this.moveBy(moveX * step, moveZ * step);
+      const ml = Math.hypot(moveX, moveZ);
+      if (ml > 1e-3) {
+        this.lastMoveX = moveX / ml;
+        this.lastMoveZ = moveZ / ml;
+      }
+    } else if (this.speed > 0) {
+      // 감속: 마지막으로 움직이던 쪽으로 (뒷걸음질이었으면 뒤로). 기병·처음엔 머리 방향
+      const back = this.gaitDir < 0 && !this.mounted;
+      this.moveBy((back ? this.lastMoveX : Math.sin(this.heading)) * step, (back ? this.lastMoveZ : Math.cos(this.heading)) * step);
+    }
     this.applyKnock(dt);
     this.resolveObstacles(true);
     this.rockH = smallRockHeight(this.position.x, this.position.z);
@@ -1049,7 +1136,7 @@ export class Soldier {
     // --- 애니메이션 ---
     const wRun = THREE.MathUtils.smoothstep(this.speed, WALK_SPEED, RUN_SPEED * 0.85);
     const stride = THREE.MathUtils.lerp(WALK_STRIDE, RUN_STRIDE, wRun);
-    this.phase += (step / stride) * Math.PI * 2;
+    this.phase += this.gaitDir * (step / stride) * Math.PI * 2;
     if (this.mounted) {
       this.gaitPhase += (step / horseStride(this.speed)) * Math.PI * 2;
       if (poseNow) {

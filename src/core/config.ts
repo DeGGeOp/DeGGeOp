@@ -352,6 +352,26 @@ export const CONFIG = {
     runMultiplier: 1.8,
     turnRate: 7, // rad/s
     separationRadius: 0.72,
+    /**
+     * 적 앞에서 몸 방향 (보병 공통 — 검·창·파이크·궁병 단검. 기병은 말 머리 방향으로 달리므로 제외).
+     * 목표 적이나 가장 가까운 적이 lockDist 안이면 이동 방향이 아니라 그 적을 바라봄 → 물러나거나
+     * 옆·뒤 자리로 옮길 때도 등을 보이지 않고 뒷걸음질·옆걸음.
+     */
+    facing: {
+      lockDist: 4,
+      /** 가장 가까운 적 다시 찾는 주기 (초) */
+      scanInterval: 0.2,
+      /** 이 속도(m/s) 이하로 움직일 땐 이동 방향 쪽으로 몸을 돌리지 않음 (떨림 방지) */
+      minTurnSpeed: 0.2,
+      /** 바라보는 방향 반대(뒤 ±60° 밖)로 움직일 때 뒷걸음질 최대 속도 (걷기 속도 배율) */
+      backStepSpeed: 0.55,
+      /** 적이 가까울 때 초당 최대 회전 (rad/s) — 평소 turnRate 보다 느리게, 갑자기 홱 돌지 않음 */
+      nearTurnRate: 5,
+      /** 공격 사거리 안에 붙은 적이 지금 목표보다 이만큼(m) 이상 가까우면 목표를 그 적으로 바꿈 (등 뒤로 파고든 적 대응) */
+      threatGap: 1,
+      /** true = 예전 동작 (비교용: npm run sim:facing -- --legacy) — 접촉 순간 뒤돌아보던 버그 재현 */
+      legacy: false,
+    },
   },
   combat: {
     /** 대기(진형 완성) 상태에서 슬롯 기준 교전 반경 */
@@ -362,6 +382,8 @@ export const CONFIG = {
     holdContactExtra: 4,
     /** 공격 중 목표 없는 병사: 이 거리 안에 싸우는 동료가 있으면 그 뒤에 받쳐 서고, 아니면 자기 자리로 계속 전진 */
     supportRange: 3,
+    /** 받쳐 서기는 싸우는 동료보다 이만큼(m) 이상 뒤에 있는 병사만 — 나란하거나 앞선 병사는 뒤로 되돌아가지 않음 */
+    supportBehindMin: 0.4,
     /** 공격 명령: 앞줄이 맞붙기 전엔 이 거리 안의 적만 목표로 잡음 (진형 유지 전진) */
     lockApproachRadius: 4,
     /** 이동/공격 중 적과 "접촉"으로 보는 거리 */
@@ -893,7 +915,7 @@ export const CONFIG = {
     /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
     engageGrace: 0.6,
   },
-  debug: { stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false },
+  debug: { facing: false, stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

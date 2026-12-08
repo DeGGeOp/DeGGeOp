@@ -32,6 +32,8 @@ export function attackSide(def: Soldier, ax: number, az: number): 'front' | 'fla
 /** 방어 무시로 들어간 타격 (디버그 표시용, 렌더러가 비움) */
 export const ignoreHits: { x: number; y: number; z: number }[] = [];
 export const ignoreStats = { moving: 0, back: 0, total: 0 };
+/** 방어 무시 타격 관찰 (테스트 측정용, 없으면 무시) */
+export const ignoreHooks: { on: ((def: Soldier, kind: 'moving' | 'back') => void) | null } = { on: null };
 
 /** 근접 공격이 방어를 무시하는지: 교전 자세 아닌 이동 중, 또는 등 뒤 120° 에서 들어옴 */
 export function defenseIgnored(def: Soldier, ax: number, az: number): 'moving' | 'back' | null {
@@ -106,6 +108,7 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   if (ign) {
     ignoreStats[ign]++;
     ignoreStats.total++;
+    ignoreHooks.on?.(def, ign);
     if (CONFIG.debug.defenseIgnore && ignoreHits.length < 200) ignoreHits.push({ x: def.position.x, y: def.position.y + def.bodyHeight * 0.6, z: def.position.z });
   }
   if (!lying && !ign && Math.random() > chance) {

@@ -1,4 +1,5 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
+import { FacingDebug } from '../render/FacingDebug';
 import { PikeRangeDebug } from '../render/PikeRangeDebug';
 import { RangeDisplay } from '../render/RangeDisplay';
 import { OrderFx } from '../render/OrderFx';
@@ -79,6 +80,7 @@ const DEBUG_FIELD: Record<DebugKey, keyof GameSettings> = {
   conceal: 'debugConceal',
   spearWall: 'debugSpearWall',
   pikeRange: 'debugPikeRange',
+  facing: 'debugFacing',
   sounds: 'debugSounds',
   fps: 'showFps',
 };
@@ -93,6 +95,7 @@ export class Game {
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
   private readonly pikeRangeDebug = new PikeRangeDebug();
+  private readonly facingDebug = new FacingDebug();
   private readonly rangeDisplay = new RangeDisplay();
   private readonly orderFx = new OrderFx();
   /** 마지막 우클릭(모바일 탭) 명령 — 같은 대상을 빨리 한 번 더 누르면 달리기 */
@@ -167,6 +170,7 @@ export class Game {
     this.buildMap();
     scene.add(this.spearWallDebug.group);
     scene.add(this.pikeRangeDebug.group);
+    scene.add(this.facingDebug.group);
     scene.add(this.rangeDisplay.group, this.orderFx.group);
     scene.add(this.ignoreDebug.mesh);
     scene.add(this.concealDebug.group);
@@ -1392,6 +1396,7 @@ export class Game {
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
     this.pikeRangeDebug.update(this.battle.units);
+    this.facingDebug.update(this.battle.time, this.battle.units);
     this.rangeDisplay.update(dt, this.phase === 'menu' || this.phase === 'result' ? [] : this.selected);
     this.orderFx.update(dt);
     this.updateCursor(dt);

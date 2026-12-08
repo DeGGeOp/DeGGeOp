@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "sim:tactics": "vite build --ssr sim/tactics.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tactics.js",
     "sim:ai": "vite build --ssr sim/ai.ts --outDir .sim-ai --emptyOutDir --logLevel warn && node .sim-ai/ai.js",
+    "sim:facing": "vite build --ssr sim/facing.ts --outDir .sim-facing --emptyOutDir --logLevel warn && node .sim-facing/facing.js",
     "sim:tests": "vite build --ssr sim/tests.ts --outDir .sim --emptyOutDir --logLevel warn && node .sim/tests.js",
     "electron": "electron .",
     "dist:win": "npm run build && electron-builder --win --publish never",

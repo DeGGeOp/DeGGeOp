@@ -20,9 +20,10 @@ export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
 ];
 
 /** 테스트 패널 디버그 토글 */
-export type DebugKey = 'targets' | 'colliders' | 'conceal' | 'spearWall' | 'pikeRange' | 'sounds' | 'fps';
+export type DebugKey = 'facing' | 'targets' | 'colliders' | 'conceal' | 'spearWall' | 'pikeRange' | 'sounds' | 'fps';
 export const DEBUG_KEYS: { id: DebugKey; label: string }[] = [
   { id: 'targets', label: '목표선' },
+  { id: 'facing', label: '병사 방향' },
   { id: 'colliders', label: '충돌체' },
   { id: 'conceal', label: '시야 범위' },
   { id: 'spearWall', label: '창벽 범위' },

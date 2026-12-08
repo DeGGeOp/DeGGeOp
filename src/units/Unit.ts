@@ -1909,6 +1909,14 @@ export class Unit {
     const d = Math.hypot(dx, dz) || 1;
     dx /= d;
     dz /= d;
+    // 이미 싸우는 동료와 나란하거나 더 앞(적 쪽)에 있으면 뒤로 물러나 받쳐 서지 않고 하던 대로 앞으로
+    // (접촉 순간 앞줄 병사들이 동료 뒤 자리로 되돌아가려 몸을 돌려 등을 보이던 문제)
+    const ahead = (s.position.x - best.position.x) * dx + (s.position.z - best.position.z) * dz;
+    if (!CONFIG.movement.facing.legacy && ahead > -CONFIG.combat.supportBehindMin && s.goal !== s.supportPoint) {
+      s.goal = this.slots[s.slotIndex];
+      s.goalFacing = this.formation.facing;
+      return;
+    }
     const g = s.supportPoint;
     g.x = best.position.x - dx * 0.95;
     g.z = best.position.z - dz * 0.95;
