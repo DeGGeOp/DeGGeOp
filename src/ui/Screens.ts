@@ -1,3 +1,4 @@
+import { withCmdIcons } from './CmdIcons';
 import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
 import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
@@ -198,7 +199,7 @@ export class Screens {
           <div class="tac-text">
             <div class="sc-story">${ch.desc
               .split('\n')
-              .map((l) => `<p>${esc(l)}</p>`)
+              .map((l) => `<p>${withCmdIcons(esc(l))}</p>`)
               .join('')}</div>
             <ul class="sc-rules">
               <li><b class="blue">아군</b> ${count(ch.player)} · <b class="red">적</b> ${count(ch.enemy)}</li>
@@ -231,7 +232,7 @@ export class Screens {
       <div class="sc-panel sc-result ${r.victory ? 'win' : 'lose'}">
         <p class="tac-kicker">전술 교본 · 제${ch.num}장 ${esc(ch.title)}</p>
         <h1>${r.victory ? '승리!' : '패배'}</h1>
-        ${r.victory ? `<div class="sc-stars">${stars(r.stars)}</div>` : `<p class="tac-hint-line">💡 ${esc(ch.loseHint)}</p>`}
+        ${r.victory ? `<div class="sc-stars">${stars(r.stars)}</div>` : `<p class="tac-hint-line">💡 ${withCmdIcons(esc(ch.loseHint))}</p>`}
         <div class="sc-budget">
           <span>아군 손실 <b>${Math.round(r.loss * 100)}%</b></span>
           <span>무찌른 적 <b>${r.enemyDown}</b>/${r.enemyTotal}부대</span>
@@ -294,7 +295,7 @@ export class Screens {
       <div class="sc-panel">
         <h2>${esc(stage.title)}</h2>
         <p class="sc-sub">${esc(stage.subtitle)}</p>
-        <div class="sc-story">${stage.story.map((l) => `<p>${esc(l)}</p>`).join('')}</div>
+        <div class="sc-story">${stage.story.map((l) => `<p>${withCmdIcons(esc(l))}</p>`).join('')}</div>
         <h3>적 병력 <small>${stage.enemies.length}부대 · ${total}명</small></h3>
         <div class="sc-enemy">${[...stage.enemies]
           .sort((a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type))

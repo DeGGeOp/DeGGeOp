@@ -43,6 +43,7 @@ import {
   QUALITY_ORDER,
   QUALITY_PRESETS,
   saveSettings,
+  UI_SIZES,
 } from './Settings';
 
 const SPEEDS = [0.5, 1, 2, 3];
@@ -214,6 +215,7 @@ export class Game {
     window.addEventListener('resize', () => {
       this.renderer.resize();
       this.cam.resize(window.innerWidth / window.innerHeight);
+      this.applyUiScale();
     });
   }
 
@@ -1185,7 +1187,15 @@ export class Game {
     this.cam.rotateSpeed = 1.8 * Math.sqrt(st.cameraSpeed);
     this.hud.setFpsVisible(st.showFps);
     document.body.classList.toggle('key-hints', st.showKeyHints);
+    this.applyUiScale();
     document.body.classList.toggle('desktop-app', !!window.desktop);
+  }
+
+  /** 전투 UI 배율: 화면 높이에 맞춘 자동 배율 × 설정(작게/보통/크게) */
+  private applyUiScale() {
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const auto = Math.min(1.35, Math.max(1, innerHeight / (coarse ? 600 : 720)));
+    document.documentElement.style.setProperty('--ui', (auto * UI_SIZES[this.settings.uiSize].mul).toFixed(3));
   }
 
   private togglePause() {
@@ -1241,11 +1251,12 @@ export class Game {
     if (i.wasPressed('KeyP') || i.wasPressed('Pause')) this.togglePause();
     if (i.wasPressed('BracketLeft')) this.changeSpeed(-1);
     if (i.wasPressed('BracketRight')) this.changeSpeed(1);
-    if (i.wasPressed('KeyZ')) this.setMode(this.mode === 'hold' ? null : 'hold');
-    if (i.wasPressed('KeyX')) this.setMode(this.mode === 'move' ? null : 'move');
+    // 명령 단축키 (A 는 카메라 이동이라 공격은 C) — 예전 키 Z/X/V 도 그대로 동작
+    if (i.wasPressed('KeyH') || i.wasPressed('KeyZ')) this.setMode(this.mode === 'hold' ? null : 'hold');
+    if (i.wasPressed('KeyM') || i.wasPressed('KeyX')) this.setMode(this.mode === 'move' ? null : 'move');
     if (i.wasPressed('KeyC')) this.setMode(this.mode === 'attack' ? null : 'attack');
     if (i.wasPressed('KeyR')) this.toggleRun();
-    if (i.wasPressed('KeyV')) this.toggleSpecial();
+    if (i.wasPressed('KeyF') || i.wasPressed('KeyV')) this.toggleSpecial();
     if (i.wasPressed('KeyT')) this.toggleOverlay();
     if (i.wasPressed('Escape')) {
       if (this.mode) this.mode = null;

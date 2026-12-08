@@ -1,4 +1,4 @@
-import { defaultSettings, GameSettings, Quality, QUALITY_ORDER, QUALITY_PRESETS } from '../core/Settings';
+import { defaultSettings, GameSettings, Quality, QUALITY_ORDER, QUALITY_PRESETS, UI_SIZES, UiSize } from '../core/Settings';
 
 declare global {
   interface Window {
@@ -16,9 +16,9 @@ const SHORTCUTS: [string, string][] = [
   ['Ctrl + A', '아군 전체 선택'],
   ['우클릭', '이동 / 적 부대 공격'],
   ['우클릭 드래그', '진형(앞줄) 지정'],
-  ['Z / X / C', '대기 / 이동 / 공격 명령'],
+  ['C / M / H', '공격 / 이동 / 대기 명령'],
   ['R', '달리기 전환'],
-  ['V', '특수능력 (창벽진 · 쐐기대형)'],
+  ['F', '특수능력 (창벽진 · 쐐기대형)'],
   ['T', '지형 오버레이 켜기/끄기'],
   ['마우스 멈춤 / 길게 누르기', '지형 정보 툴팁'],
   ['P / Pause', '일시정지'],
@@ -121,6 +121,10 @@ export class SettingsMenu {
               ).join('')}</div></div>
             ${chk('autoQuality', '자동 품질 조절', 'FPS가 낮으면 품질을 자동으로 낮춤')}
             ${chk('showFps', 'FPS 표시')}
+            <div class="st-row"><span>UI 크기<small>명령 버튼·부대 상태창 (화면 크기에 맞춰 자동 조정한 뒤 곱함)</small></span>
+              <div class="st-seg">${(Object.keys(UI_SIZES) as UiSize[]).map(
+                (k) => `<button data-ui="${k}" class="${s.uiSize === k ? 'on' : ''}">${UI_SIZES[k].label}</button>`,
+              ).join('')}</div></div>
           </section>
           <section>
             <h3>전투 연출</h3>
@@ -171,6 +175,7 @@ export class SettingsMenu {
 
     const q = <T extends Element>(sel: string) => this.root.querySelectorAll<T & HTMLElement>(sel);
     q('.st-close, .st-ok').forEach((b) => b.addEventListener('click', () => this.hide()));
+    q<HTMLButtonElement>('[data-ui]').forEach((b) => b.addEventListener('click', () => this.set('uiSize', b.dataset.ui as UiSize)));
     q<HTMLButtonElement>('[data-q]').forEach((b) =>
       b.addEventListener('click', () => this.set('quality', b.dataset.q as Quality)),
     );

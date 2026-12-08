@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { TacHint, TacText, TacticsChapter } from '../tutorial/tactics/types';
+import { withCmdIcons } from './CmdIcons';
 
 const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 
@@ -55,7 +56,7 @@ export class TacticsHud {
     this.hintT = h.duration ?? 6;
     this.bubble.innerHTML = `<div class="tut-text">💡 ${this.text(h.text)
       .split('\n')
-      .map(esc)
+      .map((l) => withCmdIcons(esc(l)))
       .join('<br>')}</div>`;
     this.bubble.style.display = '';
     this.bubble.classList.remove('pop');

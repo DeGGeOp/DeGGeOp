@@ -33,7 +33,16 @@ export interface GameSettings {
   debugConceal: boolean;
   /** 효과음 볼륨 (0~100) */
   soundVolume: number;
+  /** 전투 UI 크기 (화면 크기 자동 배율에 곱함) */
+  uiSize: UiSize;
 }
+
+export type UiSize = 'small' | 'normal' | 'large';
+export const UI_SIZES: Record<UiSize, { label: string; mul: number }> = {
+  small: { label: '작게', mul: 0.85 },
+  normal: { label: '보통', mul: 1 },
+  large: { label: '크게', mul: 1.2 },
+};
 
 export const QUALITY_PRESETS: Record<Quality, { label: string; pixelRatio: number; shadow: number; lodScale: number }> = {
   low: { label: '낮음', pixelRatio: 0.75, shadow: 0, lodScale: 0.6 },
@@ -67,6 +76,7 @@ export function defaultSettings(): GameSettings {
     debugDefenseIgnore: false,
     debugConceal: false,
     soundVolume: 80,
+    uiSize: 'normal',
   };
 }
 

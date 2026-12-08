@@ -110,102 +110,7 @@ button { font-family: inherit; touch-action: manipulation; }
   z-index: 3000;
 }
 
-/* ---------- 하단 명령창 ---------- */
-#command-panel {
-  position: fixed;
-  left: 50%;
-  bottom: calc(8px + env(safe-area-inset-bottom));
-  transform: translate(-50%, 140%);
-  transition: transform 0.2s ease;
-  z-index: 4000;
-  max-width: calc(100vw - 16px);
-}
-#command-panel.open { transform: translate(-50%, 0); }
-.cp-hint {
-  display: none;
-  margin: 0 auto 6px;
-  width: fit-content;
-  padding: 5px 12px;
-  background: rgba(255, 224, 102, 0.95);
-  color: #2b2410;
-  font-size: 13px;
-  font-weight: 600;
-  border-radius: 16px;
-}
-.cp-hint.show { display: block; }
-.cp-body {
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-  padding: 8px;
-  background: rgba(22, 26, 34, 0.82);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 12px;
-  color: #eef2f6;
-}
-.cp-info { min-width: 220px; font-size: 12px; }
-.cp-title { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-.cp-icons { display: flex; gap: 2px; color: #ffd56a; }
-.cp-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; }
-.cp-stats label { color: #9aa7b6; margin-right: 6px; }
-.cp-stats .bar { display: flex; align-items: center; grid-column: span 2; }
-.cp-stats .bar label { width: 52px; flex: none; }
-.cp-stats .bar i {
-  flex: 1;
-  height: 7px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, var(--c) var(--v), #ffffff1f var(--v));
-}
-.cp-stats .bar em { font-style: normal; margin-left: 8px; font-weight: 700; width: 44px; }
-.cp-buttons { display: flex; gap: 6px; }
-.cp-buttons button {
-  min-width: 64px;
-  min-height: 56px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,0.18);
-  background: linear-gradient(#3a4352, #262c37);
-  color: #f3f5f8;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  cursor: pointer;
-}
-.cp-buttons button b { font-size: 15px; }
-.cp-buttons button small { font-size: 10.5px; color: #a9b4c2; }
-.cp-buttons button:hover:not(:disabled) { filter: brightness(1.2); }
-.cp-buttons button.current { border-color: #6fb1ff; box-shadow: inset 0 0 0 1px #6fb1ff; }
-.cp-buttons button.pending {
-  background: linear-gradient(#d8b23f, #9c7a1c);
-  border-color: #ffe066;
-  color: #1d1708;
-}
-.cp-buttons button.pending small { color: #3b2f0c; }
-.cp-buttons button.toggle.on { background: linear-gradient(#3e9b58, #23683a); border-color: #7ee29a; }
-.cp-buttons button.toggle.on small { color: #d8ffe2; }
-.cp-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
-.cp-buttons button.blocked { opacity: 0.4; filter: grayscale(0.8); }
-
-/* 작은 가로 화면 (휴대폰): 명령창을 한 줄로 압축 */
-.cp-buttons button b, .cp-buttons button small { white-space: nowrap; }
 @media (max-height: 500px) {
-  #command-panel { bottom: calc(4px + env(safe-area-inset-bottom)); }
-  .cp-body { padding: 4px 6px; gap: 8px; border-radius: 10px; }
-  .cp-info { min-width: 150px; max-width: 190px; font-size: 10.5px; }
-  .cp-title { font-size: 12.5px; margin-bottom: 1px; }
-  .cp-title svg { width: 18px; height: 18px; }
-  .cp-stats { gap: 0 8px; }
-  .cp-stats .bar label { width: 42px; }
-  .cp-stats .bar i { height: 5px; }
-  .cp-stats .bar em { width: 36px; }
-  .cp-buttons { gap: 4px; }
-  .cp-buttons button { min-width: 50px; min-height: 46px; padding: 2px 6px; border-radius: 8px; }
-  .cp-buttons button b { font-size: 12.5px; }
-  .cp-buttons button small { font-size: 9.5px; }
-  .cp-hint { font-size: 11px; padding: 3px 10px; margin-bottom: 4px; }
   #hud { font-size: 11px; padding: 5px 8px; }
   .hud-toggle { width: 22px; height: 22px; }
   .flag-banner { height: 34px; min-width: 38px; padding: 2px 11px 2px 4px; }
@@ -248,15 +153,15 @@ kbd {
   line-height: 15px;
   display: inline-block;
 }
-.cp-buttons button, #toolbar button { position: relative; }
-.cp-buttons button kbd, #toolbar button kbd {
+.cb-buttons button, #toolbar button { position: relative; }
+.cb-buttons button kbd, #toolbar button kbd {
   display: none;
   position: absolute;
-  top: 3px;
-  left: 4px;
+  top: -4px;
+  right: -4px;
 }
+body.key-hints .cb-buttons button kbd, body.key-hints #toolbar button kbd { display: inline-block; }
 #toolbar button kbd { top: auto; bottom: -7px; left: 50%; transform: translateX(-50%); font-size: 9px; line-height: 12px; }
-body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { display: inline-block; }
 
 /* ---------- 우상단 툴바 ---------- */
 #toolbar {
@@ -415,23 +320,9 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
 /* ---------- PC 큰 화면 레이아웃 ---------- */
 @media (min-width: 1400px) and (min-height: 760px) and (pointer: fine) {
   #hud { font-size: 13.5px; }
-  .cp-body { padding: 10px 14px; gap: 18px; }
-  .cp-info { min-width: 280px; font-size: 13px; }
-  .cp-title { font-size: 17px; }
-  .cp-buttons { gap: 8px; }
-  .cp-buttons button { min-width: 86px; min-height: 68px; }
-  .cp-buttons button b { font-size: 17px; }
-  .cp-buttons button small { font-size: 11.5px; }
-  .cp-hint { font-size: 14px; }
   #toolbar button { height: 48px; min-width: 48px; font-size: 20px; }
 }
 
-/* 행동 상태 (스태미나 회복/소모 안내) */
-.cp-act { grid-column: 1 / -1; font-size: 11px; color: #a9b4c2; }
-@media (max-height: 500px) { .cp-act { display: none; } }
-.cp-terrain { grid-column: 1 / -1; font-size: 11px; color: #a9b4c2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cp-terrain label { margin-right: 4px; }
-.cp-terrain b { color: #e8e2c8; }
 #terrain-tip { position: fixed; z-index: 3000; pointer-events: none; background: rgba(20,24,30,.92); color: #e8e8e8; border: 1px solid #556; border-radius: 6px; padding: 6px 9px; font-size: 12px; line-height: 1.45; max-width: 240px; display: none; }
 #terrain-tip b { color: #ffe9a8; font-size: 13px; }
 #terrain-tip .warn { color: #ff8a7a; }
@@ -628,7 +519,9 @@ body.key-hints .cp-buttons button kbd, body.key-hints #toolbar button kbd { disp
 }
 /* 메뉴 화면에서는 전투 UI 숨김 */
 body.phase-menu #flags,
-body.phase-menu #command-panel,
+body.phase-menu #unit-panel,
+body.phase-menu #command-bar,
+body.phase-menu .cb-tip,
 body.phase-menu #toolbar,
 body.phase-menu #hud,
 body.phase-menu #paused-banner { display: none !important; }
@@ -669,7 +562,6 @@ body.phase-menu #paused-banner { display: none !important; }
 .flag.routing .flag-banner { filter: grayscale(0.85) brightness(0.9); animation: routflag 0.5s ease-in-out infinite; }
 .flag.routing .flag-info { background: #b3261e; }
 @keyframes routflag { 50% { transform: rotate(-5deg); } }
-.cp-buttons button.locked { opacity: 0.4; pointer-events: none; }
 @media (max-height: 500px) {
   .flag-mor { width: 14px; height: 3px; left: 23px; bottom: 2px; }
 }
@@ -849,3 +741,138 @@ body.tactics .tac-bubble::after { display: none; }
   color: #ffe9a8; font-weight: 700; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 6px #000;
 }
 @keyframes tacMarker { 50% { opacity: 0.55; } }
+
+/* ================= 전투 UI: 왼쪽 아래 상태 패널 + 아래 가운데 원형 명령 버튼 ================= */
+/* --ui: 화면 크기 자동 배율 × 설정(작게/보통/크게) — Game.applyUiScale 이 설정 */
+:root { --ui: 1; }
+#unit-panel, #command-bar { zoom: var(--ui); }
+
+#unit-panel {
+  position: fixed;
+  left: calc(8px + env(safe-area-inset-left));
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  width: 168px;
+  z-index: 4000;
+  padding: 6px 8px 5px;
+  border-radius: 10px;
+  background: rgba(14, 17, 23, 0.62);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #eef2f6;
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: pointer;
+  transform: translateX(-120%);
+  transition: transform 0.18s ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#unit-panel.open { transform: none; }
+#unit-panel.collapsed { width: auto; padding: 4px 6px; }
+.up-head { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.up-head .up-icons { display: flex; gap: 1px; color: #ffd56a; }
+.up-head .up-name { font-weight: 700; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-head b { font-size: 12.5px; }
+.up-head small { color: #9aa7b6; }
+.up-fold {
+  margin-left: 2px; width: 22px; height: 22px; border-radius: 6px; border: 0; padding: 0;
+  background: #ffffff14; color: #cfd8e3; font-size: 12px; line-height: 22px; cursor: pointer;
+}
+.up-state { color: #a9b4c2; font-size: 10.5px; margin: 1px 0 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-bar { display: flex; align-items: center; gap: 4px; height: 13px; }
+.up-bar label { width: 24px; flex: none; color: #9aa7b6; font-size: 10px; }
+.up-bar i {
+  flex: 1; height: 5px; border-radius: 3px;
+  background: linear-gradient(90deg, var(--c) var(--v), #ffffff1f var(--v));
+}
+.up-bar em { font-style: normal; font-size: 9.5px; font-weight: 700; width: 34px; text-align: right; white-space: nowrap; }
+.up-chips { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 12px; min-height: 16px; }
+.up-chips span { display: inline-flex; align-items: center; gap: 1px; }
+.up-chips span.on { color: #ffd84a; }
+.up-chips span.warn, .up-details .warn { color: #ff8a7a; }
+.up-chips b { font-size: 10px; }
+.up-chips .up-more { margin-left: auto; color: #8592a3; font-size: 10px; }
+.up-details { margin-top: 4px; padding-top: 4px; border-top: 1px solid #ffffff1c; font-size: 10px; color: #c9d2dd; display: grid; gap: 2px; }
+.up-details b { color: #fff; }
+
+#command-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(6px + env(safe-area-inset-bottom));
+  z-index: 4000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translate(-50%, 160%);
+  transition: transform 0.18s ease;
+  pointer-events: none;
+}
+#command-bar.open { transform: translate(-50%, 0); }
+#command-bar > * { pointer-events: auto; }
+.cb-hint {
+  display: none; padding: 3px 10px; border-radius: 12px; background: rgba(255, 224, 102, 0.95); color: #2b2410;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.cb-hint.show { display: block; }
+.cb-card {
+  display: flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px;
+  background: rgba(14, 17, 23, 0.6); color: #e8edf3; font-size: 11px; white-space: nowrap;
+}
+.cb-card svg { color: #ffd56a; }
+.cb-card b { color: #fff; margin-left: 2px; }
+.cb-buttons { display: flex; align-items: center; gap: 4px; }
+/* 터치 판정 44px, 겉모양 원 40px (버튼 사이 보이는 간격 8px) */
+.cb-buttons button {
+  width: 44px; height: 44px; padding: 0; border: 0; background: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; color: #fff;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
+}
+.cb-ring {
+  width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  background: rgba(18, 22, 30, 0.78); border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 6px #0007; transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.cb-ring svg { width: 22px; height: 22px; }
+.cb-buttons button:hover:not(:disabled) .cb-ring { background: rgba(48, 56, 70, 0.9); }
+.cb-buttons button:active:not(:disabled) .cb-ring { transform: scale(0.94); }
+/* 선택된 명령 (지금 내릴 명령 · 현재 명령): 금색 테두리·아이콘 */
+.cb-buttons button.pending .cb-ring, .cb-buttons button.current .cb-ring { border-color: #ffd84a; color: #ffd84a; }
+.cb-buttons button.pending .cb-ring { border-width: 2.5px; box-shadow: 0 0 0 2px #ffd84a44, 0 2px 6px #0007; }
+/* 토글 켜짐: 금색으로 채우고 은은하게 빛남 */
+.cb-buttons button.toggle.on .cb-ring {
+  background: radial-gradient(circle at 50% 40%, #ffe38a, #d9a925); border-color: #fff1b8; color: #2b2108;
+  animation: cb-glow 1.6s ease-in-out infinite alternate;
+}
+@keyframes cb-glow { from { box-shadow: 0 0 4px 1px #ffd84a66; } to { box-shadow: 0 0 12px 4px #ffd84aaa; } }
+.cb-buttons button.busy .cb-ring { border-style: dashed; }
+/* 사용 불가: 회색으로 흐리게 */
+.cb-buttons button.blocked .cb-ring, .cb-buttons button:disabled .cb-ring { opacity: 0.38; filter: grayscale(1); }
+.cb-buttons button:disabled { cursor: not-allowed; }
+.cb-buttons button.locked { opacity: 0.4; pointer-events: none; }
+/* 특수능력: 살짝 크고 금색 테두리 */
+.cb-buttons button[data-cmd=special] { width: 48px; height: 48px; margin-left: 4px; }
+.cb-buttons button[data-cmd=special] .cb-ring { width: 44px; height: 44px; border: 2px solid #c9a23a; }
+.cb-buttons button kbd { font-size: 9px; line-height: 12px; padding: 0 3px; }
+.cb-buttons button.tut-glow { animation: none !important; }
+.cb-buttons button.tut-glow .cb-ring { animation: tut-glow 0.9s ease-in-out infinite alternate !important; }
+.cb-tip {
+  position: fixed; z-index: 6000; pointer-events: none; transform: translate(-50%, -100%);
+  padding: 3px 8px; border-radius: 6px; background: rgba(10, 12, 16, 0.92); color: #fff; font-size: calc(12px * var(--ui)); white-space: nowrap;
+  opacity: 0; transition: opacity 0.1s;
+}
+.cb-tip.show { opacity: 1; }
+/* 튜토리얼·전술 교본 문구의 [공격] 옆 아이콘 */
+.txt-cmd { white-space: nowrap; }
+.txt-cmd svg { vertical-align: -2px; margin-right: 1px; display: inline-block; background: #2a3140; color: #fff; border-radius: 50%; padding: 1px; box-sizing: content-box; }
+/* 낮은 가로 화면(휴대폰): 상태 줄과 아이콘 줄을 한 줄로 → 패널 높이를 화면의 약 1/4 이하로 */
+.up-row2 .up-state { margin: 2px 0 0; }
+@media (max-height: 500px) {
+  #unit-panel { width: 176px; padding: 4px 7px 3px; }
+  .up-fold { width: 20px; height: 20px; line-height: 20px; }
+  .up-row2 { display: flex; align-items: center; gap: 4px; margin-top: 1px; }
+  .up-row2 .up-state { flex: 1; min-width: 0; margin: 0; }
+  .up-row2 .up-chips { margin-top: 0; gap: 3px; font-size: 11px; }
+  .up-bar { height: 11px; }
+}

@@ -6,6 +6,7 @@ import type { Unit } from '../units/Unit';
 import type { Team } from '../units/Materials';
 import { ChapterDef, Check, Highlight, MarkerDef, PRAISES, StepDef, Txt } from './data';
 import { resetTutorialMods, tutorialMods } from './mods';
+import { withCmdIcons } from '../ui/CmdIcons';
 
 /** 튜토리얼이 게임에 요구하는 것 (Game 이 구현) */
 export interface TutorialHost {
@@ -345,7 +346,7 @@ export class Tutorial {
   private renderBubble(text: string, button: string | null) {
     const last = this.step === this.chapter.steps.length - 1;
     this.bubble.innerHTML = `
-      <div class="tut-text">${esc(text)}</div>
+      <div class="tut-text">${withCmdIcons(esc(text))}</div>
       <div class="tut-btns">
         ${button ? `<button class="tut-main">${button}</button>` : ''}
         ${this.state === 'active' ? `<button class="tut-skip">${last ? '건너뛰기 (완료)' : '건너뛰기'}</button>` : ''}
@@ -413,7 +414,7 @@ export class Tutorial {
       // 이미 그 명령 모드거나 달리기를 켰으면 다음 강조로
       if ((h.ui === 'move' || h.ui === 'hold' || h.ui === 'attack') && this.host.mode() === h.ui) return null;
       if (h.ui === 'run' && this.player.running) return null;
-      const q = h.ui === 'panel' ? '#command-panel .cp-body' : h.ui === 'stamina' ? '#command-panel [data-hl=stamina]' : `#command-panel [data-cmd=${h.ui}]`;
+      const q = h.ui === 'panel' ? '#unit-panel' : h.ui === 'stamina' ? '#unit-panel [data-hl=stamina]' : `#command-bar [data-cmd=${h.ui}]`;
       const el = document.querySelector<HTMLElement>(q);
       return el && el.offsetParent ? { el } : null;
     }
