@@ -272,7 +272,7 @@ export const CH5: TacticsChapter = {
       duration: 7,
     },
   ],
-  enemyAI,
+  update: enemyAI,
   rangedPick: (a, l) => rangedPick(a, l),
   // 다리 출구를 막던 검병 2부대가 모두 패주(또는 전멸)하면 패배
   lost: (c) => c.player.filter((u) => u.type.id === 'sword').every(down),

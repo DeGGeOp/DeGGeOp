@@ -228,7 +228,7 @@ export const CH6: TacticsChapter = {
       duration: 6,
     },
   ],
-  enemyAI,
+  update: enemyAI,
   lost: (c) => anvil(c).every(down),
   simLimit: 420,
 };

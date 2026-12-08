@@ -27,8 +27,6 @@ function stars(n: number, max = 3) {
   return `<span class="stars">${'★'.repeat(n)}<i>${'★'.repeat(max - n)}</i></span>`;
 }
 
-export type ScenarioKind = 'sword' | 'spear' | 'flank' | 'high' | 'marsh' | 'rocks' | 'large' | 'spearFlank' | 'spearRear' | 'wallCav' | 'holdWedge' | 'wallArcher' | 'wallFlank';
-
 export interface UnitResult {
   type: UnitTypeId;
   alive: number;
@@ -43,12 +41,14 @@ export interface BattleResult {
   time: number;
   stars: number;
   reward: number;
+  /** 결과 이유 (예: '시간 종료') */
+  reason?: string;
   mine: UnitResult[];
   theirs: UnitResult[];
 }
 
 export class Screens {
-  private root: HTMLDivElement;
+  readonly root: HTMLDivElement;
   private bar: HTMLDivElement;
 
   constructor() {
@@ -62,7 +62,7 @@ export class Screens {
     document.body.appendChild(this.bar);
   }
 
-  private show(html: string) {
+  show(html: string) {
     this.root.innerHTML = html;
     this.root.classList.add('open');
     this.root.scrollTop = 0;
@@ -77,7 +77,7 @@ export class Screens {
     return this.root.classList.contains('open');
   }
 
-  private on(sel: string, fn: (el: HTMLElement) => void) {
+  on(sel: string, fn: (el: HTMLElement) => void) {
     this.root.querySelectorAll<HTMLElement>(sel).forEach((el) => el.addEventListener('click', () => fn(el)));
   }
 
@@ -91,10 +91,10 @@ export class Screens {
       resume: () => void;
       tutorial: () => void;
       tactics: () => void;
-      free: () => void;
+      custom: () => void;
+      tests: () => void;
       settings: () => void;
       reset: () => void;
-      scenario: (kind: ScenarioKind) => void;
     },
   ) {
     const rec = save.stages[stage.id];
@@ -109,35 +109,11 @@ export class Screens {
         <div class="sc-col">
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}
           <button class="sc-btn ${save.pending ? '' : 'primary'}" data-a="campaign">캠페인 <small>${esc(stage.title)} ${rec?.cleared ? stars(rec.stars) : ''}</small></button>
+          <button class="sc-btn" data-a="custom">커스텀 배틀 <small>맵·양측 군대·AI 난이도를 골라 자유롭게</small></button>
           <button class="sc-btn ${Object.keys(save.stages).length || save.pending ? '' : 'tut'}" data-a="tutorial">튜토리얼 <small>기본 조작 · 명령 4종 · 스태미나</small></button>
           <button class="sc-btn" data-a="tactics">전술 교본 <small>수적 우위 · 고지 선점 · 측면 공격 · 각개 격파 · 화력 집중 · 망치와 모루 · 거짓 후퇴</small></button>
-          <button class="sc-btn" data-a="free">자유 전투 <small>6 대 6 · 바로 배치</small></button>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="sword">돌파 테스트 <small>기병 vs 검병</small></button>
-            <button class="sc-btn" data-sc="spear">창벽 테스트 <small>기병 vs 대기 창병 (정면)</small></button>
-          </div>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="spearFlank">기병 vs 창병 측면 돌격 <small>옆구리 돌격 · 창벽 무시 · 측면 보너스</small></button>
-            <button class="sc-btn" data-sc="spearRear">기병 vs 창병 후방 돌격 <small>등 뒤 돌격 · 창벽 무시 · 후방 보너스 · 사기 급락</small></button>
-            <button class="sc-btn" data-sc="flank">협공 테스트 <small>검병 2 (정면+후방) vs 창병 · 사기/패주</small></button>
-          </div>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="wallCav">🛡 창벽진 vs 🔺 쐐기 기병 <small>정면 · 창병 압승</small></button>
-            <button class="sc-btn" data-sc="holdWedge">일반 대기 창병 vs 🔺 쐐기 기병 <small>정면 · 기병 돌파 가능</small></button>
-          </div>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="wallArcher">🛡 창벽진 vs 궁병 <small>못 움직여 화살에 취약</small></button>
-            <button class="sc-btn" data-sc="wallFlank">🛡 창벽진 측면 vs 🔺 기병 <small>옆구리는 무방비 · 기병 우세</small></button>
-          </div>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="high">고지 테스트 <small>검병: 저지에서 언덕 위 적 공격</small></button>
-            <button class="sc-btn" data-sc="marsh">습지 돌격 테스트 <small>기병 돌격: 평지 vs 습지</small></button>
-          </div>
-          <div class="sc-row">
-            <button class="sc-btn" data-sc="rocks">바위 테스트 <small>보병·기병 바위지대 통과 · 큰 바위 우회, 작은 바위 밟기</small></button>
-            <button class="sc-btn" data-sc="large">대규모 전투 <small>양측 8부대 · AI 대 AI · 효과음 확인</small></button>
-          </div>
           <button class="sc-btn" data-a="settings">설정</button>
+          <button class="sc-btn sc-test" data-a="tests" title="테스트 시나리오 (개발용)">${TOOL_ICON} 테스트</button>
         </div>
         <div class="sc-foot">
           <span>보유 금화 <b class="gold">${save.gold}</b></span>
@@ -146,11 +122,11 @@ export class Screens {
       </div>`);
     this.on('[data-a=campaign]', h.campaign);
     this.on('[data-a=resume]', h.resume);
-    this.on('[data-a=free]', h.free);
+    this.on('[data-a=custom]', h.custom);
+    this.on('[data-a=tests]', h.tests);
     this.on('[data-a=tutorial]', h.tutorial);
     this.on('[data-a=tactics]', h.tactics);
     this.on('[data-a=settings]', h.settings);
-    this.on('[data-sc]', (el) => h.scenario(el.dataset.sc as ScenarioKind));
     this.on('[data-a=reset]', () => {
       if (confirm('캠페인 기록(별점·금화·진행 중인 모병)을 모두 지울까요?')) h.reset();
     });
@@ -475,7 +451,8 @@ export class Screens {
     render();
   }
 
-  results(r: BattleResult, h: { retry: () => void; menu: () => void; recruit?: () => void }) {
+  /** 전투 결과. edit 가 있으면 커스텀 배틀 ([다시하기] [설정 수정] [메인 메뉴]) */
+  results(r: BattleResult, h: { retry: () => void; menu: () => void; recruit?: () => void; edit?: () => void }) {
     const row = (u: UnitResult) => `<tr>
       <td>${unitIcon(u.type, 16)} ${UNIT_TYPES[u.type].name}</td>
       <td><span class="sc-bar"><i style="width:${(u.alive / u.size) * 100}%"></i></span> ${u.alive}/${u.size}${u.status ? ` <em class="sc-status">${u.status}</em>` : ''}</td>
@@ -492,7 +469,8 @@ export class Screens {
     this.show(`
       <div class="sc-panel sc-result ${r.victory ? 'win' : 'lose'}">
         <h1>${r.victory ? '승리!' : '패배'}</h1>
-        ${r.victory ? `<div class="sc-stars">${stars(r.stars)}</div>` : '<p class="sc-sub">병력을 다시 모아 재도전하세요</p>'}
+        ${r.reason ? `<p class="sc-sub">${esc(r.reason)}</p>` : ''}
+        ${h.edit ? '' : r.victory ? `<div class="sc-stars">${stars(r.stars)}</div>` : '<p class="sc-sub">병력을 다시 모아 재도전하세요</p>'}
         <div class="sc-budget">
           <span>전투 시간 <b>${mm}:${ss}</b></span>
           <span>아군 생존 <b>${a.alive}</b>/${a.size}</span>
@@ -506,12 +484,14 @@ export class Screens {
         <div class="sc-actions">
           <button class="sc-btn" data-a="menu">메인 메뉴</button>
           ${h.recruit ? '<button class="sc-btn" data-a="recruit">다시 모병</button>' : ''}
-          <button class="sc-btn primary" data-a="retry">${r.victory ? '다시 하기' : '같은 병력으로 재도전'}</button>
+          ${h.edit ? '<button class="sc-btn" data-a="edit">설정 수정</button>' : ''}
+          <button class="sc-btn primary" data-a="retry">${h.edit ? '다시하기' : r.victory ? '다시 하기' : '같은 병력으로 재도전'}</button>
         </div>
       </div>`);
     this.on('[data-a=menu]', h.menu);
     this.on('[data-a=retry]', h.retry);
     if (h.recruit) this.on('[data-a=recruit]', h.recruit);
+    if (h.edit) this.on('[data-a=edit]', h.edit);
   }
 
   // --- 상단 막대 (배치 / 전투) ---
@@ -528,27 +508,6 @@ export class Screens {
       <button class="sc-btn primary" data-a="start">전투 시작 ⚔</button></div>`;
     this.bar.querySelector('[data-a=start]')!.addEventListener('click', h.start);
     this.bar.querySelector('[data-a=auto]')!.addEventListener('click', h.auto);
-  }
-
-  scenarioBar(title: string, h: { charge: () => void; reset: () => void; menu: () => void }) {
-    this.bar.className = 'deploy show';
-    this.bar.innerHTML = `
-      <div class="pb-text"><b>${esc(title)}</b> 돌격! 또는 적 부대 우클릭<div class="pb-loss"></div></div>
-      <div class="pb-btns"><button class="sc-btn primary" data-a="charge">돌격!</button>
-      <button class="sc-btn" data-a="reset">다시</button>
-      <button class="sc-btn" data-a="menu">메뉴</button></div>`;
-    this.bar.querySelector('[data-a=charge]')!.addEventListener('click', h.charge);
-    this.bar.querySelector('[data-a=reset]')!.addEventListener('click', h.reset);
-    this.bar.querySelector('[data-a=menu]')!.addEventListener('click', h.menu);
-  }
-
-  /** 테스트 화면: 양측 손실 (이름 손실/시작 병력) */
-  updateScenarioLoss(names: { blue: string; red: string }, blue: number, red: number, blue0: number, red0: number, time: number, extra = '') {
-    const el = this.bar.querySelector<HTMLElement>('.pb-loss');
-    if (!el) return;
-    const n = (s: string) => (s ? ` ${s}` : '');
-    const txt = `손실 — 아군${n(names.blue)} ${blue0 - blue}/${blue0} · 적${n(names.red)} ${red0 - red}/${red0} · ${time.toFixed(0)}초${extra}`;
-    if (el.textContent !== txt) el.textContent = txt;
   }
 
   battleBar() {
@@ -580,3 +539,6 @@ export class Screens {
 }
 
 const STAGE_TITLE = (s: StageDef) => s.title;
+
+/** 공구(렌치) 아이콘 */
+const TOOL_ICON = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`;

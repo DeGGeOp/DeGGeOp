@@ -3,30 +3,22 @@
  * 장마다 '올바른 전술'과 '잘못된 전술'을 스크립트로 둬서 N판씩 돌리고 승률을 보고한다.
  * 목표: 올바른 전술 승률 80% 이상, 잘못된 전술 20% 이하.
  */
-import * as THREE from 'three';
-import { Battle } from '../src/core/Battle';
-import { generateTerrain } from '../src/core/Terrain';
 import { TACTICS } from '../src/tutorial/tactics';
 import { TacticsRunner } from '../src/tutorial/tactics/Runner';
 import type { TacticsChapter } from '../src/tutorial/tactics/types';
+import { simulate } from './harness';
 import { STRATS, Strategy } from './strats';
 
 function runOnce(ch: TacticsChapter, st: Strategy) {
-  const scene = new THREE.Scene();
-  const cam = new THREE.PerspectiveCamera();
-  cam.position.set(0, 2000, 0);
-  const battle = new Battle(scene);
-  const run = new TacticsRunner(ch, (team, type, x, z, facing, size) => battle.addUnit(team, type, x, z, facing, size));
-  const dt = 0.05;
-  const limit = ch.simLimit ?? 600;
   let anvilBreak = -1;
-  while (!run.result && battle.time < limit) {
-    st.act(run.ctx, dt);
-    if (anvilBreak < 0 && run.ctx.player.some((u) => !u.isCavalry && !u.type.ranged && u.routing)) anvilBreak = battle.time;
-    battle.step(dt, cam);
-    run.update(dt, battle.time);
-    run.newHints.length = 0;
-  }
+  const { run, battle } = simulate(ch, (add) => new TacticsRunner(ch, add), {
+    limit: ch.simLimit ?? 600,
+    act: (c, dt) => st.act(c, dt),
+    after: (r, b) => {
+      r.newHints.length = 0;
+      if (anvilBreak < 0 && r.ctx.player.some((u) => !u.isCavalry && !u.type.ranged && u.routing)) anvilBreak = b.time;
+    },
+  });
   // 궁병 화살: 남은 비율 (궁병이 없으면 -1)
   const arch = run.ctx.player.filter((u) => u.type.ranged);
   const full = arch.reduce((a, u) => a + u.size * (u.type.ranged?.ammo ?? 0), 0);
@@ -53,7 +45,6 @@ const t0 = Date.now();
 for (const e of TACTICS) {
   const ch = e.chapter;
   if (!ch || (only.length && !only.includes(ch.id))) continue;
-  generateTerrain(ch.map);
   console.log(`\n제${ch.num}장 · ${ch.title}`);
   for (const st of STRATS[ch.id] ?? []) {
     if (onlyStrat !== null && st.good !== onlyStrat) continue;

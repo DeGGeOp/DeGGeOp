@@ -45,7 +45,7 @@ export const CH2: TacticsChapter = {
       duration: 7,
     },
   ],
-  enemyAI: (c) => {
+  update: (c) => {
     const e = c.enemy[0];
     const p = c.player[0];
     if (c.time < 3 || !e.alive || e.routing || !p.alive) return;

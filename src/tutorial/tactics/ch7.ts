@@ -273,7 +273,7 @@ export const CH7: TacticsChapter = {
       duration: 7,
     },
   ],
-  enemyAI,
+  update: enemyAI,
   lost: (c) => swords(c).every(down),
   marker: (c) => (c.mem.showMarker && !c.mem.reengaged ? { ...MARKER, label: '후퇴 지점' } : null),
   simLimit: 600,

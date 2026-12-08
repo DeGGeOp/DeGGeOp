@@ -3,5 +3,6 @@ dist
 *.log
 release/
 .sim/
+.sim-ai/
 android/
 .shots/

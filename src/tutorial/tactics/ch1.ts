@@ -35,7 +35,7 @@ export const CH1: TacticsChapter = {
       duration: 7,
     },
   ],
-  enemyAI: (c) => {
+  update: (c) => {
     const e = c.enemy[0];
     const p = c.player[0];
     // 4초 뒤 천천히(걸어서) 전진해 공격

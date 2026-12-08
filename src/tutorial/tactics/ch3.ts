@@ -60,7 +60,7 @@ export const CH3: TacticsChapter = {
       duration: 6,
     },
   ],
-  enemyAI: (c) => {
+  update: (c) => {
     const main = c.player[0];
     if (c.time < 3 || down(main)) return;
     for (const e of c.enemy) {

@@ -28,9 +28,17 @@ import { Markers } from '../render/Markers';
 import { Unit } from '../units/Unit';
 import { Formation, formationCenter, formationFromCenter, computeSlots } from '../units/Formation';
 import { EnemyAI } from '../ai/EnemyAI';
-import { ArmyEntry, CampaignSave, entry, EnemyPlacement, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
+import { ArmyEntry, CampaignSave, loadSave, newSave, resetSave, StageDef, STAGES, starsFor, writeSave } from '../campaign/Campaign';
 import { DeployZone } from '../render/DeployZone';
-import { BattleResult, ScenarioKind, Screens, UnitResult } from '../ui/Screens';
+import { BattleResult, Screens, UnitResult } from '../ui/Screens';
+import { BattleRunner } from '../battle/BattleRunner';
+import type { BattleSetup } from '../battle/BattleSetup';
+import { headcount } from '../battle/BattleSetup';
+import type { DebugKey, TestPreset } from '../battle/TestPreset';
+import { TESTS } from '../battle/tests';
+import { CustomConfig, customSetup, loadLastCustom, saveLastCustom } from '../battle/custom';
+import { testMenu, TestPanel } from '../ui/TestScreens';
+import { customScreen } from '../ui/CustomScreen';
 import { Team } from '../units/Materials';
 import { CommandMode, CommandPanel } from '../ui/CommandPanel';
 import { Flags } from '../ui/Flags';
@@ -53,17 +61,18 @@ const PLAYER = 'blue' as const;
 type Phase = 'menu' | 'deploy' | 'battle' | 'result';
 type Zone = StageDef['deployZone'];
 
-/** 자유 전투 배치 */
+/** 캠페인 배치 구역 기본값 */
 const FREE_ZONE: Zone = { x0: -55, x1: 55, z0: -62, z1: -14 };
-const FREE_ENEMY: EnemyPlacement[] = [
-  { type: 'sword', x: -21, z: 22 },
-  { type: 'spear', x: -7, z: 22 },
-  { type: 'spear', x: 7, z: 22 },
-  { type: 'sword', x: 21, z: 22 },
-  { type: 'archer', x: 0, z: 36 },
-  { type: 'cavalry', x: 42, z: 30 },
-];
-const FREE_ARMY: ArmyEntry[] = (['spear', 'sword', 'sword', 'spear', 'archer', 'cavalry'] as UnitTypeId[]).map((t) => entry(t));
+
+/** 테스트 패널 디버그 토글 → 설정 칸 */
+const DEBUG_FIELD: Record<DebugKey, keyof GameSettings> = {
+  targets: 'debugTargets',
+  colliders: 'debugColliders',
+  conceal: 'debugConceal',
+  spearWall: 'debugSpearWall',
+  sounds: 'debugSounds',
+  fps: 'showFps',
+};
 
 /** 게임 전체를 묶는 최상위 객체: 루프, 씬, 입력, 카메라, 명령 */
 export class Game {
@@ -117,16 +126,18 @@ export class Game {
   private endT = -1;
   private victory = false;
   private start0 = { blue: 0, red: 0 };
-  /** 테스트 화면의 양측 손실 표시용 이름 */
-  private sideNames = { blue: '', red: '' };
   /** 진행 중인 튜토리얼 */
   private tutorial: Tutorial | null = null;
   /** 진행 중인 전술 교본 한 판 */
   private tac: { ch: TacticsChapter; runner: TacticsRunner; hud: TacticsHud } | null = null;
   /** 현재 맵의 씬 오브젝트 (지형·물·소품·오버레이·충돌체 표시) */
   private mapObjs: THREE.Object3D[] = [];
-  /** 테스트 시나리오 진행 중 (결과 화면 없음) */
-  private scenario: ScenarioKind | null = null;
+  /** 테스트·커스텀 배틀 한 판 (BattleSetup + BattleRunner) */
+  private run: { kind: 'test' | 'custom'; setup: BattleSetup; runner: BattleRunner; test?: TestPreset; panel?: TestPanel; cfg?: CustomConfig } | null = null;
+  /** 테스트 시작 전 디버그 설정 (테스트를 나가면 되돌림) */
+  private debugBackup: Partial<GameSettings> | null = null;
+  /** 마지막 커스텀 배틀 설정 */
+  private custom: CustomConfig = loadLastCustom();
 
   constructor(container: HTMLElement) {
     this.renderer = new Renderer(container);
@@ -227,7 +238,12 @@ export class Game {
     this.phase = p;
     document.body.classList.toggle('phase-menu', p === 'menu' || p === 'result');
     this.settingsMenu.setLeave(
-      p === 'deploy' || p === 'battle' ? { label: this.tutorial ? '튜토리얼 나가기' : this.tac ? '전술 교본 나가기' : p === 'battle' ? '전투 포기' : '메인 메뉴로', fn: () => this.leaveBattle() } : null,
+      p === 'deploy' || p === 'battle'
+        ? {
+            label: this.tutorial ? '튜토리얼 나가기' : this.tac ? '전술 교본 나가기' : this.run?.kind === 'test' ? '테스트 목록으로' : this.run?.kind === 'custom' ? '커스텀 배틀 설정으로' : p === 'battle' ? '전투 포기' : '메인 메뉴로',
+            fn: () => this.leaveBattle(),
+          }
+        : null,
     );
   }
 
@@ -251,7 +267,6 @@ export class Game {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(MAP_BORDER_FIELD);
-    this.scenario = null;
     this.stage = null;
     this.screens.hideBar();
     this.paused = false;
@@ -350,7 +365,6 @@ export class Game {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(ch.map);
-    this.scenario = null;
     this.stage = null;
     this.paused = false;
     this.speed = ch.speed ?? 1;
@@ -424,8 +438,8 @@ export class Game {
 
   private showMainMenu() {
     this.clearBattle();
+    this.restoreDebug();
     this.ensureMap(MAP_BORDER_FIELD);
-    this.scenario = null;
     this.setPhase('menu');
     this.screens.hideBar();
     this.paused = false;
@@ -441,11 +455,11 @@ export class Game {
         const st = STAGES.find((x) => x.id === p?.stage);
         if (p && st) this.startDeploy(st, p.army);
       },
-      free: () => this.startDeploy(null, FREE_ARMY),
       tutorial: () => this.showTutorialMenu(),
       tactics: () => this.showTacticsMenu(),
+      custom: () => this.showCustom(),
+      tests: () => this.showTests(),
       settings: () => this.settingsMenu.show(),
-      scenario: (k) => this.startScenario(k),
       reset: () => {
         resetSave();
         this.save = newSave();
@@ -484,6 +498,12 @@ export class Game {
       resetTutorialMods();
       Unit.rangedPick = null;
     }
+    if (this.run) {
+      this.run.panel?.dispose();
+      this.run = null;
+      resetTutorialMods();
+      Unit.rangedPick = null;
+    }
     this.setSelection([]);
     this.battle.clear();
     this.flags.clear();
@@ -499,205 +519,160 @@ export class Game {
     return u;
   }
 
-  /**
-   * 테스트 시나리오: 기병 1부대 vs 검병 1부대(돌파) / 대기 창병 1부대(창벽).
-   * 적은 제자리 대기(AI 없음), 아군 기병이 선택된 상태로 바로 시작.
-   */
-  private startScenario(kind: ScenarioKind) {
+  // -------------------------------------------------------------------------
+  // 테스트 · 커스텀 배틀 (BattleSetup 공통)
+  // -------------------------------------------------------------------------
+
+  private showTests() {
+    this.clearBattle();
+    this.restoreDebug();
+    this.ensureMap(MAP_BORDER_FIELD);
+    this.setPhase('menu');
+    this.screens.hideBar();
+    testMenu(this.screens, TESTS, { start: (t) => this.startTest(t), back: () => this.showMainMenu() });
+  }
+
+  private startTest(t: TestPreset) {
     ignoreStats.moving = ignoreStats.back = ignoreStats.total = 0;
-    this.screens.hide();
+    // 이 테스트가 기본으로 켜는 디버그 표시 (테스트를 나가면 원래대로)
+    if (!this.debugBackup) {
+      this.debugBackup = {};
+      for (const f of Object.values(DEBUG_FIELD)) (this.debugBackup as Record<string, unknown>)[f] = this.settings[f];
+    }
+    if (t.debug?.length) {
+      const st = { ...this.settings } as Record<string, unknown>;
+      for (const k of t.debug) st[DEBUG_FIELD[k]] = true;
+      this.settings = st as unknown as GameSettings;
+      this.settingsMenu.sync(this.settings);
+      this.applySettings();
+    }
+    this.startSetup(t, 'test');
+    const r = this.run!;
+    r.test = t;
+    r.panel = new TestPanel(
+      t,
+      {
+        charge: () => r.runner.charge(),
+        restart: () => this.startTest(t),
+        list: () => this.showTests(),
+        speed: () => this.speed,
+        setSpeed: (v) => {
+          this.speed = v;
+          this.toolbar.update(this.paused, this.speed, this.settingsMenu.open);
+        },
+        debug: (k) => !!this.settings[DEBUG_FIELD[k]],
+        setDebug: (k, on) => {
+          this.settings = { ...this.settings, [DEBUG_FIELD[k]]: on };
+          this.settingsMenu.sync(this.settings);
+          this.applySettings();
+        },
+      },
+      !!t.charge || t.ai?.startOn === 'charge',
+    );
+    this.setSelection(this.battle.unitsOf(PLAYER));
+  }
+
+  /** 테스트에서 켠 디버그 표시를 원래대로 */
+  private restoreDebug() {
+    if (!this.debugBackup) return;
+    this.settings = { ...this.settings, ...this.debugBackup };
+    this.debugBackup = null;
+    this.settingsMenu.sync(this.settings);
+    this.applySettings();
+  }
+
+  private showCustom() {
     this.clearBattle();
     this.ensureMap(MAP_BORDER_FIELD);
-    this.stage = null;
-    this.scenario = kind;
-    this.sideNames = { blue: '', red: '' };
-    this.setPhase('battle');
-    this.paused = false;
-    this.toolbar.update(this.paused, this.speed, false);
-    // 기존 테스트는 맵에서 가장 평평한 북쪽 들판에서 (언덕·경사 효과 배제)
-    const ox = 30;
-    const oz = 140;
-    if (kind === 'flank') {
-      // 대기 진형 창병을 검병 2부대가 정면과 등 뒤에서 협공 → 측면/후방 보너스, 사기 하락, 패주
-      const enemy = this.addUnit('red', 'spear', ox, oz + 12, Math.PI);
-      const front = this.addUnit(PLAYER, 'sword', ox, oz - 6, 0);
-      const rear = this.addUnit(PLAYER, 'sword', ox, oz + 34, Math.PI);
-      this.start0 = { blue: front.aliveCount + rear.aliveCount, red: enemy.aliveCount };
-      this.setSelection([front, rear]);
-      this.screens.scenarioBar('협공 테스트 · 검병 2 (정면+후방) vs 창병', {
-        charge: () => {
-          for (const u of [front, rear]) if (u.alive && enemy.alive) u.orderAttack(enemy);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(ox, 0, oz + 12);
-      this.cam.yaw = -Math.PI / 2 - 0.5;
-      this.cam.setDistance(50);
-      return;
-    }
-    if (kind === 'high') {
-      // 같은 검병끼리: 적은 중앙 언덕 앞 비탈 위에서 대기, 아군이 아래에서 올라가 공격
-      // (평지에서 대기 vs 공격은 대략 반반 → 고지 효과만큼 고지 쪽이 유리)
-      const enemy = this.addUnit('red', 'sword', 0, -4, Math.PI);
-      const mine = this.addUnit(PLAYER, 'sword', 0, -50, 0);
-      this.start0 = { blue: mine.aliveCount, red: enemy.aliveCount };
-      this.setSelection([mine]);
-      this.screens.scenarioBar('고지 테스트 · 검병(저지)이 언덕 위 대기 검병을 공격 — 오르막·고지 보너스 확인', {
-        charge: () => {
-          // 저지에서 올라가 공격: 오르막(느림·스태미나 소모) + 상대 고지 공·방 보너스
-          if (mine.alive && enemy.alive) mine.orderAttack(enemy);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(0, 3, -24);
-      this.cam.yaw = -Math.PI / 2 - 0.3;
-      this.cam.setDistance(80);
-      return;
-    }
-    if (kind === 'rocks') {
-      // 바위지대 통과: 보병과 기병이 큰 바위(돌아감)·작은 바위(밟고 넘음)가 섞인 바위지대 건너편으로 이동
-      const inf = this.addUnit(PLAYER, 'sword', -64, -134, 0);
-      const cav = this.addUnit(PLAYER, 'cavalry', -48, -140, 0);
-      const arch = this.addUnit('red', 'archer', -60, -66, Math.PI);
-      this.start0 = { blue: inf.aliveCount + cav.aliveCount, red: arch.aliveCount };
-      this.setSelection([inf, cav]);
-      this.screens.scenarioBar('바위 테스트 · 보병·기병이 바위지대를 지나 궁병 공격 (바위 뒤는 화살 엄폐)', {
-        charge: () => {
-          if (inf.alive && arch.alive) inf.orderAttack(arch);
-          if (cav.alive && arch.alive) cav.orderAttack(arch);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(-60, 0, -104);
-      this.cam.yaw = -Math.PI / 2 - 0.4;
-      this.cam.setDistance(55);
-      return;
-    }
-    if (kind === 'spearFlank' || kind === 'spearRear') {
-      // 대기 진형 창병(남쪽을 바라봄)을 기병이 측면(동쪽) 또는 후방(북쪽)에서 돌격 → 창벽 무시, 돌파
-      const rear = kind === 'spearRear';
-      const ez = rear ? oz - 30 : oz + 12;
-      const enemy = this.addUnit('red', 'spear', ox, ez, Math.PI);
-      const cav = rear ? this.addUnit(PLAYER, 'cavalry', ox, ez + 58, Math.PI) : this.addUnit(PLAYER, 'cavalry', ox - 62, ez, Math.PI / 2);
-      this.start0 = { blue: cav.aliveCount, red: enemy.aliveCount };
-      this.setSelection([cav]);
-      this.screens.scenarioBar(rear ? '창병 후방 돌격 · 기병이 대기 창병의 등 뒤로 돌격 (창벽 없음, 후방 보너스·사기 하락)' : '창병 측면 돌격 · 기병이 대기 창병의 옆구리(서쪽)로 돌격 (창벽 없음, 측면 보너스)', {
-        charge: () => {
-          if (cav.alive && enemy.alive) cav.orderAttack(enemy);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(ox - (rear ? 0 : 26), 0, ez + (rear ? 24 : 0));
-      this.cam.yaw = -Math.PI / 2 - (rear ? 0.9 : 0.35);
-      this.cam.setDistance(62);
-      return;
-    }
-    if (kind === 'wallCav' || kind === 'holdWedge' || kind === 'wallArcher' || kind === 'wallFlank') {
-      // 특수능력 상성 테스트: 적 창병(남쪽을 바라봄) — 창벽진 또는 일반 대기
-      const wall = kind !== 'holdWedge';
-      const ez = oz + 12;
-      const enemy = this.addUnit('red', 'spear', ox, ez, Math.PI);
-      if (wall) enemy.toggleAbility();
-      let mine: Unit[];
-      let title: string;
-      if (kind === 'wallArcher') {
-        mine = [this.addUnit(PLAYER, 'archer', ox - 16, ez - 70, 0), this.addUnit(PLAYER, 'archer', ox + 16, ez - 70, 0)];
-        title = '궁병 2 vs 🛡창벽진 (못 움직여 화살에 취약)';
-      } else if (kind === 'wallFlank') {
-        mine = [this.addUnit(PLAYER, 'cavalry', ox - 62, ez, Math.PI / 2)];
-        title = '🔺쐐기 기병 → 🛡창벽진 옆구리 (기병 우세)';
-      } else {
-        mine = [this.addUnit(PLAYER, 'cavalry', ox, oz - 48, 0)];
-        title = wall ? '🔺쐐기 기병 → 🛡창벽진 정면 (창병 압승)' : '🔺쐐기 기병 → 대기 창병 정면 (돌파 가능)';
-      }
-      for (const u of mine) if (u.isCavalry) u.toggleAbility();
-      this.start0 = { blue: mine.reduce((a, u) => a + u.aliveCount, 0), red: enemy.aliveCount };
-      this.sideNames = { blue: kind === 'wallArcher' ? '궁병' : '기병', red: wall ? '창벽진 창병' : '창병' };
-      this.setSelection(mine);
-      this.screens.scenarioBar(title, {
-        charge: () => {
-          for (const u of mine) if (u.alive && enemy.alive) u.orderAttack(enemy);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(ox - (kind === 'wallFlank' ? 26 : 0), 0, ez - (kind === 'wallFlank' ? 0 : 24));
-      this.cam.yaw = -Math.PI / 2 - (kind === 'wallFlank' ? 0.35 : 0.6);
-      this.cam.setDistance(66);
-      return;
-    }
-    if (kind === 'large') {
-      // 대규모 전투: 양측 8부대 (보병 4 + 궁병 2 + 기병 2), '돌격!' 누르면 양쪽 모두 AI 가 지휘
-      const z0 = 110;
-      const side = (team: Team, z: number, rot: number, dir: number) => {
-        const us: Unit[] = [];
-        const front: UnitTypeId[] = ['sword', 'spear', 'spear', 'sword'];
-        front.forEach((t, i) => us.push(this.addUnit(team, t, ox + (i - 1.5) * 34, z, rot)));
-        us.push(this.addUnit(team, 'archer', ox - 26, z - dir * 20, rot));
-        us.push(this.addUnit(team, 'archer', ox + 26, z - dir * 20, rot));
-        us.push(this.addUnit(team, 'cavalry', ox - 88, z - dir * 8, rot));
-        us.push(this.addUnit(team, 'cavalry', ox + 88, z - dir * 8, rot));
-        return us;
-      };
-      const blue = side(PLAYER, z0 - 38, 0, 1);
-      const red = side('red', z0 + 38, Math.PI, -1);
-      const cnt = (us: Unit[]) => us.reduce((a, u) => a + u.aliveCount, 0);
-      this.start0 = { blue: cnt(blue), red: cnt(red) };
-      this.setSelection([]);
-      this.screens.scenarioBar('대규모 전투 · 양측 8부대 (돌격! → 양쪽 AI 지휘)', {
-        charge: () => {
-          if (this.ai) return;
-          const r = new EnemyAI('red', () => this.battle.units, 35);
-          const b = new EnemyAI(PLAYER, () => this.battle.units, 35);
-          this.ai = { update: (dt: number) => { r.update(dt); b.update(dt); } } as EnemyAI;
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(ox, 0, z0);
-      this.cam.yaw = -Math.PI / 2 - 0.25;
-      this.cam.setDistance(110);
-      return;
-    }
-    if (kind === 'marsh') {
-      // 기병 2부대가 같은 검병에게 동시에 돌격: 왼쪽은 평지, 오른쪽은 습지 (돌격력 30%, 돌파 불가)
-      const eGrass = this.addUnit('red', 'sword', 34, 16, 0);
-      const eMarsh = this.addUnit('red', 'sword', 68, 14, 0);
-      const cGrass = this.addUnit(PLAYER, 'cavalry', 34, 74, Math.PI);
-      const cMarsh = this.addUnit(PLAYER, 'cavalry', 68, 74, Math.PI);
-      this.start0 = { blue: cGrass.aliveCount + cMarsh.aliveCount, red: eGrass.aliveCount + eMarsh.aliveCount };
-      this.setSelection([cGrass, cMarsh]);
-      this.screens.scenarioBar('습지 돌격 테스트 · 기병 돌격: 평지(왼쪽) vs 습지(오른쪽)', {
-        charge: () => {
-          if (cGrass.alive && eGrass.alive) cGrass.orderAttack(eGrass);
-          if (cMarsh.alive && eMarsh.alive) cMarsh.orderAttack(eMarsh);
-        },
-        reset: () => this.startScenario(kind),
-        menu: () => this.showMainMenu(),
-      });
-      this.cam.target.set(51, 0, 36);
-      this.cam.yaw = 0.15;
-      this.cam.setDistance(85);
-      return;
-    }
-    const enemy = this.addUnit('red', kind, ox, oz + 12, Math.PI);
-    const cav = this.addUnit(PLAYER, 'cavalry', ox, oz - 48, 0);
-    this.start0 = { blue: cav.aliveCount, red: enemy.aliveCount };
-    this.setSelection([cav]);
-    this.screens.scenarioBar(kind === 'sword' ? '돌파 테스트 · 기병 vs 검병' : '창벽 테스트 · 기병 vs 대기 창병', {
-      charge: () => {
-        if (cav.alive && enemy.alive) cav.orderAttack(enemy);
+    this.setPhase('menu');
+    this.screens.hideBar();
+    customScreen(this.screens, this.custom, {
+      start: (cfg) => {
+        this.custom = cfg;
+        saveLastCustom(cfg);
+        this.startSetup(customSetup(cfg), 'custom');
+        this.run!.cfg = cfg;
       },
-      reset: () => this.startScenario(kind),
-      menu: () => this.showMainMenu(),
+      back: (cfg) => {
+        this.custom = cfg;
+        saveLastCustom(cfg);
+        this.showMainMenu();
+      },
     });
-    this.cam.target.set(ox - 14, 0, oz - 10);
-    this.cam.yaw = -Math.PI / 2 - 0.35;
-    this.cam.setDistance(46);
+  }
+
+  /** 전투 설정대로 배치하고 시작 (배치 단계가 있으면 배치부터) */
+  private startSetup(setup: BattleSetup, kind: 'test' | 'custom') {
+    this.screens.hide();
+    this.clearBattle();
+    this.ensureMap(setup.map);
+    this.stage = null;
+    this.paused = false;
+    this.speed = setup.speed ?? 1;
+    this.toolbar.update(this.paused, this.speed, false);
+    const runner = new BattleRunner(setup, (team, type, x, z, facing, size) => this.addUnit(team, type, x, z, facing, size));
+    this.run = { kind, setup, runner };
+    this.cam.target.set(setup.camera.x, 0, setup.camera.z);
+    this.cam.setDistance(setup.camera.distance);
+    this.cam.yaw = setup.camera.yaw;
+    if (setup.deploy) {
+      this.zone = setup.deploy.zone;
+      this.setPhase('deploy');
+      this.battle.peaceful = true;
+      this.zoneMesh.show(this.zone);
+      this.screens.deployBar(matchMedia('(pointer: coarse)').matches, {
+        start: () => this.beginSetupBattle(),
+        auto: () => this.autoDeploy(),
+      });
+      this.cam.setDistance(matchMedia('(max-height: 500px)').matches ? 85 : 75);
+      return;
+    }
+    this.battle.peaceful = false;
+    this.battle.time = 0;
+    this.start0 = { ...runner.start0 };
+    this.setPhase('battle');
+    this.screens.battleBar();
+  }
+
+  /** 배치 단계 → 전투 */
+  private beginSetupBattle() {
+    const r = this.run;
+    if (!r) return;
+    this.setSelection([]);
+    this.battle.peaceful = false;
+    this.battle.time = 0;
+    this.zoneMesh.hide();
+    r.runner.begin();
+    this.start0 = { ...r.runner.start0 };
+    this.setPhase('battle');
+    this.screens.battleBar();
+    toast('전투 시작!');
+  }
+
+  /** 테스트·커스텀: 패널 갱신, 커스텀은 승패가 갈리면 잠시 뒤 결과 화면 */
+  private updateRun(dt: number) {
+    const r = this.run;
+    if (!r || this.phase !== 'battle') return;
+    const ru = r.runner;
+    if (r.panel) {
+      let m = ru.measure();
+      if (CONFIG.debug.defenseIgnore) {
+        const rout = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && u.routing).length;
+        m += `${m ? ' · ' : ''}방어 무시 ${ignoreStats.total} (이동 ${ignoreStats.moving} · 등 ${ignoreStats.back}) · 패주 부대 아군 ${rout(PLAYER)} 적 ${rout('red')}`;
+      }
+      r.panel.update(headcount(ru.ctx.player), ru.start0.blue, headcount(ru.ctx.enemy), ru.start0.red, this.battle.time, m);
+      r.panel.setResult(ru.result, ru.reason);
+      return;
+    }
+    if (ru.result && this.endT < 0) {
+      this.endT = 2.5;
+      this.victory = ru.result === 'win';
+      toast(ru.reason ? `${ru.reason}! ${this.victory ? '승리' : '패배'}` : this.victory ? '승리!' : '패배…');
+    }
+    if (ru.result && this.endT >= 0) {
+      this.endT -= dt;
+      if (this.endT <= 0) this.showResult();
+    }
   }
 
   /** stage 가 null 이면 자유 전투 */
@@ -705,12 +680,11 @@ export class Game {
     this.screens.hide();
     this.clearBattle();
     this.ensureMap(MAP_BORDER_FIELD);
-    this.scenario = null;
     this.stage = stage;
     this.army = army.map((a) => ({ ...a }));
     this.zone = stage ? stage.deployZone : FREE_ZONE;
     this.setPhase('deploy');
-    for (const e of stage ? stage.enemies : FREE_ENEMY) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
+    for (const e of stage ? stage.enemies : []) this.addUnit('red', e.type, e.x, e.z, Math.PI, e.size);
     for (const a of army) this.addUnit(PLAYER, a.type, 0, this.zone.z0 + 5, 0, a.size);
     this.autoDeploy();
     this.battle.peaceful = true;
@@ -819,12 +793,20 @@ export class Game {
       this.showTacticsMenu();
       return;
     }
+    if (this.run?.kind === 'test') {
+      this.showTests();
+      return;
+    }
+    if (this.run?.kind === 'custom') {
+      this.showCustom();
+      return;
+    }
     this.showMainMenu();
   }
 
   /** 전투 종료 판정 → 2.5초 뒤 결과 */
   private checkEnd(dt: number) {
-    if (this.phase !== 'battle' || this.scenario || this.tutorial || this.tac) return;
+    if (this.phase !== 'battle' || this.run || this.tutorial || this.tac) return;
     // 싸울 수 있는 부대 = 살아있고 패주 중이 아닌 부대
     const active = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && !u.routing).length;
     const anyAlive = (t: Team) => this.battle.unitsOf(t).some((u) => u.alive);
@@ -884,9 +866,22 @@ export class Game {
       this.save.stages[stage.id] = rec;
       writeSave(this.save);
     }
-    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars, reward, mine, theirs: res('red') };
+    const run = this.run;
+    const r: BattleResult = { victory: this.victory, time: this.battle.time, stars, reward, reason: run?.runner.reason, mine, theirs: res('red') };
     this.setPhase('result');
     this.screens.hideBar();
+    if (run?.kind === 'custom' && run.cfg) {
+      const cfg = run.cfg;
+      this.screens.results(r, {
+        menu: () => this.showMainMenu(),
+        retry: () => {
+          this.startSetup(customSetup(cfg), 'custom');
+          this.run!.cfg = cfg;
+        },
+        edit: () => this.showCustom(),
+      });
+      return;
+    }
     const army = this.army;
     this.screens.results(r, {
       menu: () => this.showMainMenu(),
@@ -1148,19 +1143,6 @@ export class Game {
     this.boxEl.style.display = 'none';
   }
 
-  /** 디버그/테스트: 장(0부터, -1 = 자유 전투)을 지정 병력으로 바로 배치 */
-  debugDeploy(stageIndex: number, army: (UnitTypeId | ArmyEntry)[]) {
-    this.startDeploy(stageIndex < 0 ? null : STAGES[stageIndex], army.map((a) => (typeof a === 'string' ? entry(a) : a)));
-  }
-
-  /** 디버그/테스트: 아군도 AI 가 지휘 */
-  debugAutoPlayer() {
-    this.startBattle();
-    const blueAI = new EnemyAI(PLAYER, () => this.battle.units, 30);
-    const red = this.ai!;
-    this.ai = { update: (dt: number) => { red.update(dt); blueAI.update(dt); } } as EnemyAI;
-  }
-
   /** 디버그: 렌더링 없이 시뮬레이션만 seconds초 진행 (콘솔에서 game.simulate(10)) */
   simulate(seconds: number, step = 1 / 30) {
     const t0 = performance.now();
@@ -1285,6 +1267,7 @@ export class Game {
         this.ai?.update(step);
         this.battle.step(step, this.cam.camera);
         this.tac?.runner.update(step, this.battle.time);
+        if (this.phase === 'battle') this.run?.runner.update(step, this.battle.time);
         this.checkEnd(step);
         this.flushUnitEvents();
         left -= step;
@@ -1292,15 +1275,11 @@ export class Game {
     }
     this.tutorial?.update(dt, this.battle.time - t0);
     this.updateTactics(this.paused || this.settingsMenu.open ? 0 : dt, this.battle.time - t0);
+    this.updateRun(this.paused || this.settingsMenu.open ? 0 : dt);
     if (this.phase === 'menu') this.cam.yaw += dt * 0.05; // 메뉴 배경: 천천히 회전
     if (this.phase === 'battle') {
       const cnt = (t: Team) => this.battle.unitsOf(t).reduce((a, u) => a + u.aliveCount, 0);
       this.screens.updateBattleBar(cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time);
-      if (this.scenario) {
-        const rout = (t: Team) => this.battle.unitsOf(t).filter((u) => u.alive && u.routing).length;
-        const extra = CONFIG.debug.defenseIgnore ? ` · 방어 무시 ${ignoreStats.total} (이동 ${ignoreStats.moving} · 등 ${ignoreStats.back}) · 패주 부대 아군 ${rout(PLAYER)} 적 ${rout('red')}` : '';
-        this.screens.updateScenarioLoss(this.sideNames, cnt(PLAYER), cnt('red'), this.start0.blue, this.start0.red, this.battle.time, extra);
-      }
     }
     sfx.setSuspended(this.paused || this.settingsMenu.open || document.hidden);
     sfx.update(dt, this.cam.camera, this.battle.units, this.cam.distance);

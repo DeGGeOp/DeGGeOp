@@ -267,11 +267,11 @@ export const CH4: TacticsChapter = {
       duration: 6,
     },
   ],
-  enemyAI,
+  update: enemyAI,
   // 아군이 LOSE_LEFT 명 이하만 남으면 패배 (흩어져서 각개 격파당함)
   lost: (c) => c.player.reduce((a, u) => a + u.aliveCount, 0) <= LOSE_LEFT || c.player.every(down),
   status,
-  mods: { staminaRecover: 2 },
+  options: { staminaRecover: 2 },
   speed: 2,
   simLimit: 600,
 };

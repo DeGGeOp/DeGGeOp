@@ -2,6 +2,7 @@ import { CONFIG } from '../core/config';
 import { cellIndex, currentMap, getHeight, isImpassable, MAP_HALF, terrainAt, terrainInfo, TT } from '../core/Terrain';
 import { formationCenter, formationFromCenter } from '../units/Formation';
 import { Team } from '../units/Materials';
+import type { AiDifficulty } from '../battle/BattleSetup';
 import { Unit } from '../units/Unit';
 
 /**
@@ -16,12 +17,19 @@ import { Unit } from '../units/Unit';
  *        오래 붙잡혀 있으면 빠졌다가 다시 돌격 (치고 빠지기).
  *  지형: 초반에 요충지(고지)를 먼저 차지, 궁병은 근처 높은 곳에 자리,
  *        기병은 숲·습지·여울에 있는 적을 피함, 숲에 숨은 적은 보이지 않음.
+ *
+ *  난이도: 쉬움 = 2.5초마다 판단·상성 무시·창벽 안 세움·기병은 가까운 적부터
+ *          보통 = 위 설명 그대로
+ *          어려움 = 0.7초마다 판단·기병이 정면을 피해 적의 측면·후방으로 우회해 돌격(쐐기대형),
+ *                   창병은 다가오는 기병에 창벽진을 켬
  */
 
 type CavState = 'wait' | 'attack' | 'withdraw';
 
 interface Memo {
   cav: CavState;
+  /** 어려움: 정면을 피해 돌아가는 중인 목표 */
+  flankOf: Unit | null;
   stuckT: number;
   braceFacing: number | null;
   retreatT: number;
@@ -44,6 +52,7 @@ export class EnemyAI {
     private readonly units: () => Unit[],
     /** 몇 초 뒤 무조건 진격 */
     private readonly patience = 50,
+    private readonly difficulty: AiDifficulty = 'normal',
   ) {
     this.fwd = team === 'red' ? -1 : 1;
   }
@@ -88,7 +97,7 @@ export class EnemyAI {
   private m(u: Unit): Memo {
     let x = this.memo.get(u);
     if (!x) {
-      x = { cav: 'wait', stuckT: 0, braceFacing: null, retreatT: 0, retreats: 0 };
+      x = { cav: 'wait', flankOf: null, stuckT: 0, braceFacing: null, retreatT: 0, retreats: 0 };
       this.memo.set(u, x);
     }
     return x;
@@ -98,7 +107,7 @@ export class EnemyAI {
     this.t += dt;
     this.thinkT -= dt;
     if (this.thinkT > 0) return;
-    const step = 1;
+    const step = this.difficulty === 'easy' ? 2.5 : this.difficulty === 'hard' ? 0.7 : 1;
     this.thinkT = step;
     const mine = this.mine();
     const foes = this.foes();
@@ -142,6 +151,14 @@ export class EnemyAI {
     let bestS = Infinity;
     for (const f of foes) {
       let s = dist(u, f);
+      // 쉬움: 상성 무시 (가장 가까운 적)
+      if (this.difficulty === 'easy') {
+        if (s < bestS) {
+          bestS = s;
+          best = f;
+        }
+        continue;
+      }
       const bonus = u.type.bonusVs[f.type.id] ?? 1;
       s -= (bonus - 1) * 25; // 상성 좋으면 가산
       const theirs = f.type.bonusVs[u.type.id] ?? 1;
@@ -181,9 +198,15 @@ export class EnemyAI {
   private thinkInfantry(u: Unit, foes: Unit[], load: Map<Unit, number>) {
     const memo = this.m(u);
     if (u.fightingCount > 0) return;
-    // 창병: 다가오는 적 기병에 창벽
-    if (u.type.id === 'spear' && !(u.order === 'attack' && u.engaged)) {
+    // 창병: 다가오는 적 기병에 창벽 (쉬움은 안 함, 어려움은 창벽진까지)
+    if (u.type.id === 'spear' && this.difficulty !== 'easy' && !(u.order === 'attack' && u.engaged)) {
       const cav = foes.filter((f) => f.isCavalry && dist(f, u) < 38).sort((a, b) => dist(a, u) - dist(b, u))[0];
+      if (this.difficulty === 'hard' && u.ability === 'spearWall') {
+        // 기병이 정면 쪽에서 오면 창벽진, 기병이 없어지면 해제
+        const want = !!cav && dist(cav, u) < 30 && !u.engaged;
+        if (want !== u.abilityOn && (!want || u.order === 'hold')) u.toggleAbility();
+        if (u.abilityOn) return;
+      }
       if (cav) {
         const facing = Math.atan2(cav.center.x - u.center.x, cav.center.z - u.center.z);
         if (dist(cav, u) < 14 && !this.advancing) return;
@@ -196,6 +219,7 @@ export class EnemyAI {
       memo.braceFacing = null;
     }
     if (!this.advancing) return;
+    if (u.abilityOn && u.ability === 'spearWall') u.toggleAbility();
     this.attack(u, this.pick(u, foes, load), load);
     // 마지막 20m 는 달려서 돌격
     const tgt = u.attackTarget;
@@ -245,6 +269,11 @@ export class EnemyAI {
 
   private thinkCavalry(u: Unit, foes: Unit[], load: Map<Unit, number>, step: number) {
     const memo = this.m(u);
+    if (this.difficulty === 'easy') {
+      // 쉬움: 진격하면 가장 가까운 적을 공격 (치고 빠지기·궁병 사냥 없음)
+      if (this.advancing && u.fightingCount === 0) this.attack(u, this.pick(u, foes, load), load);
+      return;
+    }
     const archers = foes.filter((f) => f.type.ranged);
     const spears = foes.filter((f) => f.type.id === 'spear');
 
@@ -289,8 +318,45 @@ export class EnemyAI {
 
     if (target && (memo.cav === 'attack' || open.length || this.advancing || target.fightingCount > 0)) {
       memo.cav = 'attack';
+      if (this.difficulty === 'hard') {
+        // 쐐기대형 켜고, 목표의 정면에서 들어가게 되면 먼저 측면·후방으로 돌아감
+        if (u.ability === 'wedge' && !u.abilityOn) u.toggleAbility();
+        if (this.flankAround(u, target, memo)) return;
+      }
       this.attack(u, target, load);
     }
+  }
+
+  /**
+   * 어려움: 기병이 목표의 정면(±60°) 쪽에 있으면 목표 뒤 24m 지점으로 먼저 이동 (true = 이동 중).
+   * 궁병은 정면이어도 그냥 돌격.
+   */
+  private flankAround(u: Unit, target: Unit, memo: Memo): boolean {
+    if (target.type.ranged) return false;
+    const fx = Math.sin(target.facing);
+    const fz = Math.cos(target.facing);
+    const dx = u.center.x - target.center.x;
+    const dz = u.center.z - target.center.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const front = (dx * fx + dz * fz) / d; // 1 = 정면, -1 = 등 뒤
+    if (memo.flankOf === target) {
+      // 등 뒤에 거의 왔거나 충분히 옆으로 돌았으면 돌격
+      if (front < -0.2 || distToGoal(u) < 100) {
+        memo.flankOf = null;
+        return false;
+      }
+      return true;
+    }
+    if (front < 0.5 || d < 18) return false;
+    memo.flankOf = target;
+    // 목표 뒤쪽, 기병이 있는 옆으로 치우친 지점
+    const side = dx * fz - dz * fx > 0 ? 1 : -1;
+    const lim = MAP_HALF - 25;
+    const gx = target.center.x - fx * 24 + fz * side * 14;
+    const gz = target.center.z - fz * 24 - fx * side * 14;
+    u.orderMove(clamp(gx, -lim, lim), clamp(gz, -lim, lim));
+    u.setRunning(true);
+    return true;
   }
 
   /** u → target 직선 경로 근처(12m)에 교전 중이 아닌 적 보병이 있으면 true */

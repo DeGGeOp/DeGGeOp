@@ -375,6 +375,7 @@ export class Unit {
 
   /** 은폐 판정 결과 반영 (Battle 이 interval 마다 호출) */
   setHidden(h: boolean) {
+    if (tutorialMods.noConceal) h = false;
     if (h) {
       if (!this.hidden) {
         this.hiddenSince = Unit.now;
@@ -875,6 +876,7 @@ export class Unit {
       if (!combat) hd += h.recoverIdle * recov;
       this.horseStamina = THREE.MathUtils.clamp(this.horseStamina + hd * dt, 0, 100);
     }
+    if (tutorialMods.noStamina) this.stamina = this.horseStamina = 100;
 
     // 단계가 바뀌면 병사 애니메이션 속도·이동 속도 갱신
     const st = this.staminaStage;
