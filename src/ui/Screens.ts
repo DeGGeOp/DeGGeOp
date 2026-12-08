@@ -8,6 +8,22 @@ import type { TacticsChapter, TacticsEntry } from '../tutorial/tactics/types';
 import type { TacticsProgress } from '../tutorial/tactics/progress';
 import { tacticsDiagram } from '../tutorial/tactics/diagram';
 import { GOLD_ICON } from './TechScreen';
+import { logoArt, logoArtNow } from './Art';
+
+/** 메인 메뉴 로고: public/art/logo.png 가 있으면 그 그림, 없으면 글자 로고 */
+function logoHtml(): string {
+  const url = logoArtNow();
+  if (url) return `<img class="logo-art" src="${url}" alt="">`;
+  return `<div class="logo-ko">${esc(CONFIG.gameTitle)}</div>
+          <div class="logo-en">${esc(CONFIG.gameTitleEn)}</div>
+          <div class="logo-mark"><i></i>${cmdIcon('attack', 26)}<i></i></div>`;
+}
+// 처리가 끝나면 지금 떠 있는 메뉴 로고도 교체
+void logoArt().then((url) => {
+  if (!url) return;
+  const el = document.querySelector('.sc-menu .logo');
+  if (el) el.innerHTML = logoHtml();
+});
 
 /**
  * 캠페인 화면들 (HTML 오버레이): 메인 메뉴 → 장 소개 → 모병 → (배치 막대) → (전투 막대) → 결과.
@@ -105,11 +121,7 @@ export class Screens {
     const starSum = STAGES.reduce((a, st) => a + (save.stages[st.id]?.stars ?? 0), 0);
     this.show(`
       <div class="sc-panel sc-menu">
-        <div class="logo" role="heading" aria-level="1" aria-label="${esc(CONFIG.gameTitle)}">
-          <div class="logo-ko">${esc(CONFIG.gameTitle)}</div>
-          <div class="logo-en">${esc(CONFIG.gameTitleEn)}</div>
-          <div class="logo-mark"><i></i>${cmdIcon('attack', 26)}<i></i></div>
-        </div>
+        <div class="logo" role="heading" aria-level="1" aria-label="${esc(CONFIG.gameTitle)}">${logoHtml()}</div>
         <p class="sc-sub">20~30명 부대를 지휘하는 중세 전술 전투</p>
         <div class="sc-col">
           <button class="sc-btn primary" data-a="campaign">${started ? '캠페인 이어하기' : '캠페인'} <small>「${esc(CAMPAIGN_TITLE)}」 ${started ? `${cleared}/${STAGES.length} 스테이지 · ★${starSum}` : '농민 반란을 진압하라'}</small></button>

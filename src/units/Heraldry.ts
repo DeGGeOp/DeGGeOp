@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { FactionId } from '../core/config';
 import type { Team } from './Materials';
+import { CONFIG } from '../core/config';
+import { loadArt } from '../ui/Art';
 
 /**
  * 진영 문장 (흰색 단순 문양) — 작은 텍스처 하나(256×256, 2×2 칸)에 모두 그려
@@ -132,6 +134,7 @@ function drawAtlas(ctx: CanvasRenderingContext2D) {
 }
 
 let canvas: HTMLCanvasElement | null = null;
+let dataUrl = '';
 function atlasCanvas(): HTMLCanvasElement | null {
   if (canvas) return canvas;
   if (typeof document === 'undefined') return null; // sim (node)
@@ -158,6 +161,17 @@ export const emblemMaterial = new THREE.MeshStandardMaterial({
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     emblemMaterial.map = tex;
+    // public/art/emblem.png 가 있으면 칸 0(왕국 문장)을 그 그림으로 교체
+    loadArt('emblem', CELL - 12, CELL - 12, { white: CONFIG.art.emblemWhite }).then((art) => {
+      if (!art) return;
+      const ctx = c.getContext('2d')!;
+      const [x, y] = cellOrigin(0);
+      ctx.clearRect(x, y, CELL, CELL);
+      ctx.drawImage(art, x + 6, y + 6);
+      tex.needsUpdate = true;
+      dataUrl = '';
+      document.dispatchEvent(new Event('emblem-art'));
+    });
   }
 }
 
@@ -175,7 +189,6 @@ export function mapUvToCell(g: THREE.BufferGeometry, c: EmblemCell, pad = 0.02) 
 }
 
 /** HTML 깃발용: 같은 아틀라스 이미지 (data URL) + 칸 위치 CSS */
-let dataUrl = '';
 export function emblemCss(c: EmblemCell): string {
   const cv = atlasCanvas();
   if (!cv) return '';

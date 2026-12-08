@@ -911,6 +911,13 @@ export const CONFIG = {
     /** 이 거리(m, lodScale 배율 적용)보다 먼 병사는 문장·버클·토시 띠 같은 작은 장식을 그리지 않음 */
     detailDist: 38,
   },
+  /** 직접 그린 에셋 (public/art/) — 파일이 없으면 기본 그림 사용 */
+  art: {
+    /** emblem.png 를 흰색 단색 문장으로 바꿔 쓸지 (false 면 원래 색 그대로) */
+    emblemWhite: true,
+    /** 배경 제거: 가장자리 바탕색과 이 거리(0~441, RGB) 안의 픽셀을 투명하게 */
+    keyTolerance: 48,
+  },
 };
 
 /** 스태미나 단계 (3단계에서 소모/회복 로직 연결) */

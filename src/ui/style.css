@@ -1304,3 +1304,6 @@ body.tactics .tac-bubble::after { display: none; }
 .cost-t { border-collapse: collapse; width: 100%; margin-bottom: 10px; font-size: 13px; }
 .cost-t td, .cost-t th { border: 1px solid rgba(255,255,255,0.15); padding: 3px 8px; text-align: right; }
 .cost-t td:first-child, .cost-t th:first-child, .cost-t td[rowspan] + td { text-align: left; }
+
+/* public/art/logo.png (직접 그린 로고) */
+.logo-art { display: block; margin: 0 auto 4px; max-width: min(360px, 80%); max-height: 150px; object-fit: contain; }

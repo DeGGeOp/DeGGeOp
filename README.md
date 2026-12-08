@@ -41,6 +41,12 @@ npm run sim:tech                 # 테크 수치 조정: '테크 비교'(검병 
 ```
 목표: 올바른 전술 승률 80% 이상, 잘못된 전술 20% 이하 (🔸 비교 전술은 첫 전술보다 승률·별이 낮은지 보는 용도). 장별 수치(언덕 높이, 적 반응 거리, 지원군 지연 등)는 `src/tutorial/tactics/chN.ts` 맨 위 상수에서 조정.
 
+## 직접 그린 그림 넣기
+
+`public/art/emblem.png`(왕국 문장), `public/art/logo.png`(메인 메뉴 로고)를 넣고 다시 빌드하면 임시 그림 대신 쓰입니다.
+배경 제거·여백 자르기·크기 맞춤은 자동 — 자세한 내용은 [public/art/README.md](public/art/README.md).
+UI 색·형태·문구 규칙은 [STYLE.md](STYLE.md).
+
 ## 배포 (GitHub Pages)
 
 - `vite.config.ts`의 `base: './'` → 빌드 결과가 모두 상대 경로라 저장소 이름이 바뀌어도 동작

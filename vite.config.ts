@@ -1,4 +1,5 @@
 import { defineConfig, Plugin } from 'vite';
+import { existsSync } from 'node:fs';
 import { CONFIG } from './src/core/config';
 
 /** 게임 이름(CONFIG.gameTitle) → index.html 의 %GAME_TITLE% / %GAME_TITLE_EN%, 홈 화면 추가용 manifest 생성 */
@@ -43,6 +44,10 @@ export default defineConfig({
   // 상대 경로로 빌드 → GitHub Pages 하위 경로(/<저장소명>/)나 저장소 이름 변경에도 안전
   base: './',
   plugins: [gameTitle()],
+  // public/art/ 에 직접 그린 그림이 있는지 (없으면 요청 자체를 하지 않아 404 없음)
+  define: {
+    __ART__: JSON.stringify({ emblem: existsSync('public/art/emblem.png'), logo: existsSync('public/art/logo.png') }),
+  },
   build: {
     outDir: 'dist',
     // three.js 단일 청크가 커서 생기는 경고 기준만 완화

@@ -31,6 +31,13 @@ export class Flags {
     this.container = document.createElement('div');
     this.container.id = 'flags';
     document.body.appendChild(this.container);
+    // public/art/emblem.png 가 늦게 처리되면 이미 만든 깃발 문장도 다시 그림
+    document.addEventListener('emblem-art', () => {
+      for (const f of this.flags) {
+        const i = f.root.querySelector<HTMLElement>('.flag-crest i');
+        if (i) i.setAttribute('style', emblemCss(emblemCell(f.unit.team, f.unit.type.faction)));
+      }
+    });
   }
 
   add(unit: Unit) {
