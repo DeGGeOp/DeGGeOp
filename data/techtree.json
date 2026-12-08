@@ -1,11 +1,13 @@
 {
-  "version": 3,
+  "version": 4,
   "_doc": [
     "pages: 화살표로 넘기는 순서. unitTypes = 이 페이지 스탯이 적용되는 병과.",
     "kind: root(페이지 중심, 처음부터 해금) / stat(여러 번 찍는 노드) / slot(빈 자리, comingSoon).",
     "maxLevel, cost[단계-1] = 그 단계 골드 비용 (1단계 ≈ 보병 반 부대 모병비), effects = 단계당 효과 (0.04 = +4%).",
-    "해금: links 로 이어진 같은 페이지 이웃 중 하나라도 1단계 이상이면 찍을 수 있음.",
-    "requires = 추가 선행 노드 (다른 페이지 노드 id 도 가능), requireMode = any(하나만) / all(모두, 기본).",
+    "connections: 지도에 그리는 연결선 [노드A, 노드B] — 여기 적힌 것만 그림 (자동 연결 없음). 선은 해금 조건과 무관.",
+    "해금: 페이지 중심 노드는 처음부터 해금 → requires 가 없는 노드는 바로 찍을 수 있음.",
+    "requires = 선행 노드 (다른 페이지 노드 id 도 가능), requireMode = any(하나만) / all(모두, 기본).",
+    "reveal = 이 노드를 찍었을 때 밝혀지는 지도 반경(px) [1단계, ..., 마스터] (생략하면 techFog 기본값).",
     "x, y = 지도 좌표 (px, 중심 노드 = 0,0)."
   ],
   "stats": {
@@ -26,6 +28,12 @@
       "icon": "bolt"
     }
   },
+  "connections": [
+    ["infantry.core","infantry.attack"], ["infantry.core","infantry.defense"], ["infantry.core","infantry.hp"], ["infantry.core","infantry.stamina"],
+    ["spear.core","spear.attack"], ["spear.core","spear.defense"], ["spear.core","spear.hp"], ["spear.core","spear.stamina"],
+    ["cavalry.core","cavalry.attack"], ["cavalry.core","cavalry.defense"], ["cavalry.core","cavalry.hp"], ["cavalry.core","cavalry.stamina"],
+    ["archer.core","archer.attack"], ["archer.core","archer.defense"], ["archer.core","archer.hp"], ["archer.core","archer.stamina"]
+  ],
   "pages": [
     {
       "id": "domestic", "label": "내정", "icon": "crown",
@@ -36,9 +44,6 @@
         {"id":"domestic.slots","kind":"slot","label":"출전 슬롯","icon":"flag","x":118,"y":162,"comingSoon":true,"desc":"출전 슬롯 (준비 중)"},
         {"id":"domestic.supply","kind":"slot","label":"군수 보급","icon":"special","x":-118,"y":162,"comingSoon":true,"desc":"군수 보급 (준비 중)"},
         {"id":"domestic.fort","kind":"slot","label":"요새","icon":"castle","x":-190,"y":-62,"comingSoon":true,"desc":"요새 (준비 중)"}
-      ],
-      "links": [
-        ["domestic.core","domestic.gold"], ["domestic.gold","domestic.refill"], ["domestic.core","domestic.refill"], ["domestic.refill","domestic.slots"], ["domestic.core","domestic.slots"], ["domestic.slots","domestic.supply"], ["domestic.core","domestic.supply"], ["domestic.supply","domestic.fort"], ["domestic.core","domestic.fort"], ["domestic.fort","domestic.gold"]
       ]
     },
     {
@@ -56,9 +61,6 @@
         {"id":"infantry.unit1","kind":"slot","label":"대검병","icon":"derived","x":304,"y":-304,"comingSoon":true,"desc":"파생 병과 자리: 대검병 (준비 중)"},
         {"id":"infantry.unit2","kind":"slot","label":"중장 검병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 중장 검병 (준비 중)"},
         {"id":"infantry.unit3","kind":"slot","label":"경보병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 경보병 (준비 중)"}
-      ],
-      "links": [
-        ["infantry.core","infantry.attack"], ["infantry.core","infantry.defense"], ["infantry.core","infantry.hp"], ["infantry.core","infantry.stamina"], ["infantry.attack","infantry.special1"], ["infantry.defense","infantry.special1"], ["infantry.defense","infantry.special2"], ["infantry.hp","infantry.special2"], ["infantry.hp","infantry.special3"], ["infantry.stamina","infantry.special3"], ["infantry.stamina","infantry.special4"], ["infantry.attack","infantry.special4"], ["infantry.special1","infantry.unit1"], ["infantry.special2","infantry.unit2"], ["infantry.stamina","infantry.unit3"], ["infantry.special3","infantry.unit3"], ["infantry.special4","infantry.unit3"]
       ]
     },
     {
@@ -75,9 +77,6 @@
         {"id":"spear.special4","kind":"slot","label":"특수 스탯","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"창병 특수 스탯 자리: 특수 스탯 (준비 중)"},
         {"id":"spear.unit1","kind":"slot","label":"장창병","icon":"derived","x":304,"y":-304,"comingSoon":true,"desc":"파생 병과 자리: 장창병 (준비 중)"},
         {"id":"spear.unit2","kind":"slot","label":"창방패병","icon":"derived","x":-304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 창방패병 (준비 중)"}
-      ],
-      "links": [
-        ["spear.core","spear.attack"], ["spear.core","spear.defense"], ["spear.core","spear.hp"], ["spear.core","spear.stamina"], ["spear.attack","spear.special1"], ["spear.defense","spear.special1"], ["spear.defense","spear.special2"], ["spear.hp","spear.special2"], ["spear.hp","spear.special3"], ["spear.stamina","spear.special3"], ["spear.stamina","spear.special4"], ["spear.attack","spear.special4"], ["spear.special1","spear.unit1"], ["spear.special3","spear.unit2"]
       ]
     },
     {
@@ -94,9 +93,6 @@
         {"id":"cavalry.special4","kind":"slot","label":"특수 스탯","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"기병 특수 스탯 자리: 특수 스탯 (준비 중)"},
         {"id":"cavalry.unit1","kind":"slot","label":"중기병","icon":"derived","x":304,"y":-304,"comingSoon":true,"desc":"파생 병과 자리: 중기병 (준비 중)"},
         {"id":"cavalry.unit2","kind":"slot","label":"경기병","icon":"derived","x":-304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 경기병 (준비 중)"}
-      ],
-      "links": [
-        ["cavalry.core","cavalry.attack"], ["cavalry.core","cavalry.defense"], ["cavalry.core","cavalry.hp"], ["cavalry.core","cavalry.stamina"], ["cavalry.attack","cavalry.special1"], ["cavalry.defense","cavalry.special1"], ["cavalry.defense","cavalry.special2"], ["cavalry.hp","cavalry.special2"], ["cavalry.hp","cavalry.special3"], ["cavalry.stamina","cavalry.special3"], ["cavalry.stamina","cavalry.special4"], ["cavalry.attack","cavalry.special4"], ["cavalry.special1","cavalry.unit1"], ["cavalry.special3","cavalry.unit2"]
       ]
     },
     {
@@ -114,9 +110,6 @@
         {"id":"archer.unit1","kind":"slot","label":"장궁병","icon":"derived","x":304,"y":-304,"comingSoon":true,"desc":"파생 병과 자리: 장궁병 (준비 중)"},
         {"id":"archer.unit2","kind":"slot","label":"석궁병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 석궁병 (준비 중)"},
         {"id":"archer.unit3","kind":"slot","label":"불화살 궁병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 불화살 궁병 (준비 중)"}
-      ],
-      "links": [
-        ["archer.core","archer.attack"], ["archer.core","archer.defense"], ["archer.core","archer.hp"], ["archer.core","archer.stamina"], ["archer.attack","archer.special1"], ["archer.defense","archer.special1"], ["archer.defense","archer.special2"], ["archer.hp","archer.special2"], ["archer.hp","archer.special3"], ["archer.stamina","archer.special3"], ["archer.stamina","archer.special4"], ["archer.attack","archer.special4"], ["archer.special1","archer.unit1"], ["archer.special2","archer.unit2"], ["archer.stamina","archer.unit3"], ["archer.special3","archer.unit3"], ["archer.special4","archer.unit3"]
       ]
     }
   ]

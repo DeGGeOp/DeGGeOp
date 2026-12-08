@@ -1,6 +1,8 @@
 /**
- * 테크트리 화면: 양피지 위 그물망 지도, 5개 페이지 (내정 · 보병 · 창병 · 기병 · 궁병).
- *   - 페이지마다 가운데 큰 중심 노드에서 스탯 노드·빈 자리가 뻗어 나감
+ * 테크트리 화면: 양피지 지도, 5개 페이지 (내정 · 보병 · 창병 · 기병 · 궁병).
+ *   - 페이지마다 가운데 큰 중심 노드 + 떨어진 칸들. 선은 data 의 connections 에 적힌 것만
+ *   - 밝혀지는 지도: 처음엔 중심 주변만 밝고, 노드를 찍을수록 그 주변이 드러남 (TechFx.ts)
+ *   - 단계 강화: 눌렸다 튀는 노드 + 로마 숫자 반짝임 / 마스터: 금색 파편 · 충격파 · 흔들림
  *   - 양옆 큰 화살표(<, >) 또는 지도 가장자리에서 시작한 좌우 스와이프로 페이지 전환
  *   - 드래그로 이동, 휠·핀치로 확대/축소
  *   - 노드를 누르면 옆에 툴팁: 이름 · 현재 → 다음 효과 · 비용 · [강화](길게 누르기)
@@ -17,6 +19,7 @@ import {
   nextCost,
   nodeState,
   NodeState,
+  pageConnections,
   pageRoot,
   requiresText,
   resetPage,
@@ -31,6 +34,8 @@ import {
 import { campaignUnlocked, goldNow, UNLOCK_HINT } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
 import type { Screens } from './Screens';
+import { TechFog, TechParticles } from './TechFx';
+import { sfx } from '../audio/Sound';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -109,6 +114,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   sc.show(`
     <div class="tm">
       <div class="tm-view"><div class="tm-world"></div></div>
+      <canvas class="tm-fx"></canvas>
       <div class="tm-top">
         <span class="tm-have">${GOLD_ICON}<b></b></span>
         <div class="tm-page"><b class="tm-page-name"></b><span class="tm-dots-page">${PAGES.map((id) => `<i data-dot="${id}" title="${esc(TECH_PAGES.get(id)!.label)}"></i>`).join('')}</span></div>
@@ -124,6 +130,20 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   const world = root.querySelector<HTMLElement>('.tm-world')!;
   const tipEl = root.querySelector<HTMLElement>('.tm-tip')!;
   const haveEl = root.querySelector<HTMLElement>('.tm-have b')!;
+  // 연출: 안개(지도 좌표, world 안) + 파편(화면 좌표)
+  const fog = new TechFog(() => fogNodes());
+  const fx = new TechParticles();
+  root.querySelector('.tm-fx')!.replaceWith(fx.el);
+  /** 밝혀지지 않은 칸은 실루엣만 (누를 수 없음) */
+  const fogNodes = () => {
+    world.querySelectorAll<HTMLElement>('[data-node]').forEach((el) => {
+      const n = TECH_NODES.get(el.dataset.node!);
+      el.classList.toggle('fog', !!n && !fog.revealed(n));
+    });
+  };
+  const leave = () => fog.stop();
+  root.querySelector('[data-a=back]')!.addEventListener('click', leave);
+  root.querySelector('[data-a=recruit]')?.addEventListener('click', leave);
   root.querySelector('[data-a=back]')!.addEventListener('click', h.back);
   if (h.recruit) root.querySelector('[data-a=recruit]')!.addEventListener('click', h.recruit);
 
@@ -174,19 +194,52 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const i = PAGES.indexOf(page);
     root.querySelector('.tm-arrow.left span')!.textContent = TECH_PAGES.get(PAGES[(i + PAGES.length - 1) % PAGES.length])!.label;
     root.querySelector('.tm-arrow.right span')!.textContent = TECH_PAGES.get(PAGES[(i + 1) % PAGES.length])!.label;
-    const lines = pg.links
-      .map(([a, b]) => {
-        const na = TECH_NODES.get(a);
-        const nb = TECH_NODES.get(b);
-        if (!na || !nb) return '';
-        const on = levelOf(L, a) >= 1 && levelOf(L, b) >= 1;
+    // 연결선: data 의 connections 에 적힌 것만
+    const lines = pageConnections(page)
+      .map(([na, nb]) => {
+        const on = levelOf(L, na.id) >= 1 && levelOf(L, nb.id) >= 1;
         const soon = na.kind === 'slot' || nb.kind === 'slot' || na.comingSoon || nb.comingSoon;
         return `<line x1="${na.x}" y1="${na.y}" x2="${nb.x}" y2="${nb.y}" class="${on ? 'on' : ''}${soon ? ' soon' : ''}"/>`;
       })
       .join('');
     const nodes = pg.nodes.map((n) => nodeHtml(n, L, have, picked === n.id)).join('');
     world.innerHTML = `<svg class="tm-lines" width="1" height="1">${lines}</svg>${nodes}`;
+    world.appendChild(fog.el);
+    fogNodes();
     renderTip(L, have);
+  };
+
+  /** 단계가 바뀐 뒤 연출: 안개 걷힘(또는 다시 어두워짐) + 강화/마스터 효과 + 소리 */
+  const celebrate = (id: string | null) => {
+    const L = loadTech().levels;
+    const res = fog.sync(L);
+    const n = id ? TECH_NODES.get(id) : null;
+    const el = n ? world.querySelector<HTMLElement>(`[data-node="${CSS.escape(n.id)}"]`) : null;
+    if (n && el) {
+      const lv = levelOf(L, n.id);
+      if (lv >= maxLevel(n)) {
+        // 마스터: 튕김 · 파편 · 충격파 · 화면 살짝 흔들림 · 짧은 진동
+        el.animate({ scale: ['1', '1.32', '0.93', '1.04', '1'] }, { duration: 560, easing: 'ease-out' });
+        const r = RADIUS[n.kind] * view.z;
+        fx.burst(view.x + n.x * view.z, view.y + n.y * view.z, r);
+        viewEl.animate(
+          { translate: ['0 0', '3px -2px', '-3px 2px', '2px 2px', '-1px -1px', '0 0'] },
+          { duration: 280, easing: 'linear' },
+        );
+        navigator.vibrate?.(40);
+        sfx.ui('techtree_master');
+      } else {
+        // 일반 강화: 눌렸다 튀어 오름 + 로마 숫자 반짝임
+        el.animate({ scale: ['1', '0.86', '1.1', '1'] }, { duration: 340, easing: 'ease-out' });
+        el.querySelector('.tm-roman')?.animate(
+          { scale: ['1.9', '1'], color: ['#e6cf8f', 'currentColor'], opacity: ['0.4', '1'] },
+          { duration: 520, easing: 'ease-out' },
+        );
+        sfx.ui('techtree_upgrade');
+      }
+    }
+    if (res.grew.length) sfx.ui('techtree_reveal', 0.07);
+    else if (res.shrank) sfx.ui('techtree_reveal');
   };
 
   // --- 툴팁 ---
@@ -242,6 +295,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       confirmReset = false;
       resetPage(n.page);
       render();
+      celebrate(null);
     });
     tipEl.querySelector('[data-a=reset-no]')?.addEventListener('click', () => {
       confirmReset = false;
@@ -250,7 +304,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     bindHold(tipEl.querySelector<HTMLButtonElement>('[data-buy]'), () => {
       if (!upgradeNode(n.id)) {
         render();
-        world.querySelector(`[data-node="${CSS.escape(n.id)}"]`)?.classList.add('just');
+        celebrate(n.id);
       }
     });
     placeTip();
@@ -304,6 +358,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     cancelAnimationFrame(flyRaf);
     const r = pageRoot(id);
     centerOn(r?.x ?? 0, r?.y ?? 0, fitZoom());
+    fog.setPage(TECH_PAGES.get(id)!.nodes, loadTech().levels);
     render();
     apply();
     // 넘기는 방향으로 살짝 미끄러지며 나타남
@@ -427,7 +482,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     if (pts.size === 0) swipe = null;
     if (pts.size === 0 && moved < 8 && e.type === 'pointerup') {
       // 드래그가 아니면 탭: 노드 고르기 / 빈 곳은 툴팁 닫기
-      const el = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]');
+      const el = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]:not(.fog)');
       const id = el?.dataset.node ?? null;
       pick(id === picked ? null : id);
       if (picked) reveal(picked);
@@ -486,7 +541,7 @@ function buyRow(n: TechNode, st: NodeState, lv: number, have: number, L: TechLev
   const req = requiresText(L, n);
   const reason =
     st === 'locked'
-      ? req || '연결된 노드를 먼저 찍어야 합니다'
+      ? req || '선행 노드를 먼저 찍어야 합니다'
       : have < cost
         ? '골드 부족'
         : '';

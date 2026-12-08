@@ -417,6 +417,122 @@ class SoundSystem {
     });
   }
 
+  /**
+   * 화면 효과음 (위치 없음): 그룹에 파일이 있으면 그 파일, 없으면 합성 소리.
+   * 테크트리: techtree_upgrade(딸깍 + 금속 울림) / techtree_master(팡 + 종소리) / techtree_reveal(종이 펼치는 바람)
+   */
+  ui(key: 'techtree_upgrade' | 'techtree_master' | 'techtree_reveal', delay = 0) {
+    const ctx = this.ctx;
+    if (!ctx || this.suspended) return;
+    const g = CONFIG.sounds.groups[key];
+    const now = ctx.currentTime + delay;
+    if (g && now - (this.lastAt.get(key) ?? -1e9) < g.gap) return;
+    this.lastAt.set(key, now);
+    const vol = (g?.vol ?? 0.7) * CONFIG.sounds.sfxGain;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(this.out);
+    const list = this.buffers.get(key);
+    if (list?.length) {
+      const src = ctx.createBufferSource();
+      src.buffer = list[Math.floor(Math.random() * list.length)];
+      src.playbackRate.value = 1 + (Math.random() * 2 - 1) * (g?.pitch ?? 0);
+      src.connect(out);
+      src.start(now);
+      src.onended = () => out.disconnect();
+      return;
+    }
+    if (key === 'techtree_upgrade') this.synthUpgrade(now, out);
+    else if (key === 'techtree_master') this.synthMaster(now, out);
+    else this.synthReveal(now, out);
+  }
+
+  /** 감쇠하는 사인 음 하나 */
+  private tone(out: AudioNode, t: number, f: number, v: number, dur: number, type: OscillatorType = 'sine') {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.02);
+  }
+
+  /** 짧은 노이즈 (필터 거쳐서) */
+  private burst(out: AudioNode, t: number, dur: number, v: number, type: BiquadFilterType, f0: number, f1 = f0, q = 1) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise();
+    const bf = ctx.createBiquadFilter();
+    bf.type = type;
+    bf.Q.value = q;
+    bf.frequency.setValueAtTime(f0, t);
+    bf.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + Math.min(0.01, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(bf).connect(g).connect(out);
+    src.start(t, 0, Math.min(0.24, dur + 0.02));
+  }
+
+  /** 단계 강화: 짧은 '딸깍' + 가벼운 금속 울림 */
+  private synthUpgrade(t: number, out: AudioNode) {
+    this.burst(out, t, 0.025, 0.6, 'highpass', 3200, 3200, 0.7);
+    this.tone(out, t + 0.004, 140, 0.25, 0.05, 'triangle');
+    const base = 1180 * (1 + (Math.random() - 0.5) * 0.04);
+    // 비정수배 배음 → 금속성
+    for (const [m, v, d] of [[1, 0.16, 0.42], [2.76, 0.08, 0.3], [5.4, 0.04, 0.18]] as const) this.tone(out, t + 0.008, base * m, v, d);
+  }
+
+  /** 마스터: '팡' 터짐 + 밝은 종소리 여운 */
+  private synthMaster(t: number, out: AudioNode) {
+    this.burst(out, t, 0.22, 0.75, 'lowpass', 5200, 380, 0.8);
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(190, t);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.25);
+    g.gain.setValueAtTime(0.55, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.32);
+    // 종: 두 음(아래 → 위)이 겹치며 길게 울림
+    for (const [f, dt] of [[1046.5, 0.06], [1568, 0.16]] as const) {
+      for (const [m, v, d] of [[1, 0.2, 1.8], [2.0, 0.07, 1.2], [2.98, 0.06, 0.9], [4.1, 0.03, 0.5]] as const) this.tone(out, t + dt, f * m, v, d);
+    }
+  }
+
+  /** 지도가 밝혀짐: 종이가 펼쳐지는 듯한 부드러운 바람 */
+  private synthReveal(t: number, out: AudioNode) {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise();
+    src.loop = true;
+    const bf = ctx.createBiquadFilter();
+    bf.type = 'bandpass';
+    bf.Q.value = 0.9;
+    bf.frequency.setValueAtTime(380, t);
+    bf.frequency.exponentialRampToValueAtTime(1500, t + 0.35);
+    bf.frequency.exponentialRampToValueAtTime(700, t + 0.75);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.32, t + 0.22);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.8);
+    src.connect(bf).connect(g).connect(out);
+    src.start(t);
+    src.stop(t + 0.85);
+    // 종이 바스락: 아주 작은 고음 노이즈 두어 번
+    this.burst(out, t + 0.05, 0.05, 0.08, 'highpass', 4500);
+    this.burst(out, t + 0.2, 0.06, 0.06, 'highpass', 5200);
+  }
+
   /** 매복 발동: 낮은 북소리 */
   ambush() {
     const ctx = this.ctx;

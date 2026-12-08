@@ -845,6 +845,11 @@ export const CONFIG = {
       step_water: { files: steps('step_water', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
       step_swamp: { files: steps('step_swamp', 8), vol: 0.32, max: 4, gap: 0, pitch: 0.1, chance: 1, prio: 1.6 },
       battle_ambience: { files: ['battle_ambience'], vol: 1, max: 1, gap: 0, pitch: 0, chance: 1, prio: 1 },
+      // 테크트리 (화면 효과음, 위치 없음). files 가 비어 있거나 못 불러오면 Web Audio 합성 소리
+      // → 파일로 바꾸려면 public/sounds/에 mp3 를 넣고 files: ['techtree_upgrade'] 처럼 적기
+      techtree_upgrade: { files: [], vol: 0.7, max: 2, gap: 0.05, pitch: 0.04, chance: 1, prio: 1 },
+      techtree_master: { files: [], vol: 0.8, max: 1, gap: 0.2, pitch: 0, chance: 1, prio: 1 },
+      techtree_reveal: { files: [], vol: 0.6, max: 1, gap: 0.2, pitch: 0.05, chance: 1, prio: 1 },
     } as Record<string, SoundGroup>,
     /** 지형별 발소리 그룹 (여러 개면 걸음마다 랜덤) */
     stepByTerrain: {
@@ -910,6 +915,23 @@ export const CONFIG = {
     lodScale: 1,
     /** 이 거리(m, lodScale 배율 적용)보다 먼 병사는 문장·버클·토시 띠 같은 작은 장식을 그리지 않음 */
     detailDist: 38,
+  },
+  /** 테크트리 지도 안개 (밝혀지는 지도) · 강화 연출 */
+  techFog: {
+    /** 중심 노드 주변 밝은 반경 (px, 지도 좌표) — 스탯 노드(185px)가 보일 만큼 */
+    rootRadius: 300,
+    /** 노드를 찍었을 때 밝은 반경 [1단계 … 마스터] (노드 간격 185px 의 약 1.5~2배) */
+    levelRadius: [280, 300, 320, 345, 400],
+    /** 반경이 퍼지는 시간(초): 일반 / 마스터 / 초기화(어두워짐) */
+    revealTime: 0.6,
+    masterTime: 0.9,
+    resetTime: 0.7,
+    /** 노드 중심이 밝은 원 반경의 이 비율 안에 들어와야 드러남 (가장자리는 부드럽게 흐려짐) */
+    showAt: 0.82,
+    /** 안개 색 (양피지 위 짙은 잉크 그림자) */
+    color: 'rgba(43, 34, 25, 0.82)',
+    /** 마스터 순간 금색 파편 수 (모바일은 절반) */
+    particles: 40,
   },
   /** 직접 그린 에셋 (public/art/) — 파일이 없으면 기본 그림 사용 */
   art: {

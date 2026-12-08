@@ -1,12 +1,12 @@
 /**
  * 테크트리 데이터 + 진행 저장 (노드별 단계 · 노드에 쓴 골드). 비용은 캠페인 골드에서 나감.
- * 페이지(내정·보병·창병·기병·궁병)마다 독립된 그물망. 노드·연결선·좌표는 data/techtree.json —
+ * 페이지(내정·보병·창병·기병·궁병)마다 중심 노드 + 떨어진 칸들. 노드·연결선·좌표는 data/techtree.json —
  * 노드를 추가할 때는 그 파일만 고치면 된다 (새 효과 키를 쓸 때만 StatModifier.ts 에 반영 코드 추가).
  *
  * 해금 규칙:
- *   - 페이지 중심 노드(root)는 처음부터 해금
- *   - 같은 페이지에서 연결된 이웃 중 하나라도 1단계 이상이면 찍을 수 있음
+ *   - 페이지 중심 노드(root)는 처음부터 해금 → 선행 조건이 없는 노드는 바로 찍을 수 있음
  *   - requires(다른 페이지 노드도 가능)가 있으면 requireMode 에 따라 하나만(any) / 모두(all) 필요
+ *   - 연결선(connections)은 지도에 그리는 선일 뿐, 해금 조건과 무관 (적힌 것만 그림)
  * DOM 없음 (시뮬레이션에서도 사용).
  */
 import type { UnitTypeId } from '../core/config';
@@ -39,6 +39,8 @@ export interface TechNode {
   requireMode?: 'any' | 'all';
   comingSoon?: boolean;
   desc?: string;
+  /** 찍었을 때 밝혀지는 지도 반경(px) [1단계, ..., 마스터] (생략하면 CONFIG.techFog.levelRadius) */
+  reveal?: number[];
   /** 속한 페이지 (불러올 때 채움) */
   page: string;
 }
@@ -50,12 +52,13 @@ export interface TechPage {
   unitTypes?: UnitTypeId[];
   icon: string;
   nodes: TechNode[];
-  links: [string, string][];
 }
 
 interface TechData {
   version: number;
   stats: Record<string, { label: string; icon: string }>;
+  /** 지도에 그릴 연결선 (적힌 것만) */
+  connections?: [string, string][];
   pages: TechPage[];
 }
 
@@ -74,16 +77,12 @@ export const TECH_PAGES = new Map(TECH.pages.map((p) => [p.id, p]));
 export const START_PAGE = 'infantry';
 export const pageRoot = (page: string) => TECH_PAGES.get(page)?.nodes.find((n) => n.kind === 'root');
 
-/** 같은 페이지 안의 이웃 */
-const NEIGHBORS = new Map<string, string[]>();
-for (const p of TECH.pages)
-  for (const [a, b] of p.links) {
-    if (!NEIGHBORS.has(a)) NEIGHBORS.set(a, []);
-    if (!NEIGHBORS.has(b)) NEIGHBORS.set(b, []);
-    NEIGHBORS.get(a)!.push(b);
-    NEIGHBORS.get(b)!.push(a);
-  }
-export const neighbors = (id: string) => NEIGHBORS.get(id) ?? [];
+/** 페이지에 그릴 연결선 (data 의 connections 중 두 끝이 모두 그 페이지에 있는 것) */
+export const pageConnections = (page: string): [TechNode, TechNode][] =>
+  (data.connections ?? [])
+    .map(([a, b]) => [TECH_NODES.get(a), TECH_NODES.get(b)] as const)
+    .filter((c): c is readonly [TechNode, TechNode] => !!c[0] && !!c[1] && c[0].page === page && c[1].page === page)
+    .map(([a, b]) => [a, b]);
 
 /** 찍을 수 있는 노드인지 (단계가 있는 노드) */
 export const levelable = (n: TechNode) => n.kind === 'stat' && !!n.maxLevel && !n.comingSoon;
@@ -243,9 +242,9 @@ export function requiresMet(levels: TechLevels, n: TechNode) {
   return n.requireMode === 'any' ? r.some(ok) : r.every(ok);
 }
 
-/** 해금 조건: 선행 조건 + 같은 페이지 이웃 중 하나라도 1단계 이상 */
+/** 해금 조건: 데이터에 적힌 선행 조건만 (중심 노드는 항상 해금이므로 없으면 바로 가능) */
 export function canReach(levels: TechLevels, n: TechNode) {
-  return requiresMet(levels, n) && neighbors(n.id).some((m) => levelOf(levels, m) >= 1);
+  return requiresMet(levels, n);
 }
 
 /** 선행 조건 안내 문구 (충족했으면 '') */
@@ -265,7 +264,7 @@ export function upgradeNode(id: string): string | null {
   if (!n || !levelable(n)) return '찍을 수 없는 노드';
   const lv = levelOf(s.levels, id);
   if (lv >= maxLevel(n)) return '이미 최대 단계';
-  if (lv === 0 && !canReach(s.levels, n)) return '연결된 노드를 먼저 찍어야 합니다';
+  if (lv === 0 && !canReach(s.levels, n)) return requiresText(s.levels, n) || '선행 노드를 먼저 찍어야 합니다';
   const cost = nextCost(n, lv);
   if (!spendGold(cost)) return '골드가 부족합니다';
   s.levels[id] = lv + 1;
