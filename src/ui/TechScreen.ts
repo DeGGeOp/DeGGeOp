@@ -1,10 +1,11 @@
 /**
- * 테크트리 화면: 양피지 위의 큰 그물망 지도 하나.
- *   - 가운데 '왕국' → 계열 허브(창병·검병·궁병·기병, 내정은 준비 중) → 스탯 노드
- *   - 드래그로 이동, 휠·핀치로 확대/축소, 양옆 계열 바로가기 (부드럽게 이동)
+ * 테크트리 화면: 양피지 위 그물망 지도, 5개 페이지 (내정 · 보병 · 창병 · 기병 · 궁병).
+ *   - 페이지마다 가운데 큰 중심 노드에서 스탯 노드·빈 자리가 뻗어 나감
+ *   - 양옆 큰 화살표(<, >) 또는 지도 가장자리에서 시작한 좌우 스와이프로 페이지 전환
+ *   - 드래그로 이동, 휠·핀치로 확대/축소
  *   - 노드를 누르면 옆에 툴팁: 이름 · 현재 → 다음 효과 · 비용 · [강화](길게 누르기)
- *   - 계열 허브 툴팁에 [무료 초기화]
- * 노드·연결선·좌표는 data/techtree.json (TechTree.ts).
+ *   - 중심 노드 툴팁에 그 페이지 [무료 초기화]
+ * 페이지·노드·연결선·좌표는 data/techtree.json (TechTree.ts).
  */
 import type { UnitTypeId } from '../core/config';
 import { STAT_LABELS, StatKey } from '../tech/StatModifier';
@@ -14,13 +15,16 @@ import {
   maxLevel,
   medals,
   medalsSpent,
-  missingRequires,
   nextCost,
   nodeState,
   NodeState,
-  resetBranch,
+  pageRoot,
+  requiresText,
+  resetPage,
+  START_PAGE,
   TECH,
   TECH_NODES,
+  TECH_PAGES,
   TechLevels,
   TechNode,
   upgradeNode,
@@ -49,6 +53,15 @@ const ICON_PATHS: Record<string, string> = {
   // 성 (내정)
   castle:
     '<path d="M3 21V9h2.5v2h2V9H10v2h4V9h2.5v2h2V9H21v12h-7v-4.2a2 2 0 0 0-4 0V21z" fill="currentColor"/><path d="M11 2.5h4.5l-1.2 1.4 1.2 1.4H12V9h-1z" fill="currentColor"/>',
+  // 금화 (골드 수입)
+  coin: '<circle cx="12" cy="12" r="8.6" fill="currentColor"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="var(--ic-cut, #0008)" stroke-width="1.6"/><path d="M12 8.6v6.8" stroke="var(--ic-cut, #0008)" stroke-width="1.8"/>',
+  // 보충 (둥근 화살표 + 더하기)
+  refill:
+    '<path d="M19.2 12a7.2 7.2 0 1 1-2.1-5.1" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M19.8 3.2v5.2h-5.2z" fill="currentColor"/><path d="M12 8.6v6.8M8.6 12h6.8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  // 깃발 (출전 슬롯)
+  flag: '<path d="M5 2.5h2v19H5z" fill="currentColor"/><path d="M7 3.5h11.5l-2.6 4 2.6 4H7z" fill="currentColor"/>',
+  // 특수 스탯 자리 (반짝이 별)
+  special: '<path d="M12 2.5l2.2 6.6 6.8.2-5.4 4.1 1.9 6.6L12 16.1 6.5 20l1.9-6.6L3 9.3l6.8-.2z" fill="currentColor"/>',
   // 빈 자리 (교차 해금 예정)
   slot: '<path d="M9.2 9.3a2.9 2.9 0 1 1 3.9 2.7c-.7.3-1.1.9-1.1 1.6v.9M12 17.4v.4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>',
 };
@@ -57,6 +70,8 @@ export function techIcon(name: string, size = 22) {
   if (name.startsWith('unit:')) return unitIcon(name.slice(5) as UnitTypeId, size);
   return `<svg class="tt-ic" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICON_PATHS[name] ?? ''}</svg>`;
 }
+/** 노드 아이콘 이름 (파생 병과 자리는 그 페이지 병과 아이콘) */
+const iconOf = (n: TechNode) => (n.icon === 'derived' ? (TECH_PAGES.get(n.page)?.icon ?? 'slot') : n.icon);
 const CHECK = '<svg viewBox="0 0 12 12" width="10" height="10"><path d="M2.2 6.4l2.4 2.4 5-5.2" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 /** 훈장 아이콘 (리본 + 메달) */
 export const MEDAL_ICON =
@@ -73,17 +88,24 @@ export function effectText(e: Partial<Record<StatKey, number>>, mul = 1): string
 }
 
 /** 노드 반지름 (지도 px) */
-const RADIUS: Record<TechNode['kind'], number> = { root: 46, hub: 36, stat: 25, slot: 21 };
+const RADIUS: Record<TechNode['kind'], number> = { root: 50, stat: 28, slot: 22 };
 
 // ---------------------------------------------------------------------------
 
+const PAGES = TECH.pages.map((p) => p.id);
+let lastPage = START_PAGE;
+
 export function techScreen(sc: Screens, h: { back: () => void; backLabel?: string }) {
+  let page = PAGES.includes(lastPage) ? lastPage : START_PAGE;
   sc.show(`
     <div class="tm">
       <div class="tm-view"><div class="tm-world"></div></div>
-      <div class="tm-top"><span class="tm-have">${MEDAL_ICON}<b></b></span><small>테크트리 · 훈장은 캠페인·전술 교본의 별 1개당 1개 (처음 달성한 별만)</small></div>
-      <div class="tm-side left">${['kingdom', 'spear', 'cavalry'].map(jumpBtn).join('')}</div>
-      <div class="tm-side right">${['sword', 'archer', 'domestic'].map(jumpBtn).join('')}</div>
+      <div class="tm-top">
+        <span class="tm-have">${MEDAL_ICON}<b></b></span>
+        <div class="tm-page"><b class="tm-page-name"></b><span class="tm-dots-page">${PAGES.map((id) => `<i data-dot="${id}" title="${esc(TECH_PAGES.get(id)!.label)}"></i>`).join('')}</span></div>
+      </div>
+      <button class="tm-arrow left" data-a="prev" aria-label="이전 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M15 4l-8 8 8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
+      <button class="tm-arrow right" data-a="next" aria-label="다음 페이지"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M9 4l8 8-8 8" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span></span></button>
       <div class="tm-tip" hidden></div>
       <div class="tm-bottom"><button class="sc-btn primary" data-a="back">${esc(h.backLabel ?? '돌아가기')}</button></div>
     </div>`);
@@ -97,15 +119,20 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   // --- 카메라 (지도 좌표 → 화면: x * z + vx) ---
   const view = { x: 0, y: 0, z: 1 };
   const size = () => ({ w: viewEl.clientWidth || window.innerWidth, h: viewEl.clientHeight || window.innerHeight });
+  /** 페이지 전체가 들어오는 배율 */
   const fitZoom = () => {
     const { w, h: hh } = size();
-    return Math.max(0.42, Math.min(1.1, Math.min(w / 1150, (hh - 90) / 1020)));
+    const nodes = TECH_PAGES.get(page)!.nodes;
+    const ex = Math.max(...nodes.map((n) => Math.abs(n.x))) * 2 + 150;
+    const ey = Math.max(...nodes.map((n) => Math.abs(n.y))) * 2 + 170;
+    return Math.max(0.5, Math.min(1.15, Math.min((w - 150) / ex, (hh - 130) / ey)));
   };
   const centerOn = (x: number, y: number, z = view.z) => {
     const { w, h: hh } = size();
     view.z = z;
     view.x = w / 2 - x * z;
-    view.y = hh / 2 - y * z;
+    // 위쪽 훈장·페이지 표시만큼 조금 아래로
+    view.y = hh / 2 + (hh <= 520 ? 22 : 12) - y * z;
   };
   const apply = () => {
     world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.z})`;
@@ -122,7 +149,13 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const L = s.levels;
     const have = medals(s);
     haveEl.textContent = String(have);
-    const lines = TECH.links
+    const pg = TECH_PAGES.get(page)!;
+    root.querySelector('.tm-page-name')!.textContent = pg.label;
+    root.querySelectorAll<HTMLElement>('[data-dot]').forEach((d) => d.classList.toggle('on', d.dataset.dot === page));
+    const i = PAGES.indexOf(page);
+    root.querySelector('.tm-arrow.left span')!.textContent = TECH_PAGES.get(PAGES[(i + PAGES.length - 1) % PAGES.length])!.label;
+    root.querySelector('.tm-arrow.right span')!.textContent = TECH_PAGES.get(PAGES[(i + 1) % PAGES.length])!.label;
+    const lines = pg.links
       .map(([a, b]) => {
         const na = TECH_NODES.get(a);
         const nb = TECH_NODES.get(b);
@@ -132,7 +165,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
         return `<line x1="${na.x}" y1="${na.y}" x2="${nb.x}" y2="${nb.y}" class="${on ? 'on' : ''}${soon ? ' soon' : ''}"/>`;
       })
       .join('');
-    const nodes = TECH.nodes.map((n) => nodeHtml(n, L, have, picked === n.id)).join('');
+    const nodes = pg.nodes.map((n) => nodeHtml(n, L, have, picked === n.id)).join('');
     world.innerHTML = `<svg class="tm-lines" width="1" height="1">${lines}</svg>${nodes}`;
     renderTip(L, have);
   };
@@ -148,30 +181,30 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const st = nodeState(L, n);
     const lv = levelOf(L, n.id);
     const max = maxLevel(n);
-    const head = `<div class="tm-tip-h"><span class="tm-tip-ic k-${n.kind}">${techIcon(n.icon, 20)}</span><b>${esc(n.label)}</b>${
+    const head = `<div class="tm-tip-h"><span class="tm-tip-ic k-${n.kind}">${techIcon(iconOf(n), 20)}</span><b>${esc(n.label)}</b>${
       n.kind === 'stat' ? `<span class="tm-lv">${lv ? ROMAN[lv] : '0'} / ${ROMAN[max]}</span>` : ''
     }<button class="tm-x" data-a="close" title="닫기">✕</button></div>`;
     let body = '';
     if (n.kind === 'root') {
-      const spent = medalsSpent(loadTech());
-      body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">찍은 테크에 쓴 훈장 ${spent}개 · 보유 ${have}개</p>`;
-    } else if (n.kind === 'slot' || n.comingSoon) {
-      body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
-    } else if (n.kind === 'hub') {
-      const branchSpent = medalsSpent(loadTech(), n.id);
-      const stats = TECH.nodes.filter((x) => x.kind === 'stat' && x.branch === n.id);
+      const pg = TECH_PAGES.get(n.page)!;
+      const stats = pg.nodes.filter((x) => x.kind === 'stat');
+      const pageSpent = medalsSpent(loadTech(), n.page);
       body = `<p>${esc(n.desc ?? '')}</p>`;
-      if (lv >= 1) {
+      if (stats.length) {
         body += `<div class="tm-sum">${stats
           .map((x) => {
             const l = levelOf(L, x.id);
             return `<span>${techIcon(x.icon, 14)} ${esc(TECH.stats[x.stat ?? '']?.label ?? x.label)} <b>${l ? ROMAN[l] : '-'}</b>${l ? ` <em>${esc(effectText(x.effects ?? {}, l))}</em>` : ''}</span>`;
           })
           .join('')}</div>
-          <button class="sc-btn tm-reset ${confirmReset ? 'confirm' : ''}" data-a="reset" ${branchSpent ? '' : 'disabled'}>${
-            confirmReset ? `한 번 더 누르면 초기화 <small>${esc(n.label)} 계열을 모두 풀고 훈장 ${branchSpent}개 돌려받음</small>` : `무료 초기화 <small>${esc(n.label)} 계열 훈장 ${branchSpent}개 돌려받기</small>`
+          <button class="sc-btn tm-reset ${confirmReset ? 'confirm' : ''}" data-a="reset" ${pageSpent ? '' : 'disabled'}>${
+            confirmReset
+              ? `한 번 더 누르면 초기화 <small>${esc(pg.label)} 페이지를 모두 풀고 훈장 ${pageSpent}개 돌려받음</small>`
+              : `무료 초기화 <small>${esc(pg.label)} 페이지 훈장 ${pageSpent}개 돌려받기</small>`
           }</button>`;
-      } else body += buyRow(n, st, lv, have, L, '해금');
+      } else body += `<p class="tm-dim">보유 훈장 ${have}개</p>`;
+    } else if (n.kind === 'slot' || n.comingSoon) {
+      body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
     } else {
       const eff = n.effects ?? {};
       body = `<div class="tm-eff">단계당: <b>${esc(effectText(eff))}</b></div>
@@ -187,7 +220,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
         return;
       }
       confirmReset = false;
-      resetBranch(n.id);
+      resetPage(n.page);
       render();
     });
     bindHold(tipEl.querySelector<HTMLButtonElement>('[data-buy]'), () => {
@@ -200,7 +233,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   };
 
   /** 툴팁: 넓은 화면은 오른쪽 패널, 좁은 화면은 아래쪽 */
-  const TIP_W = 290;
+  const TIP_W = () => (size().h <= 520 ? 250 : 290);
   const docked = () => size().w < 620;
   function placeTip() {
     tipEl.classList.toggle('dock', docked());
@@ -210,7 +243,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const { w, h: hh } = size();
     if (!picked) return { x: w / 2, y: hh / 2 };
     if (docked()) return { x: w / 2, y: (hh - (tipEl.offsetHeight || 180) - 70) / 2 + 40 };
-    return { x: (w - TIP_W - 84) / 2 + 30, y: hh / 2 };
+    return { x: (w - TIP_W() - 84) / 2 + 30, y: hh / 2 };
   };
 
   const pick = (id: string | null) => {
@@ -239,23 +272,45 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     };
     flyRaf = requestAnimationFrame(step);
   };
-  /** 계열 바로가기: 허브와 그 가지가 한눈에 보이게 이동하고 허브 툴팁 열기 */
-  const flyTo = (id: string) => {
-    const n = TECH_NODES.get(id);
-    if (!n) return;
-    pick(id);
-    const group = n.kind === 'hub' ? [n, ...TECH.nodes.filter((x) => x.branch === n.id)] : [n];
-    const xs = group.map((g) => g.x);
-    const ys = group.map((g) => g.y);
-    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const { w, h: hh } = size();
-    const aw = docked() ? w - 40 : w - TIP_W - 160;
-    const ah = docked() ? hh - (tipEl.offsetHeight || 180) - 130 : hh - 140;
-    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 120) + 120;
-    const z = n.kind === 'root' ? fitZoom() : Math.max(0.4, Math.min(1.3, Math.min(aw, ah) / span));
-    glide(cx, cy, z);
+  /** 페이지 전환: 툴팁 닫고 중심 노드를 화면 가운데로 */
+  const setPage = (id: string, dir = 0) => {
+    page = lastPage = id;
+    picked = null;
+    confirmReset = false;
+    cancelAnimationFrame(flyRaf);
+    const r = pageRoot(id);
+    centerOn(r?.x ?? 0, r?.y ?? 0, fitZoom());
+    render();
+    apply();
+    // 넘기는 방향으로 살짝 미끄러지며 나타남
+    if (dir) {
+      world.animate(
+        [
+          { opacity: 0, translate: `${dir * 60}px 0` },
+          { opacity: 1, translate: '0 0' },
+        ],
+        { duration: 260, easing: 'ease-out' },
+      );
+    }
   };
+  const turn = (d: number) => setPage(PAGES[(PAGES.indexOf(page) + d + PAGES.length) % PAGES.length], d);
+  root.querySelector('[data-a=prev]')!.addEventListener('click', () => turn(-1));
+  root.querySelector('[data-a=next]')!.addEventListener('click', () => turn(1));
+  root.querySelectorAll<HTMLElement>('[data-dot]').forEach((d) =>
+    d.addEventListener('click', () => {
+      const k = PAGES.indexOf(d.dataset.dot!) - PAGES.indexOf(page);
+      if (k) setPage(d.dataset.dot!, Math.sign(k));
+    }),
+  );
+  const onKey = (e: KeyboardEvent) => {
+    if (!document.body.contains(root)) {
+      window.removeEventListener('keydown', onKey);
+      return;
+    }
+    if (e.key === 'ArrowLeft') turn(-1);
+    if (e.key === 'ArrowRight') turn(1);
+  };
+  window.addEventListener('keydown', onKey);
   /** 노드를 눌렀는데 툴팁 밑에 깔리면 살짝 옮김 */
   const reveal = (id: string) => {
     const n = TECH_NODES.get(id);
@@ -264,15 +319,17 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const sx = view.x + n.x * view.z;
     const sy = view.y + n.y * view.z;
     const r = RADIUS[n.kind] * view.z + 30;
-    const hidden = docked() ? sy + r > hh - (tipEl.offsetHeight || 180) - 70 || sy - r < 50 : sx + r > w - TIP_W - 84 || sx - r < 70;
+    const hidden = docked() ? sy + r > hh - (tipEl.offsetHeight || 180) - 70 || sy - r < 50 : sx + r > w - TIP_W() - 84 || sx - r < 70;
     if (hidden) glide(n.x, n.y, view.z);
   };
-  root.querySelectorAll<HTMLElement>('[data-jump]').forEach((b) => b.addEventListener('click', () => flyTo(b.dataset.jump!)));
 
   // --- 드래그 이동 · 핀치/휠 확대 ---
   const pts = new Map<number, { x: number; y: number }>();
   let moved = 0;
   let pinch: { d: number; z: number; cx: number; cy: number } | null = null;
+  /** 지도 가장자리(좌우 36px)에서 시작한 한 손가락 드래그 = 페이지 스와이프 */
+  let swipe: { x0: number; y0: number } | null = null;
+  const EDGE = 36;
   const zoomAt = (z: number, cx: number, cy: number) => {
     z = Math.max(0.35, Math.min(2.2, z));
     const wx = (cx - view.x) / view.z;
@@ -288,9 +345,17 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   };
   viewEl.addEventListener('pointerdown', (e) => {
     cancelAnimationFrame(flyRaf);
-    viewEl.setPointerCapture(e.pointerId);
-    pts.set(e.pointerId, local(e));
-    if (pts.size === 1) moved = 0;
+    try {
+      viewEl.setPointerCapture(e.pointerId);
+    } catch {
+      /* 합성 이벤트 등 */
+    }
+    const p0 = local(e);
+    pts.set(e.pointerId, p0);
+    if (pts.size === 1) {
+      moved = 0;
+      swipe = e.pointerType !== 'mouse' && (p0.x < EDGE || p0.x > size().w - EDGE) ? { x0: p0.x, y0: p0.y } : null;
+    } else swipe = null;
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
       pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: view.z, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
@@ -300,7 +365,17 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const p = pts.get(e.pointerId);
     if (!p) return;
     const q = local(e);
-    if (pts.size === 1) {
+    if (pts.size === 1 && swipe) {
+      // 가장자리 스와이프: 지도는 움직이지 않고, 충분히 옆으로 밀면 페이지 넘김
+      moved += Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
+      pts.set(e.pointerId, q);
+      const dx = q.x - swipe.x0;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(q.y - swipe.y0) * 1.5) {
+        swipe = null;
+        pts.clear();
+        turn(dx < 0 ? 1 : -1);
+      }
+    } else if (pts.size === 1) {
       moved += Math.abs(q.x - p.x) + Math.abs(q.y - p.y);
       view.x += q.x - p.x;
       view.y += q.y - p.y;
@@ -325,6 +400,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
+    if (pts.size === 0) swipe = null;
     if (pts.size === 0 && moved < 8 && e.type === 'pointerup') {
       // 드래그가 아니면 탭: 노드 고르기 / 빈 곳은 툴팁 닫기
       const el = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-node]');
@@ -353,15 +429,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   };
   window.addEventListener('resize', onResize);
 
-  render();
-  apply();
-}
-
-/** 계열 바로가기 버튼 */
-function jumpBtn(id: string) {
-  const n = TECH_NODES.get(id);
-  if (!n) return '';
-  return `<button class="tm-jump ${n.comingSoon ? 'soon' : ''}" data-jump="${esc(id)}" title="${esc(n.label)}">${techIcon(n.icon, 20)}<span>${esc(n.label)}</span></button>`;
+  setPage(page);
 }
 
 /** 지도 위 노드 하나 */
@@ -377,23 +445,21 @@ function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
   return `<button class="tm-node k-${n.kind} s-${st}${lit ? ' lit' : ''}${sel ? ' sel' : ''}" data-node="${esc(n.id)}"
     style="left:${n.x}px;top:${n.y}px;width:${r * 2}px;height:${r * 2}px" aria-label="${esc(n.label)}">
     ${n.kind === 'stat' && lv > 0 ? `<span class="tm-roman">${ROMAN[lv]}</span>` : ''}
-    ${techIcon(n.icon, Math.round(r * (n.kind === 'stat' ? 1.05 : 0.95)))}
-    ${(n.kind === 'stat' || n.kind === 'hub') && st === 'max' ? `<span class="tm-check">${CHECK}</span>` : ''}
+    ${techIcon(iconOf(n), Math.round(r * (n.kind === 'stat' ? 1.05 : n.kind === 'slot' ? 0.9 : 1)))}
+    ${n.kind === 'stat' && st === 'max' ? `<span class="tm-check">${CHECK}</span>` : ''}
     ${n.kind === 'stat' ? `<span class="tm-dots">${Array.from({ length: max }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('')}</span>` : ''}
     ${buyable ? `<span class="tm-cost ${have < cost ? 'poor' : ''}">${MEDAL_ICON}${cost}</span>` : ''}
-    ${n.kind === 'root' || n.kind === 'hub' ? `<span class="tm-label">${esc(n.label)}${n.comingSoon ? ' · 준비 중' : ''}</span>` : ''}
+    ${n.kind === 'root' ? `<span class="tm-label big">${esc(n.label)}</span>` : n.kind === 'slot' ? `<span class="tm-label">${esc(n.label)}</span>` : ''}
   </button>`;
 }
 
 /** 비용 + [강화]/[해금] (길게 누르기) */
 function buyRow(n: TechNode, st: NodeState, lv: number, have: number, L: TechLevels, verb: string) {
   const cost = nextCost(n, lv);
-  const miss = missingRequires(L, n);
+  const req = requiresText(L, n);
   const reason =
     st === 'locked'
-      ? miss.length
-        ? `먼저 해금: ${miss.join(', ')}`
-        : '연결된 노드를 먼저 찍어야 합니다'
+      ? req || '연결된 노드를 먼저 찍어야 합니다'
       : have < cost
         ? '훈장이 부족합니다'
         : '';

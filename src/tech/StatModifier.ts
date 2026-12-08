@@ -7,7 +7,7 @@
  * 출처(source)는 지금은 테크뿐이지만, 나중에 스테이지별 적 테크·장비·장군 등을 같은 형식으로 더하면 된다.
  */
 import type { UnitTypeConfig, UnitTypeId } from '../core/config';
-import { TECH_NODES, TechLevels } from './TechTree';
+import { TECH_NODES, TECH_PAGES, TechLevels } from './TechTree';
 
 /** 보정할 수 있는 능력치 */
 export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain';
@@ -30,14 +30,13 @@ export function addBonus(a: StatBonus, b: StatBonus): StatBonus {
   return out;
 }
 
-/** 노드별 단계 중 이 병과에 적용되는 효과 합 (단계당 효과 × 단계) */
+/** 노드별 단계 중 이 병과에 적용되는 효과 합 (단계당 효과 × 단계, 그 노드 페이지의 unitTypes 에 든 병과만) */
 export function techBonus(levels: TechLevels, unitType: UnitTypeId): StatBonus {
   let b: StatBonus = {};
   for (const [id, lv] of Object.entries(levels)) {
     const n = TECH_NODES.get(id);
     if (!n?.effects || lv <= 0) continue;
-    const hub = n.branch ? TECH_NODES.get(n.branch) : n;
-    if (hub?.unitType !== unitType) continue;
+    if (!TECH_PAGES.get(n.page)?.unitTypes?.includes(unitType)) continue;
     const e: StatBonus = {};
     for (const [k, v] of Object.entries(n.effects) as [StatKey, number][]) e[k] = v * lv;
     b = addBonus(b, e);

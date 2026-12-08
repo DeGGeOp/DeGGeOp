@@ -14,7 +14,7 @@ const args = process.argv.slice(2);
 const ri = args.indexOf('--runs');
 const RUNS = ri >= 0 ? Number(args[ri + 1]) : 20;
 const t = TESTS.find((x) => x.id === 'tech-compare')!;
-const nodes = TECH.nodes.filter((n) => n.branch === 'sword' && (n.stat === 'attack' || n.stat === 'defense'));
+const nodes = TECH.nodes.filter((n) => n.page === 'infantry' && (n.stat === 'attack' || n.stat === 'defense'));
 const orig = nodes.map((n) => ({ ...n.effects }));
 
 function run(label: string, perLevel: number | null, toDamage: number) {
