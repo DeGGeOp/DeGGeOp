@@ -12,6 +12,8 @@ export interface GameSettings {
   executions: boolean;
   maxCorpses: number;
   edgeScroll: boolean;
+  /** 선택한 창병·파이크병 앞에 창 사거리 표시 */
+  showSpearReach?: boolean;
   /** 카메라 이동 속도 배율 */
   cameraSpeed: number;
   showFps: boolean;
@@ -114,6 +116,7 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.sounds = !!s.debugSounds;
   CONFIG.debug.spearWall = !!s.debugSpearWall;
   CONFIG.debug.pikeRange = !!s.debugPikeRange;
+  CONFIG.controls.showSpearReach = !!s.showSpearReach;
   CONFIG.debug.defenseIgnore = !!s.debugDefenseIgnore;
   CONFIG.debug.conceal = !!s.debugConceal;
 }

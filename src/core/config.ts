@@ -476,6 +476,8 @@ export const CONFIG = {
       reflectInfantry: 1,
       /** 받는 화살 피해 배율 */
       arrowTakenMul: 1.5,
+      /** 창벽진·파이크 방진 병사가 적 보병과 몸으로 밀칠 때 밀리는 몫 (1 = 보통, 작을수록 버팀) */
+      bodyHold: 0.3,
       /** (파이크 방진 전용 효과 — 창벽진은 없음) */
       hitPush: 0,
       infantrySlow: 0,
@@ -945,6 +947,11 @@ export const CONFIG = {
       techtree_upgrade: { files: [], vol: 0.7, max: 2, gap: 0.05, pitch: 0.04, chance: 1, prio: 1 },
       techtree_master: { files: [], vol: 0.8, max: 1, gap: 0.2, pitch: 0, chance: 1, prio: 1 },
       techtree_reveal: { files: [], vol: 0.6, max: 2, gap: 0.05, pitch: 0.03, chance: 1, prio: 1 },
+      // 명령 확인 (화면 효과음, 작게): 근접 공격 = 칼 맞부딪힘, 궁병 공격 = 활시위 당김(bow_draw), 이동 = 북 한 번
+      // files 가 비면 합성 소리 → 파일로 바꾸려면 public/sounds/에 mp3 를 넣고 files: ['bow_draw'] 처럼 적기
+      order_melee: { files: ['sword_clash_1', 'sword_clash_2', 'sword_clash_3'], vol: 0.28, max: 1, gap: 0.12, pitch: 0.08, chance: 1, prio: 1 },
+      bow_draw: { files: [], vol: 0.45, max: 1, gap: 0.12, pitch: 0.05, chance: 1, prio: 1 },
+      order_move: { files: [], vol: 0.35, max: 1, gap: 0.12, pitch: 0.05, chance: 1, prio: 1 },
     } as Record<string, SoundGroup>,
     /** 지형별 발소리 그룹 (여러 개면 걸음마다 랜덤) */
     stepByTerrain: {
@@ -990,6 +997,33 @@ export const CONFIG = {
     /** 돌격 함성: 보병 부대가 공격 명령으로 적에게 달려들 때 (부대당 쿨다운) */
     shoutCooldown: 25,
     shoutMinSoldiers: 8,
+  },
+  /**
+   * 조작 (우클릭·탭 명령, 더블클릭 달리기, 표시)
+   * 효과음은 sounds.groups 의 order_melee / bow_draw / order_move
+   */
+  controls: {
+    /** 같은 대상을 이 시간(ms) 안에 두 번 우클릭(모바일 탭)하면 달리기 */
+    doubleClickMs: 300,
+    /** 두 번째 클릭이 같은 땅으로 인정되는 화면 거리(px) */
+    doubleClickPx: 28,
+    /** 이 거리(px) 이상 끌면 클릭이 아니라 드래그 (마우스) */
+    dragPx: 8,
+    /** 모바일: 이 시간(ms) 이상 누른 채 끌면 진형 지정 (짧게 끌면 화면 이동) */
+    longPressMs: 350,
+    /** 이동 마커: 색 · 보이는 시간(초) · 원 반지름(m) */
+    moveMarkerColor: 0x2a5cb4,
+    runMarkerColor: 0x163370,
+    markerTime: 1.2,
+    markerRadius: 1.6,
+    /** 공격 대상 부대 강조: 색 · 시간(초) · 깜빡임 횟수 */
+    attackFlashColor: 0x9e2b22,
+    attackFlashTime: 0.9,
+    attackFlashBlinks: 3,
+    /** 사거리 표시 */
+    showArcherRange: true,
+    /** 창병·파이크병 창 사거리도 표시 (설정 메뉴) */
+    showSpearReach: false,
   },
   /** 재화 (골드 하나): 모병·보충·재훈련·테크 */
   economy: {

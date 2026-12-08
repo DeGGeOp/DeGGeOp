@@ -539,7 +539,18 @@ export class Battle implements UnitWorld, SoldierWorld {
         const k = ((r - d) / d) * (a.team !== b.team ? 0.5 : 0.35);
         // 무거운 말은 보병에게 덜 밀림
         const heavy = (x: Soldier) => (x.unit.breaking ? 0.12 : 0.35);
-        const wa = a.mounted && !b.mounted ? heavy(a) : !a.mounted && b.mounted ? 2 - heavy(b) : 1;
+        // 창벽진·파이크 방진 병사는 대열을 지키며 버팀 → 적 보병에게 덜 밀림 (기병은 기존 규칙)
+        const wall = (x: Soldier) => x.unit.immobile && !x.mounted;
+        const wa =
+          a.mounted && !b.mounted
+            ? heavy(a)
+            : !a.mounted && b.mounted
+              ? 2 - heavy(b)
+              : a.team !== b.team && wall(a) && !wall(b)
+                ? CONFIG.abilities.spearWall.bodyHold
+                : a.team !== b.team && wall(b) && !wall(a)
+                  ? 2 - CONFIG.abilities.spearWall.bodyHold
+                  : 1;
         const wb = 2 - wa;
         a.position.x += dx * k * wa;
         a.position.z += dz * k * wa;

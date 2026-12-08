@@ -6,8 +6,9 @@ import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import type { Unit } from '../units/Unit';
 import { BattleCtx, BattleSetup, down, nearestUnit, Placement } from './BattleSetup';
 
-export type TestCategory = 'cavalry' | 'unit' | 'ability' | 'terrain' | 'morale' | 'tech' | 'faction' | 'perf';
+export type TestCategory = 'control' | 'cavalry' | 'unit' | 'ability' | 'terrain' | 'morale' | 'tech' | 'faction' | 'perf';
 export const TEST_CATEGORIES: { id: TestCategory; label: string }[] = [
+  { id: 'control', label: '조작' },
   { id: 'cavalry', label: '기병' },
   { id: 'unit', label: '병과' },
   { id: 'ability', label: '특수능력' },

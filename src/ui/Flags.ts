@@ -27,7 +27,7 @@ export class Flags {
   private flags: FlagEl[] = [];
   private v = new THREE.Vector3();
 
-  constructor(private onTap: (u: Unit) => void) {
+  constructor(private onTap: (u: Unit, e: PointerEvent) => void) {
     this.container = document.createElement('div');
     this.container.id = 'flags';
     document.body.appendChild(this.container);
@@ -63,7 +63,7 @@ export class Flags {
       e.stopPropagation();
     });
     root.addEventListener('pointerup', (e) => {
-      if (Math.hypot(e.clientX - sx, e.clientY - sy) < 12) this.onTap(unit);
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) < 12) this.onTap(unit, e);
       e.stopPropagation();
     });
     root.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -96,6 +96,18 @@ export class Flags {
   clear() {
     for (const f of this.flags) f.root.remove();
     this.flags = [];
+  }
+
+  /** 화면 좌표 아래 깃발의 부대 (커서 판정용) */
+  unitAt(x: number, y: number): Unit | null {
+    const el = document.elementFromPoint(x, y)?.closest('.flag');
+    if (!el) return null;
+    return this.flags.find((f) => f.root === el)?.unit ?? null;
+  }
+
+  /** 깃발 위 커서 (전장 커서와 같은 모양) */
+  setCursor(css: string) {
+    for (const f of this.flags) f.root.style.cursor = css;
   }
 
   update(camera: THREE.Camera) {

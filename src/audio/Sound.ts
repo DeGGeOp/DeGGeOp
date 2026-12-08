@@ -421,7 +421,7 @@ class SoundSystem {
    * 화면 효과음 (위치 없음): 그룹에 파일이 있으면 그 파일, 없으면 합성 소리.
    * 테크트리: techtree_upgrade(딸깍 + 금속 울림) / techtree_master(팡 + 종소리) / techtree_reveal(숨겨진 노드 등장 짧은 종)
    */
-  ui(key: 'techtree_upgrade' | 'techtree_master' | 'techtree_reveal', delay = 0) {
+  ui(key: 'techtree_upgrade' | 'techtree_master' | 'techtree_reveal' | 'order_melee' | 'bow_draw' | 'order_move', delay = 0) {
     const ctx = this.ctx;
     if (!ctx || this.suspended) return;
     const g = CONFIG.sounds.groups[key];
@@ -444,7 +444,53 @@ class SoundSystem {
     }
     if (key === 'techtree_upgrade') this.synthUpgrade(now, out);
     else if (key === 'techtree_master') this.synthMaster(now, out);
-    else this.synthReveal(now, out);
+    else if (key === 'techtree_reveal') this.synthReveal(now, out);
+    else if (key === 'order_melee') this.synthClash(now, out);
+    else if (key === 'bow_draw') this.synthBowDraw(now, out);
+    else this.synthDrum(now, out);
+  }
+
+  /** 칼 맞부딪힘 (파일이 없을 때): 짧은 타격 + 금속 울림 */
+  private synthClash(t: number, out: AudioNode) {
+    this.burst(out, t, 0.04, 0.7, 'bandpass', 4200, 2600, 1.2);
+    for (const [m, v, d] of [[1, 0.14, 0.35], [2.41, 0.08, 0.25], [3.9, 0.05, 0.16]] as const) this.tone(out, t + 0.003, 1650 * m, v, d);
+  }
+
+  /** 활시위 당김: 나무가 휘며 삐걱(낮게 올라가는 마찰음) + 시위가 팽팽해지는 가는 음 */
+  private synthBowDraw(t: number, out: AudioNode) {
+    const ctx = this.ctx!;
+    this.burst(out, t, 0.32, 0.35, 'bandpass', 700, 1500, 6);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(95, t);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.3);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.05, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 900;
+    o.connect(f).connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.36);
+    this.tone(out, t + 0.28, 520, 0.06, 0.12, 'triangle');
+  }
+
+  /** 이동 확인: 작은 북 한 번 */
+  private synthDrum(t: number, out: AudioNode) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(70, t + 0.12);
+    g.gain.setValueAtTime(0.6, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.2);
+    this.burst(out, t, 0.03, 0.25, 'lowpass', 1800, 900, 0.7);
   }
 
   /** 감쇠하는 사인 음 하나 */

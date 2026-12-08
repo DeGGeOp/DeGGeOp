@@ -1,5 +1,8 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
 import { PikeRangeDebug } from '../render/PikeRangeDebug';
+import { RangeDisplay } from '../render/RangeDisplay';
+import { OrderFx } from '../render/OrderFx';
+import { CursorKind, setCursor } from '../ui/Cursors';
 import { DefenseIgnoreDebug } from '../render/DefenseIgnoreDebug';
 import { ConcealDebug } from '../render/ConcealDebug';
 import { ignoreStats } from '../combat/Melee';
@@ -90,6 +93,11 @@ export class Game {
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
   private readonly pikeRangeDebug = new PikeRangeDebug();
+  private readonly rangeDisplay = new RangeDisplay();
+  private readonly orderFx = new OrderFx();
+  /** 마지막 우클릭(모바일 탭) 명령 — 같은 대상을 빨리 한 번 더 누르면 달리기 */
+  private lastOrder: { kind: 'move' | 'attack'; t: number; x: number; y: number; target: Unit | null; units: Unit[] } | null = null;
+  private cursorT = 0;
   private readonly ignoreDebug = new DefenseIgnoreDebug();
   private readonly concealDebug = new ConcealDebug();
   private spotSfxT = 0;
@@ -159,13 +167,14 @@ export class Game {
     this.buildMap();
     scene.add(this.spearWallDebug.group);
     scene.add(this.pikeRangeDebug.group);
+    scene.add(this.rangeDisplay.group, this.orderFx.group);
     scene.add(this.ignoreDebug.mesh);
     scene.add(this.concealDebug.group);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
 
     this.battle = new Battle(scene);
     this.markers = new Markers(scene);
-    this.flags = new Flags((u) => this.onUnitTapped(u, { x: 0, y: 0, button: 0, pointerType: 'mouse', shift: false }));
+    this.flags = new Flags((u, e) => this.onUnitTapped(u, { x: e.clientX, y: e.clientY, button: e.button === 2 ? 2 : 0, pointerType: e.pointerType || 'mouse', shift: e.shiftKey, time: e.timeStamp }));
     this.panel = new CommandPanel({
       onMode: (m) => this.setMode(this.mode === m ? null : m),
       onToggleRun: () => this.toggleRun(),
@@ -950,15 +959,91 @@ export class Game {
       if (p.shift) {
         const s = this.selected.includes(u) ? this.selected.filter((x) => x !== u) : [...this.selected, u];
         this.setSelection(s);
+      } else if (p.pointerType !== 'mouse' && this.selected.length === 1 && this.selected[0] === u) {
+        // 모바일: 땅 탭이 이동이 되었으므로, 선택한 부대를 다시 탭하면 선택 해제
+        this.setSelection([]);
       } else this.setSelection([u]);
       return;
     }
     // 적 부대: 공격 모드(또는 PC 우클릭)일 때 공격 명령
     if (this.phase === 'deploy') return; // 배치 중엔 공격 불가
-    if (this.selected.length && (this.mode === 'attack' || p.button === 2)) {
-      for (const s of this.selected) s.orderAttack(u);
+    // 모바일: 부대 선택 후 적을 바로 탭하면 공격
+    const direct = p.button === 2 || (p.pointerType !== 'mouse' && this.mode === null);
+    if (this.selected.length && (this.mode === 'attack' || direct)) {
+      this.attackOrder(u, p, direct && this.mode !== 'attack');
       this.mode = null;
     }
+  }
+
+  /** 같은 대상을 doubleClickMs 안에 다시 눌렀는지 (달리기 전환) */
+  private isRepeat(kind: 'move' | 'attack', p: PointerInfo, target: Unit | null) {
+    const o = this.lastOrder;
+    const c = CONFIG.controls;
+    if (!o || o.kind !== kind || (p.time ?? performance.now()) - o.t > c.doubleClickMs) return false;
+    if (kind === 'attack') return o.target === target;
+    return Math.hypot(p.x - o.x, p.y - o.y) <= c.doubleClickPx;
+  }
+
+  /** 두 번째 클릭: 방금 내린 명령을 받은 부대들을 달리기로 (효과음은 첫 클릭 한 번만) */
+  private upgradeToRun() {
+    const o = this.lastOrder!;
+    for (const u of o.units) if (u.alive && !u.immobile) u.setRunning(true);
+    if (o.kind === 'move') this.orderFx.upgradeRun();
+    else if (o.target) this.orderFx.flash(o.target);
+    this.lastOrder = null;
+  }
+
+  /** 공격 명령 (+ 병과에 맞는 효과음, 대상 강조). direct = 우클릭·탭으로 바로 내린 명령 (걷기, 두 번 = 달리기) */
+  private attackOrder(u: Unit, p: PointerInfo, direct: boolean) {
+    if (direct && this.isRepeat('attack', p, u)) return this.upgradeToRun();
+    const us = this.selected.filter((s) => s.alive);
+    for (const s of us) {
+      if (direct && !s.immobile) s.setRunning(false);
+      s.orderAttack(u);
+    }
+    sfx.ui(us.some((s) => !s.type.ranged) ? 'order_melee' : 'bow_draw');
+    this.orderFx.flash(u);
+    this.lastOrder = direct ? { kind: 'attack', t: p.time ?? performance.now(), x: p.x, y: p.y, target: u, units: us } : null;
+  }
+
+  /** 땅 우클릭·탭 이동 (+ 마커, 효과음) */
+  private moveOrder(g: THREE.Vector3, p: PointerInfo, direct: boolean) {
+    if (direct && this.isRepeat('move', p, null)) return this.upgradeToRun();
+    const us = this.selected.filter((s) => s.alive);
+    const c = this.groupCenter();
+    if (direct) for (const s of us) if (!s.immobile) s.setRunning(false);
+    this.issueMove(g);
+    const dir = Math.hypot(g.x - c.x, g.z - c.z) > 0.5 ? Math.atan2(g.x - c.x, g.z - c.z) : (us[0]?.facing ?? 0);
+    if (!us.some((s) => s.immobile)) {
+      this.orderFx.move(g.x, g.z, dir);
+      sfx.ui('order_move');
+    }
+    this.lastOrder = direct ? { kind: 'move', t: p.time ?? performance.now(), x: p.x, y: p.y, target: null, units: us } : null;
+  }
+
+  /** 마우스 커서: 선택·마우스 아래 대상에 따라 (칼 / 활 / 이동 / 손가락) */
+  private updateCursor(dt: number) {
+    this.cursorT -= dt;
+    if (this.cursorT > 0) return;
+    this.cursorT = 0.06;
+    const el = this.renderer.domElement;
+    let kind: CursorKind = 'default';
+    if (this.input.mouseInside && (this.phase === 'battle' || this.phase === 'deploy')) {
+      const u =
+        this.flags.unitAt(this.input.mouseX, this.input.mouseY) ?? this.battle.pickUnit(screenRay(this.cam.camera, this.input.mouseX, this.input.mouseY));
+      const sel = this.selected.filter((s) => s.alive);
+      if (u && u.team === PLAYER) kind = 'select';
+      else if (u && sel.length && this.phase === 'battle') {
+        const melee = sel.some((s) => !s.type.ranged);
+        if (melee) kind = 'sword';
+        else {
+          // 궁병만: 한 부대라도 사거리 안이면 선명하게, 아니면 흐리게 (다가가야 함)
+          const inRange = sel.some((s) => s.ammoLeft > 0 && Math.hypot(u.center.x - s.center.x, u.center.z - s.center.z) <= s.rangeTo(u));
+          kind = inRange ? 'bow' : 'bowFar';
+        }
+      } else if (!u && sel.length) kind = 'move';
+    }
+    setCursor(el, kind, (css) => this.flags.setCursor(css));
   }
 
   /** 지형 오버레이 켜기/끄기 */
@@ -980,14 +1065,14 @@ export class Game {
     const g = pickGround(cam, p.x, p.y);
     if (!g) return;
 
-    // PC 우클릭: 바로 이동
-    if (p.button === 2) {
-      if (this.selected.length) this.issueMove(g);
+    // PC 우클릭 / 모바일 탭(부대 선택 중): 바로 이동 (빠르게 두 번 = 달리기)
+    if (p.button === 2 || (p.pointerType !== 'mouse' && this.mode === null && this.selected.length)) {
+      if (this.selected.length) this.moveOrder(g, p, true);
       return;
     }
     switch (this.mode) {
       case 'move':
-        this.issueMove(g);
+        this.moveOrder(g, p, false);
         this.mode = null;
         break;
       case 'hold':
@@ -1087,7 +1172,8 @@ export class Game {
   // -------------------------------------------------------------------------
 
   private onDragStart(p: PointerInfo): DragMode {
-    const formationDrag = this.selected.length > 0 && (p.button === 2 || this.mode === 'hold');
+    // 진형 지정: PC 우클릭 드래그 · [대기] 모드 드래그 · 모바일 길게 누른 뒤 끌기
+    const formationDrag = this.selected.length > 0 && (p.button === 2 || this.mode === 'hold' || (p.pointerType !== 'mouse' && !!p.longPress));
     if (formationDrag) {
       this.dragStartGround = pickGround(this.cam.camera, p.x, p.y);
       if (this.dragStartGround) return 'formation';
@@ -1306,6 +1392,9 @@ export class Game {
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
     this.pikeRangeDebug.update(this.battle.units);
+    this.rangeDisplay.update(dt, this.phase === 'menu' || this.phase === 'result' ? [] : this.selected);
+    this.orderFx.update(dt);
+    this.updateCursor(dt);
     this.ignoreDebug.update(dt);
     waterTime.value += dt;
     this.concealDebug.update(this.battle.units);

@@ -499,11 +499,19 @@ export class Unit {
 
   /** 궁병 사거리: 높은 곳에서 쏘면 +20%, 낮은 곳에서 위로 쏘면 -15% */
   rangeTo(target: Unit | null): number {
-    const r = this.type.ranged?.range ?? 0;
-    if (!target) return r;
+    return target ? this.rangeAt(target.center.y) : this.baseRange;
+  }
+
+  /** 테크 보정까지 넣은 기본 활 사거리 (높이 차 없음) */
+  get baseRange() {
+    return (this.type.ranged?.range ?? 0) * this.stats.rangeMul;
+  }
+
+  /** 높이 y 에 있는 목표까지의 활 사거리 (고지 +20% / 저지 -15% 포함) — 사거리 표시도 같은 식 */
+  rangeAt(y: number): number {
     const sc = CONFIG.terrain.slope;
-    const dh = this.center.y - target.center.y;
-    return r * (dh >= sc.highGroundDiff ? 1 + sc.archerHighRange : dh <= -sc.highGroundDiff ? 1 + sc.archerLowRange : 1);
+    const dh = this.center.y - y;
+    return this.baseRange * (dh >= sc.highGroundDiff ? 1 + sc.archerHighRange : dh <= -sc.highGroundDiff ? 1 + sc.archerLowRange : 1);
   }
 
   /** 대형 간격 배율: 목적지 주변 지형(숲·바위지대는 조금 벌어짐) */

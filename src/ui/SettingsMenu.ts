@@ -145,6 +145,7 @@ export class SettingsMenu {
               <span class="st-range"><input type="range" min="0.4" max="2.5" step="0.1" data-r="cameraSpeed" value="${s.cameraSpeed}"><em>${s.cameraSpeed.toFixed(1)}x</em></span></label>
             ${touch ? '' : chk('edgeScroll', '화면 가장자리 스크롤')}
             ${touch ? '' : chk('showKeyHints', '버튼에 단축키 표시')}
+            ${chk('showSpearReach', '창 사거리 표시', '선택한 창병·파이크병 앞줄에서 창이 닿는 범위를 바닥에 작게 표시 (궁병 사거리는 항상 표시)')}
           </section>
           <section>
             <h3>디버그</h3>

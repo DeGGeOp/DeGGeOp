@@ -686,7 +686,28 @@ export class Soldier {
         }
         if (this.blocked) this.pokeBonus = CONFIG.combat.spearSecondRankReach;
       }
-      if (d > reach * 0.9 + this.pokeBonus) {
+      // 창벽진·파이크 방진: 대열을 지킴 — 닿지 않는 적을 쫓아 나가지 않고 자기 자리로, 몸도 정면 ±45° 안에서만 돌림
+      const wall = this.unit.immobile && !this.mounted;
+      if (wall) {
+        const gf = this.unit.formation.facing;
+        let da = face - gf;
+        da = Math.atan2(Math.sin(da), Math.cos(da));
+        const lim = Math.PI / 4;
+        if (Math.abs(da) > lim) face = gf + Math.sign(da) * lim;
+      }
+      if (wall && d > reach * 0.9 + this.pokeBonus) {
+        this.strafeT = 0;
+        if (this.goal) {
+          const gx = this.goal.x - this.position.x;
+          const gz = this.goal.z - this.position.z;
+          const gd = Math.hypot(gx, gz);
+          if (gd > 0.15) {
+            desiredSpeed = Math.min(this.goalSpeed, gd * 2.2);
+            moveX = gx / gd;
+            moveZ = gz / gd;
+          }
+        }
+      } else if (d > reach * 0.9 + this.pokeBonus) {
         desiredSpeed = this.goalSpeed;
         moveX = dx / d;
         moveZ = dz / d;
@@ -713,7 +734,7 @@ export class Soldier {
         this.cooldown = this.type.attackInterval * (0.75 + Math.random() * 0.5) * (this.stance === 'dagger' ? 0.65 : 1);
       } else if (!this.action.playing) {
         // 쿨다운 대기 중: 가끔 옆걸음
-        if (this.strafeT <= 0 && !this.mounted && Math.random() < dt * 0.35) {
+        if (this.strafeT <= 0 && !this.mounted && !wall && Math.random() < dt * 0.35) {
           this.strafeT = 0.35 + Math.random() * 0.35;
           this.strafeDir = Math.random() < 0.5 ? -1 : 1;
         }

@@ -8,12 +8,18 @@
  * - 두 손가락: 핀치 줌(onPinch), 비틀기 회전(onTwist), 중점 이동(onPan)
  */
 
+import { CONFIG } from './config';
+
 export interface PointerInfo {
   x: number;
   y: number;
   button: number; // 0 왼쪽, 2 오른쪽
   pointerType: string;
   shift: boolean;
+  /** 드래그 시작 전 그 자리에서 오래 눌렀는지 (모바일 진형 지정) */
+  longPress?: boolean;
+  /** 이벤트 시각(ms, performance.now 기준) — 더블클릭 판정 */
+  time?: number;
 }
 
 export type DragMode = 'pan' | 'formation' | 'box' | 'none';
@@ -38,6 +44,7 @@ interface Tracked {
   button: number;
   type: string;
   shift: boolean;
+  t0: number;
 }
 
 export class PointerInput {
@@ -76,6 +83,7 @@ export class PointerInput {
       button: e.button,
       type: e.pointerType,
       shift: e.shiftKey,
+      t0: performance.now(),
     };
     this.pointers.set(e.pointerId, t);
 
@@ -131,11 +139,12 @@ export class PointerInput {
 
     if (t !== this.primary) return;
     if (this.dragMode === null) {
-      const thresh = t.type === 'mouse' ? 6 : 12;
+      const thresh = t.type === 'mouse' ? CONFIG.controls.dragPx : 12;
       if (Math.hypot(t.x - t.sx, t.y - t.sy) < thresh) return;
       const start = this.info(t);
       start.x = t.sx;
       start.y = t.sy;
+      start.longPress = performance.now() - t.t0 >= CONFIG.controls.longPressMs;
       this.dragMode = this.h.onDragStart(start);
       if (this.dragMode === 'pan') this.h.onPan(t.x - t.sx, t.y - t.sy);
       else this.h.onDragMove(this.info(t), this.dragMode);
@@ -155,7 +164,7 @@ export class PointerInput {
       return;
     }
     if (t !== this.primary) return;
-    if (this.dragMode === null) this.h.onTap(this.info(t));
+    if (this.dragMode === null) this.h.onTap({ ...this.info(t), time: e.timeStamp });
     else if (this.dragMode !== 'pan') this.h.onDragEnd(this.info(t), this.dragMode);
     this.primary = null;
     this.dragMode = null;
