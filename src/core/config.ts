@@ -180,6 +180,12 @@ function steps(base: string, n: number) {
 }
 
 export const CONFIG = {
+  /**
+   * 게임 이름 — 게임 안의 모든 표기(탭 제목·메인 메뉴 로고·로딩 화면·HUD·홈 화면 manifest)가 이 값을 씀.
+   * 이름을 바꿀 땐 여기만 고치면 됨 (package.json·README·CREDITS·워크플로 제목은 문서라 따로).
+   */
+  gameTitle: '토탈워 킹덤',
+  gameTitleEn: 'Total War Kingdom',
   formation: {
     spacingX: 1.15, // 옆 간격
     spacingZ: 1.3, // 앞뒤 간격

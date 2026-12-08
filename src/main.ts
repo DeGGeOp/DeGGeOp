@@ -19,6 +19,12 @@ document.addEventListener(
 
 const game = new Game(document.getElementById('app')!);
 game.start();
+// 로딩 화면 걷기
+const loading = document.getElementById('loading');
+if (loading) {
+  loading.classList.add('done');
+  setTimeout(() => loading.remove(), 500);
+}
 
 // 디버그용
 (window as unknown as { game: Game }).game = game;

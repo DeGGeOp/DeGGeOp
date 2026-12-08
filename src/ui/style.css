@@ -876,3 +876,46 @@ body.tactics .tac-bubble::after { display: none; }
   .up-row2 .up-chips { margin-top: 0; gap: 3px; font-size: 11px; }
   .up-bar { height: 11px; }
 }
+
+/* ================= 게임 로고 (직접 만든 텍스트 로고: 세리프 · 금색 · 어두운 테두리 · 교차한 검 문양) ================= */
+.logo { text-align: center; margin: 2px 0 6px; user-select: none; }
+.logo-ko {
+  font-family: 'Noto Serif KR', 'Nanum Myeongjo', 'AppleMyungjo', 'Batang', 'BatangChe', 'Times New Roman', serif;
+  font-size: 46px; font-weight: 900; letter-spacing: 4px; line-height: 1.15;
+  color: #ffd45e;
+  /* 어두운 테두리(8방향) + 아래 그림자 + 은은한 금빛 */
+  text-shadow:
+    1.5px 0 0 #2a1a06, -1.5px 0 0 #2a1a06, 0 1.5px 0 #2a1a06, 0 -1.5px 0 #2a1a06,
+    1px 1px 0 #2a1a06, -1px 1px 0 #2a1a06, 1px -1px 0 #2a1a06, -1px -1px 0 #2a1a06,
+    0 4px 0 #5a3a0c, 0 6px 10px #000c, 0 0 18px #ffcc5533;
+}
+.logo-en {
+  font-family: 'Cinzel', 'Trajan Pro', 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
+  font-size: 14px; font-weight: 700; letter-spacing: 6px; text-transform: uppercase; margin-top: 2px;
+  color: #e9c766; text-shadow: 0 1px 0 #2a1a06, 0 0 6px #0008;
+}
+.logo-mark { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; color: #e9c766; filter: drop-shadow(0 1px 0 #2a1a06); }
+.logo-mark i { display: block; width: 58px; height: 2px; background: linear-gradient(90deg, transparent, #e9c766); border-radius: 1px; }
+.logo-mark i:last-child { background: linear-gradient(90deg, #e9c766, transparent); }
+.logo-mark svg { stroke-width: 2.2; }
+@media (max-height: 500px) {
+  .logo-ko { font-size: 34px; letter-spacing: 3px; }
+  .logo-en { font-size: 11px; letter-spacing: 5px; }
+  .logo-mark { margin-top: 2px; }
+  .logo-mark svg { width: 20px; height: 20px; }
+}
+
+/* 로딩 화면 */
+#loading {
+  position: fixed; inset: 0; z-index: 10000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: radial-gradient(ellipse at 50% 40%, #2a3344, #10141b); transition: opacity 0.45s ease;
+}
+#loading.done { opacity: 0; pointer-events: none; }
+#loading .ld-title {
+  font-family: 'Noto Serif KR', 'Nanum Myeongjo', 'AppleMyungjo', 'Batang', 'Times New Roman', serif;
+  font-size: 40px; font-weight: 900; letter-spacing: 4px; color: #ffd866; -webkit-text-stroke: 1px #2a1a06; text-shadow: 0 3px 8px #000a;
+}
+#loading .ld-en { font-family: 'Palatino Linotype', Palatino, Georgia, serif; font-size: 13px; letter-spacing: 6px; text-transform: uppercase; color: #e9c766; }
+#loading .ld-bar { width: 160px; height: 3px; margin-top: 14px; border-radius: 2px; background: #ffffff1a; overflow: hidden; }
+#loading .ld-bar i { display: block; width: 40%; height: 100%; background: #e9c766; animation: ld 1.1s ease-in-out infinite; }
+@keyframes ld { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

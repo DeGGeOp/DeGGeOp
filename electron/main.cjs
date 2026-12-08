@@ -1,4 +1,4 @@
-// 졸라맨 토탈워 - Windows 데스크톱(Electron) 진입점
+// Windows 데스크톱(Electron) 진입점 — 창 제목은 페이지 <title>(CONFIG.gameTitle)을 그대로 씀
 // Vite 빌드 결과(dist/index.html)를 그대로 불러온다 (base: './' 라서 file:// 로 동작)
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
@@ -10,7 +10,6 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 600,
     backgroundColor: '#9fd3f5',
-    title: '졸라맨 토탈워',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {

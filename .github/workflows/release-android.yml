@@ -35,20 +35,20 @@ jobs:
       - name: Build apk
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk JollamanTotalWar.apk
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk TotalWarKingdom.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: JollamanTotalWar-android
-          path: JollamanTotalWar.apk
+          name: TotalWarKingdom-android
+          path: TotalWarKingdom.apk
       - name: Publish to GitHub Release (android-latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete android-latest --yes --cleanup-tag || true
-          gh release create android-latest JollamanTotalWar.apk \
-            --title "졸라맨 토탈워 Android (최신 빌드)" \
+          gh release create android-latest TotalWarKingdom.apk \
+            --title "$(node -e "console.log(JSON.parse(require('fs').readFileSync('dist/manifest.webmanifest')).name)") Android (최신 빌드)" \
             --notes "main 브랜치 최신 커밋(${GITHUB_SHA::7})으로 자동 빌드된 Android 앱입니다.
 
-          - 휴대폰에서 **JollamanTotalWar.apk** 를 받아 설치하세요 (처음엔 '출처를 알 수 없는 앱 설치' 허용 필요).
+          - 휴대폰에서 **TotalWarKingdom.apk** 를 받아 설치하세요 (처음엔 '출처를 알 수 없는 앱 설치' 허용 필요).
           - 가로 화면 전용 · 저장 데이터는 앱 안에 따로 저장됩니다.
           - iPhone 은 사파리로 https://deggeop.github.io/DeGGeOp/ 접속 → 공유 → '홈 화면에 추가'."

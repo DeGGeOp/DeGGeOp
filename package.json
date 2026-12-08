@@ -1,5 +1,5 @@
 {
-  "name": "jollaman-totalwar",
+  "name": "total-war-kingdom",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -25,12 +25,12 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   },
-  "description": "졸라맨 토탈워 - 3D 중세 RTS",
+  "description": "토탈워 킹덤 (Total War Kingdom) - 3D 중세 RTS · 비상업적 개인 팬 프로젝트",
   "author": "DeGGeOp",
   "main": "electron/main.cjs",
   "build": {
     "appId": "io.github.deggeop.jollaman",
-    "productName": "JollamanTotalWar",
+    "productName": "TotalWarKingdom",
     "directories": {
       "output": "release"
     },
@@ -46,13 +46,13 @@
       ]
     },
     "portable": {
-      "artifactName": "JollamanTotalWar-${version}-portable.exe"
+      "artifactName": "TotalWarKingdom-${version}-portable.exe"
     },
     "nsis": {
-      "artifactName": "JollamanTotalWar-${version}-setup.exe",
+      "artifactName": "TotalWarKingdom-${version}-setup.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "shortcutName": "졸라맨 토탈워"
+      "shortcutName": "토탈워 킹덤"
     }
   }
 }

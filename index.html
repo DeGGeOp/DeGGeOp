@@ -12,10 +12,16 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" href="./icon-192.png" />
     <link rel="apple-touch-icon" href="./icon-180.png" />
-    <title>졸라맨 토탈워</title>
+    <title>%GAME_TITLE%</title>
   </head>
   <body>
     <div id="app"></div>
+    <!-- 로딩 화면 (게임이 시작되면 main.ts 가 지움) -->
+    <div id="loading">
+      <div class="ld-title">%GAME_TITLE%</div>
+      <div class="ld-en">%GAME_TITLE_EN%</div>
+      <div class="ld-bar"><i></i></div>
+    </div>
     <div id="hud"></div>
     <div id="rotate-notice">
       <div class="rotate-icon">📱↻</div>

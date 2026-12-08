@@ -1,4 +1,4 @@
-import { withCmdIcons } from './CmdIcons';
+import { cmdIcon, withCmdIcons } from './CmdIcons';
 import { CONFIG, UNIT_TYPES, unitCost, UnitTypeId } from '../core/config';
 import { ArmyEntry, CampaignSave, StageDef } from '../campaign/Campaign';
 import { unitIcon } from './Icons';
@@ -100,7 +100,11 @@ export class Screens {
     const rec = save.stages[stage.id];
     this.show(`
       <div class="sc-panel sc-menu">
-        <h1>졸라맨 토탈워</h1>
+        <div class="logo" role="heading" aria-level="1" aria-label="${esc(CONFIG.gameTitle)}">
+          <div class="logo-ko">${esc(CONFIG.gameTitle)}</div>
+          <div class="logo-en">${esc(CONFIG.gameTitleEn)}</div>
+          <div class="logo-mark"><i></i>${cmdIcon('attack', 26)}<i></i></div>
+        </div>
         <p class="sc-sub">20~30명 부대를 지휘하는 중세 전술 전투</p>
         <div class="sc-col">
           ${save.pending ? `<button class="sc-btn primary" data-a="resume">이어하기 <small>${esc(STAGE_TITLE(stage))} · 배치부터</small></button>` : ''}

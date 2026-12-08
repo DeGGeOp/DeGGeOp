@@ -61,3 +61,7 @@
 - battle_ambience: 위의 sword_clash·shield_block·death_cry·charge_shout 를 섞어 만든 14초 반복 "전투 소음" (줌 아웃 시 배경)
 
 합성 소리는 쓰지 않습니다.
+
+---
+
+비상업적 개인 팬 프로젝트이며, Total War 시리즈 및 SEGA/Creative Assembly와 관련이 없습니다.

@@ -29,7 +29,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
-          name: JollamanTotalWar-windows
+          name: TotalWarKingdom-windows
           path: release/*.exe
       - name: Publish to GitHub Release (pc-latest)
         shell: bash
@@ -38,7 +38,7 @@ jobs:
         run: |
           gh release delete pc-latest --yes --cleanup-tag || true
           gh release create pc-latest release/*.exe \
-            --title "졸라맨 토탈워 PC (최신 빌드)" \
+            --title "$(node -e "console.log(JSON.parse(require('fs').readFileSync('dist/manifest.webmanifest')).name)") PC (최신 빌드)" \
             --notes "main 브랜치 최신 커밋(${GITHUB_SHA::7})으로 자동 빌드된 Windows 버전입니다.
 
           - **portable.exe**: 설치 없이 바로 실행

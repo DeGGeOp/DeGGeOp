@@ -1,4 +1,4 @@
-# 졸라맨 토탈워 (Jollaman Total War)
+# 토탈워 킹덤 (Total War Kingdom)
 
 Three.js + TypeScript로 만드는 브라우저 3D 중세 RTS 전투 게임.
 모든 캐릭터·무기·지형은 외부 모델 없이 기본 도형으로 절차적으로 생성한다.
@@ -14,8 +14,8 @@ Three.js + TypeScript로 만드는 브라우저 3D 중세 RTS 전투 게임.
 
 **⬇ https://github.com/DeGGeOp/DeGGeOp/releases/tag/pc-latest**
 
-- `JollamanTotalWar-x.y.z-portable.exe` — 설치 없이 바로 실행
-- `JollamanTotalWar-x.y.z-setup.exe` — 설치형 (시작 메뉴/바탕화면 바로가기)
+- `TotalWarKingdom-x.y.z-portable.exe` — 설치 없이 바로 실행
+- `TotalWarKingdom-x.y.z-setup.exe` — 설치형 (시작 메뉴/바탕화면 바로가기)
 - 서명되지 않은 exe라 처음 실행 시 Windows SmartScreen 경고가 뜰 수 있음 → *추가 정보 → 실행*
 - `main` push 시 `.github/workflows/release-pc.yml` 이 windows-latest 에서 Electron 으로 빌드해 위 릴리스를 갱신
 - 로컬 빌드: `npm run dist:win` (결과물 `release/`), 개발 실행: `npm run build && npm run electron`
@@ -184,3 +184,9 @@ electron/                  PC(Windows) 버전 진입점 (main.cjs, preload.cjs)
 - **디버그**: 설정(Esc/F10) → 디버그 — 스태미나 수치(깃발에 기력/말 수치), 목표선(선택 부대 병사 → 목표: 초록=목표 부대, 노랑=진로 차단자, 빨강=기타), 기병 예정 경로(선택한 기병 앞으로 6초 기동 경로: 주황→노랑)
 - **사기/패주**: 사기가 0이 되면 부대가 패주(깃발이 회색으로 흔들리며 '패주' 표시)해 명령을 받지 않음. 적에게서 충분히 떨어지면 재집결(1회). 측면·후방을 찌르면 상대 사기가 빠르게 무너짐. 적 전원을 패주시켜도 승리
 - **스태미나**: 부대 정보창에 기력 막대·효율 표시. 지칠수록 이동·공격·명중률이 떨어지므로 쉬게 하면 회복
+
+---
+
+게임 이름은 `src/core/config.ts` 의 `CONFIG.gameTitle` / `gameTitleEn` 한 곳에서 정합니다 (탭 제목·메인 메뉴 로고·로딩 화면·HUD·홈 화면 manifest 가 모두 이 값을 씀). 로고·아이콘은 모두 직접 만든 텍스트·SVG 입니다.
+
+비상업적 개인 팬 프로젝트이며, Total War 시리즈 및 SEGA/Creative Assembly와 관련이 없습니다.

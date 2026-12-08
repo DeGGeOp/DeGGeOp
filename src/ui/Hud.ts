@@ -1,3 +1,4 @@
+import { CONFIG } from '../core/config';
 /** 좌상단 FPS + 조작 도움말 (접기 가능) */
 export class Hud {
   private el: HTMLElement;
@@ -9,7 +10,7 @@ export class Hud {
     this.el = document.getElementById('hud')!;
     const touch = matchMedia('(pointer: coarse)').matches;
     this.el.innerHTML = `
-      <div class="hud-top"><b>졸라맨 토탈워</b> <span class="fps">-- FPS</span>
+      <div class="hud-top"><b>${CONFIG.gameTitle}</b> <span class="fps">-- FPS</span>
         <button class="hud-toggle">?</button></div>
       <div class="hud-help">${
         touch
