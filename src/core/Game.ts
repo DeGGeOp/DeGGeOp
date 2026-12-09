@@ -675,10 +675,41 @@ export class Game {
           this.settingsMenu.sync(this.settings);
           this.applySettings();
         },
+        view: (i) => this.testView(t, i),
       },
       !!t.charge || t.ai?.startOn === 'charge',
     );
     this.setSelection(this.battle.unitsOf(PLAYER));
+  }
+
+  /** 테스트 시점 버튼: 아군 첫 부대에서 가운데에 가까운 병사를 옆·앞 등에서 가까이 봄 (-1 = 처음 시점) */
+  private testView(t: TestPreset, i: number) {
+    const v = t.views?.[i];
+    const u = this.battle.unitsOf(PLAYER)[0];
+    const alive = u?.soldiers.filter((s) => s.alive) ?? [];
+    if (!v || !alive.length) {
+      this.cam.minDistance = RtsCamera.MIN_DISTANCE;
+      this.cam.lift = 0;
+      this.cam.target.set(t.camera.x, this.cam.target.y, t.camera.z);
+      this.cam.setDistance(t.camera.distance);
+      this.cam.yaw = t.camera.yaw;
+      return;
+    }
+    // 카메라 쪽 가장자리 병사 (다른 병사에 가리지 않게), 같으면 가운데 쪽
+    const c = u!.center;
+    const yaw = u!.facing + v.yaw;
+    const score = (s: (typeof alive)[number]) => {
+      const dx = s.position.x - c.x;
+      const dz = s.position.z - c.z;
+      return dx * Math.sin(yaw) + dz * Math.cos(yaw) - Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) * 0.3;
+    };
+    let best = alive[0];
+    for (const s of alive) if (score(s) > score(best)) best = s;
+    this.cam.minDistance = Math.min(RtsCamera.MIN_DISTANCE, v.dist);
+    this.cam.lift = v.lift ?? 0;
+    this.cam.target.set(best.position.x, best.position.y + this.cam.lift, best.position.z);
+    this.cam.setDistance(v.dist);
+    this.cam.yaw = best.heading + v.yaw;
   }
 
   /** 테스트에서 켠 디버그 표시를 원래대로 */
@@ -720,6 +751,8 @@ export class Game {
     this.toolbar.update(this.paused, this.speed, false);
     const runner = new BattleRunner(setup, (team, type, x, z, facing, size) => this.addUnit(team, type, x, z, facing, size));
     this.run = { kind, setup, runner };
+    this.cam.minDistance = RtsCamera.MIN_DISTANCE;
+    this.cam.lift = 0;
     this.cam.target.set(setup.camera.x, 0, setup.camera.z);
     this.cam.setDistance(setup.camera.distance);
     this.cam.yaw = setup.camera.yaw;

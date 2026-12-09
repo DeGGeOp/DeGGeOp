@@ -64,9 +64,9 @@ function arrowGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/** 쇠뇌 볼트: 화살보다 짧고 굵음, 깃이 작은 가죽 날개 */
+/** 쇠뇌 볼트 (중쇠뇌): 화살보다 짧고 굵음, 깃이 작은 가죽 날개 */
 function boltGeometry(): THREE.BufferGeometry {
-  const L = 0.42;
+  const L = 0.56;
   const paint = (g: THREE.BufferGeometry, hex: number) => {
     const c = new THREE.Color(hex);
     const n = g.attributes.position.count;
@@ -75,10 +75,10 @@ function boltGeometry(): THREE.BufferGeometry {
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     return g;
   };
-  const shaft = paint(new THREE.CylinderGeometry(0.028, 0.028, L, 6), 0x5a4026);
-  const head = paint(new THREE.ConeGeometry(0.045, 0.11, 4).translate(0, L / 2 + 0.055, 0), 0x7f8790);
-  const f1 = paint(new THREE.BoxGeometry(0.08, 0.1, 0.008).translate(0, -L / 2 + 0.06, 0), 0x8a6a45);
-  const f2 = paint(new THREE.BoxGeometry(0.008, 0.1, 0.08).translate(0, -L / 2 + 0.06, 0), 0x8a6a45);
+  const shaft = paint(new THREE.CylinderGeometry(0.034, 0.034, L, 6), 0x5a4026);
+  const head = paint(new THREE.ConeGeometry(0.055, 0.14, 4).translate(0, L / 2 + 0.07, 0), 0x7f8790);
+  const f1 = paint(new THREE.BoxGeometry(0.1, 0.12, 0.009).translate(0, -L / 2 + 0.07, 0), 0x8a6a45);
+  const f2 = paint(new THREE.BoxGeometry(0.009, 0.12, 0.1).translate(0, -L / 2 + 0.07, 0), 0x8a6a45);
   const g = mergeGeometries([shaft, head, f1, f2].map((x) => x.toNonIndexed()));
   g.computeVertexNormals();
   return g;
@@ -124,7 +124,7 @@ export class ArrowSystem {
   static boltOrigin(shooter: Soldier) {
     const fx = Math.sin(shooter.heading);
     const fz = Math.cos(shooter.heading);
-    return { x: shooter.position.x + fx * 0.75 - fz * 0.12, y: shooter.position.y + 1.36 * shooter.scaleH, z: shooter.position.z + fz * 0.75 + fx * 0.12 };
+    return { x: shooter.position.x + fx * 0.95 - fz * 0.16, y: shooter.position.y + 1.22 * shooter.scaleH, z: shooter.position.z + fz * 0.95 + fx * 0.16 };
   }
 
   /**

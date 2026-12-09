@@ -74,6 +74,8 @@ export interface TestPanelHost {
   setSpeed: (v: number) => void;
   debug: (k: DebugKey) => boolean;
   setDebug: (k: DebugKey, on: boolean) => void;
+  /** 시점 버튼 (-1 = 처음 시점) */
+  view: (i: number) => void;
 }
 
 const SPEEDS = [0.5, 1, 2, 4];
@@ -102,6 +104,7 @@ export class TestPanel {
           <button class="tp-btn" data-a="restart">다시 시작</button>
           <button class="tp-btn" data-a="list">테스트 목록으로</button>
         </div>
+        ${test.views?.length ? `<div class="tp-row tp-views"><span>시점</span>${test.views.map((v, i) => `<button class="tp-btn" data-view="${i}">${esc(v.label)}</button>`).join('')}<button class="tp-btn" data-view="-1">전체</button></div>` : ''}
         <div class="tp-row tp-speed"><span>속도</span>${SPEEDS.map((v) => `<button class="tp-btn" data-speed="${v}">${v}x</button>`).join('')}</div>
         <div class="tp-row tp-debug">${DEBUG_KEYS.map((d) => `<button class="tp-chip" data-dbg="${d.id}">${esc(d.label)}</button>`).join('')}</div>
         <div class="tp-live"></div>
@@ -119,6 +122,10 @@ export class TestPanel {
     on('[data-speed]', (b) => {
       h.setSpeed(Number(b.dataset.speed));
       this.sync();
+    });
+    on('[data-view]', (b) => {
+      h.view(Number(b.dataset.view));
+      this.el.querySelectorAll<HTMLElement>('[data-view]').forEach((x) => x.classList.toggle('on', x === b));
     });
     on('[data-dbg]', (b) => {
       const k = b.dataset.dbg as DebugKey;

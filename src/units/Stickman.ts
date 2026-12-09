@@ -876,8 +876,8 @@ export class Stickman {
         const sw = createShortSword();
         sw.rotation.x = -0.25;
         this.handR.add(sw);
-        xb.position.set(0, 0.22, -0.26);
-        xb.rotation.set(-Math.PI / 2 + 0.25, 0, 0.5);
+        xb.position.set(0, 0.14, -0.3);
+        xb.rotation.set(-Math.PI / 2 - 0.15, 0, 0.45);
         setCrossbowString(xb, 1, false);
         this.torso.add(xb);
         this.weaponObjs.push(sw, xb);

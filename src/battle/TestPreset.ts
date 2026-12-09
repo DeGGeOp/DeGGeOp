@@ -42,6 +42,11 @@ export interface TestPreset extends BattleSetup {
   desc: string;
   /** 외형 확인용: 서로 찾지 않음 (사격·교전 없음) */
   peaceful?: boolean;
+  /**
+   * 테스트 패널 시점 버튼: 아군 첫 부대 가운데 병사를 가까이서 봄.
+   * yaw = 병사 정면 기준 카메라 방위 (0 = 앞에서, π/2 = 옆에서), dist = 거리(m), lift = 주시점 높이 보정
+   */
+  views?: TestView[];
   /** 시작할 때 켜 두는 디버그 표시 */
   debug?: DebugKey[];
   /**
@@ -62,6 +67,13 @@ export interface TestOutcome {
   redLoss: number;
   measure: string;
   ctx: BattleCtx;
+}
+
+export interface TestView {
+  label: string;
+  yaw: number;
+  dist: number;
+  lift?: number;
 }
 
 export const defineTest = (t: TestPreset) => t;

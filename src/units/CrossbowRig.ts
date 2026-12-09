@@ -26,32 +26,76 @@ interface Key {
   p: [number, number, number];
   /** X축 회전 (+ = 앞이 아래로) */
   rx: number;
-  /** 손 자리: 쇠뇌 로컬 좌표, 또는 root 좌표(gRoot) */
+  /** 몸 앞뒤축(Z) 기울임 (+ = 위쪽 끝이 오른쪽으로) — 장전 때 머리를 비켜 세움 */
+  rz?: number;
+  /** 손 자리: 쇠뇌 로컬 좌표, 또는 root 좌표(glRoot/grRoot) */
   gl: [number, number, number];
   gr: [number, number, number];
+  glRoot?: boolean;
   grRoot?: boolean;
   draw: number;
 }
 
-const FORE: [number, number, number] = [XBOW.gripFore.x, XBOW.gripFore.y, XBOW.gripFore.z];
-const REAR: [number, number, number] = [XBOW.gripRear.x, XBOW.gripRear.y, XBOW.gripRear.z];
-/** 들고 있을 때: 허리 높이에 앞을 조금 들어 비스듬히 */
-const CARRY: Omit<Key, 'u'> = { p: [-0.03, 0.84, 0.24], rx: -0.35, gl: FORE, gr: REAR, draw: 1 };
-/** 장전: 앞(등자)을 땅에 대고 세움 */
-const GROUND_RX = Math.PI / 2 - 0.2;
-const GROUND_P: [number, number, number] = [0, 0.03 + XBOW.stirrupTip * Math.sin(GROUND_RX), 0.42 - XBOW.stirrupTip * Math.cos(GROUND_RX)];
+type V3 = [number, number, number];
+const FORE: V3 = [XBOW.gripFore.x, XBOW.gripFore.y, XBOW.gripFore.z];
+const REAR: V3 = [XBOW.gripRear.x, XBOW.gripRear.y, XBOW.gripRear.z];
+
+/** 쇠뇌 로컬 z 위치 점이 root 의 at 에 오도록 하는 원점 (rx 만 돌린 경우) */
+function originFor(at: V3, z: number, rx: number): V3 {
+  return [at[0], at[1] + z * Math.sin(rx), at[2] - z * Math.cos(rx)];
+}
+
+/**
+ * 들고 다닐 때: 오른 어깨에 멤 — 활채가 어깨 뒤 위로, 개머리는 앞 아래로. 오른손이 개머리를 잡고 왼손은 내림.
+ * (중쇠뇌가 길어서 허리에 들면 몸을 뚫음)
+ */
+const CARRY_RX = -2.45;
+const CARRY_P = originFor([-0.27, 1.16, -0.02], 0.12, CARRY_RX);
+const CARRY: Omit<Key, 'u'> = { p: CARRY_P, rx: CARRY_RX, gl: [0.26, 0.64, 0.06], glRoot: true, gr: [0, -0.07, -0.3], draw: 1 };
+
+/**
+ * 장전: 앞(등자)을 오른발 앞 땅에 대고 세움. 쇠뇌는 오른다리 바깥쪽에 두고 위쪽(개머리)을 오른쪽으로 살짝 눕혀
+ * 굽힌 오른무릎과 숙인 머리가 쇠뇌를 뚫지 않게 함 (오른발은 등자 고리 안쪽 칸).
+ */
+const GROUND_RX = Math.PI / 2 - 0.12;
+const GROUND_RZ = 0.14;
+const GROUND_X = -0.2;
+const GROUND_Z = 0.36;
+const GROUND_P: V3 = [
+  GROUND_X - XBOW.stirrupTip * Math.sin(GROUND_RX) * Math.sin(GROUND_RZ),
+  0.02 + XBOW.stirrupTip * Math.sin(GROUND_RX) * Math.cos(GROUND_RZ),
+  GROUND_Z - XBOW.stirrupTip * Math.cos(GROUND_RX),
+];
+const G = { p: GROUND_P, rx: GROUND_RX, rz: GROUND_RZ };
+/** 땅에 세운 쇠뇌에서 높이 h(m) 지점의 로컬 z (손 자리) */
+const atH = (h: number) => XBOW.stirrupTip - h / (Math.sin(GROUND_RX) * Math.cos(GROUND_RZ));
+/** 손이 쇠뇌 뒤쪽(몸 쪽) 면을 잡음 */
+const onStock = (h: number, side: number): V3 => [side * 0.05, -0.07, atH(h)];
+
+/** 볼트 올릴 때: 허리 앞에 거의 눕혀 듦 */
+const LOAD_P: V3 = [-0.2, 0.93, 0.52];
+const LOAD_RX = 0.1;
+/** 볼트 올릴 때 왼손: 걸쇠 바로 뒤 아래 */
+const LOAD_GL: V3 = [0, -0.07, -0.12];
 
 const RELOAD: Key[] = [
   { u: 0, ...CARRY, draw: 0 },
-  { u: 0.12, p: GROUND_P, rx: GROUND_RX, gl: [0.05, 0.02, -0.2], gr: [-0.05, 0.02, -0.2], draw: 0 },
-  { u: 0.24, p: GROUND_P, rx: GROUND_RX, gl: [0.05, 0.03, -0.12], gr: [-0.05, 0.03, -0.12], draw: 0 },
-  { u: 0.42, p: GROUND_P, rx: GROUND_RX, gl: [0.05, 0.03, -0.05], gr: [-0.05, 0.03, -0.05], draw: 0 },
-  { u: 0.68, p: GROUND_P, rx: GROUND_RX, gl: [0.05, 0.02, -0.22], gr: [-0.05, 0.02, -0.22], draw: 1 },
-  { u: 0.76, p: GROUND_P, rx: GROUND_RX, gl: [0.05, 0.02, -0.22], gr: [-0.05, 0.02, -0.22], draw: 1 },
-  // 들어 올려 허리 높이로 눕힘, 오른손은 허리 볼트 통으로
-  { u: 0.85, p: [0, 0.8, 0.26], rx: -0.05, gl: FORE, gr: [-0.27, 0.66, -0.02], grRoot: true, draw: 1 },
+  // 앞을 땅에 내림: 오른손이 개머리 쪽을 잡고, 왼손은 왼허벅지에 짚음
+  { u: 0.1, ...G, gl: [0.13, 0.5, 0.18], glRoot: true, gr: onStock(1.12, -1), draw: 0 },
+  // 숙이며 오른손이 개머리를 따라 내려감, 왼손은 무릎으로
+  { u: 0.2, ...G, gl: [0.12, 0.42, 0.24], glRoot: true, gr: onStock(1.0, -1), draw: 0 },
+  // 갈고리를 시위에 걺 (가장 깊이)
+  { u: 0.32, ...G, gl: [0.11, 0.37, 0.27], glRoot: true, gr: onStock(0.92, -1), draw: 0 },
+  // 힘주어 당기기 시작 (처음엔 느리게)
+  { u: 0.46, ...G, gl: [0.11, 0.39, 0.26], glRoot: true, gr: onStock(0.94, -1), draw: 0.15 },
+  // 일어서며 걸쇠까지
+  { u: 0.72, ...G, gl: [0.13, 0.48, 0.2], glRoot: true, gr: onStock(1.1, -1), draw: 1 },
+  // '딸깍' 뒤 왼손이 쇠뇌로
+  { u: 0.77, ...G, gl: onStock(0.98, 1), gr: onStock(1.08, -1), draw: 1 },
+  // 들어 올려 허리 앞에 눕힘, 오른손은 허리 볼트 통으로
+  { u: 0.85, p: LOAD_P, rx: LOAD_RX, gl: LOAD_GL, gr: [-0.28, 0.78, -0.02], grRoot: true, draw: 1 },
   // 오른손이 볼트를 홈에 올림
-  { u: 0.93, p: [0, 0.8, 0.26], rx: -0.05, gl: FORE, gr: [0, 0.07, 0.06], draw: 1 },
+  { u: 0.93, p: LOAD_P, rx: LOAD_RX, gl: LOAD_GL, gr: [0, 0.1, 0.12], draw: 1 },
   { u: 1, ...CARRY },
 ];
 
@@ -92,9 +136,9 @@ function fromKeys(keys: Key[], u: number, rxExtra = 0): XbPlacement {
   const b = keys[i];
   const k = smooth(THREE.MathUtils.clamp((u - a.u) / Math.max(1e-6, b.u - a.u), 0, 1));
   lerp3(OUT.pos, a.p, b.p, k);
-  OUT.quat.setFromEuler(TMP.e.set(a.rx + (b.rx - a.rx) * k + rxExtra, 0, 0));
-  const la = gripToRoot(TMP.a, a.gl, false, OUT.pos, OUT.quat);
-  const lb = gripToRoot(TMP.b, b.gl, false, OUT.pos, OUT.quat);
+  OUT.quat.setFromEuler(TMP.e.set(a.rx + (b.rx - a.rx) * k + rxExtra, 0, (a.rz ?? 0) + ((b.rz ?? 0) - (a.rz ?? 0)) * k, 'ZYX'));
+  const la = gripToRoot(TMP.a, a.gl, !!a.glRoot, OUT.pos, OUT.quat);
+  const lb = gripToRoot(TMP.b, b.gl, !!b.glRoot, OUT.pos, OUT.quat);
   OUT.handL.copy(la).lerp(lb, k);
   const ra = gripToRoot(TMP.a, a.gr, !!a.grRoot, OUT.pos, OUT.quat);
   const rb = gripToRoot(TMP.b, b.gr, !!b.grRoot, OUT.pos, OUT.quat);
@@ -103,8 +147,8 @@ function fromKeys(keys: Key[], u: number, rxExtra = 0): XbPlacement {
   return OUT;
 }
 
-/** 조준 자리: 오른 어깨에 개머리, 턱 아래로 겨눔 */
-const AIM_P: [number, number, number] = [-0.07, 1.06, 0.18];
+/** 조준 자리: 몸을 옆으로 튼 채 개머리를 오른 어깨 위에 얹고 볼 옆으로 겨눔 (왼손은 걸쇠 아래 받침) */
+const AIM_P: V3 = [-0.16, 1.15, 0.4];
 
 export function crossbowPlacement(st: XbState): XbPlacement {
   if (st.mode === 'reload') {

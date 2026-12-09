@@ -17,6 +17,10 @@ export class RtsCamera {
   private targetDistance = 40;
 
   minDistance = 6;
+  /** 기본 최소 거리 (테스트 시점 버튼이 잠시 낮춤) */
+  static readonly MIN_DISTANCE = 6;
+  /** 주시점을 지면보다 띄움 (테스트 시점 버튼: 가까이 옆에서 볼 때) */
+  lift = 0;
   maxDistance = 220;
   moveSpeed = 1.1; // distance 비례 계수
   rotateSpeed = 1.8; // rad/s
@@ -83,7 +87,7 @@ export class RtsCamera {
     this.clampTarget();
     // 주시점은 지면 높이를 부드럽게 따라감
     const gy = getHeight(this.target.x, this.target.z);
-    this.target.y += (gy - this.target.y) * Math.min(1, dt * 6);
+    this.target.y += (gy + this.lift - this.target.y) * Math.min(1, dt * 6);
 
     this.shake *= Math.exp(-9 * dt);
     this.apply();

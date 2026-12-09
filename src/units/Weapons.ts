@@ -404,25 +404,27 @@ export function createSheath(): THREE.Group {
  * 렌더러가 몸(root) 기준으로 자리·각도를 정하고 두 손을 IK 로 grip 에 붙인다.
  */
 export const XBOW = {
-  /** 개머리 끝(뒤) · 앞 끝 z */
-  butt: -0.28,
-  front: 0.34,
-  /** 활채 중심 z · 반폭 · 끝이 뒤로 휜 정도 */
-  prodZ: 0.31,
-  prodHalf: 0.29,
-  prodBack: 0.075,
-  /** 등자 끝 z (장전 때 땅에 닿는 곳) */
-  stirrupTip: 0.45,
+  /** 개머리 끝(뒤) · 앞 끝 z — 중쇠뇌(아바레스트): 개머리 길이 ≈ 키(1.66)의 0.6배 */
+  butt: -0.44,
+  front: 0.56,
+  /** 활채 중심 z · 반폭(폭 ≈ 키의 0.55배) · 끝이 뒤로 휜 정도 · 굵기 */
+  prodZ: 0.52,
+  prodHalf: 0.455,
+  prodBack: 0.11,
+  prodR: 0.026,
+  /** 등자 끝 z (장전 때 땅에 닿는 곳) · 고리 반지름 (발이 들어갈 만큼) */
+  stirrupTip: 0.8,
+  stirrupR: 0.13,
   /** 걸쇠(시위가 걸리는 곳) z · 시위 높이 */
   nutZ: 0.0,
-  stringY: 0.04,
+  stringY: 0.055,
   /** 손 위치 (쇠뇌 로컬) */
-  gripFore: new THREE.Vector3(0, -0.03, 0.15),
-  gripRear: new THREE.Vector3(0, -0.05, -0.1),
+  gripFore: new THREE.Vector3(0, -0.07, 0.04),
+  gripRear: new THREE.Vector3(0, -0.08, -0.17),
 };
 
 /** 길이 1 원기둥(+Y) — 시위 조각 (렌더 때 두 점 사이로 늘임) */
-const XB_STRING = new THREE.CylinderGeometry(0.0055, 0.0055, 1, 3).translate(0, 0.5, 0);
+const XB_STRING = new THREE.CylinderGeometry(0.0075, 0.0075, 1, 3).translate(0, 0.5, 0);
 
 /**
  * 쇠뇌: 나무 개머리 + 앞쪽 쇠 활채 + 앞 끝 등자 + 시위(왼·오른 두 조각) + 걸쇠·방아쇠 + 홈 위 볼트.
@@ -433,33 +435,43 @@ export function createCrossbow(): THREE.Group {
   g.name = 'crossbow';
   const X = XBOW;
   const len = X.front - X.butt;
-  const stock = mesh(new THREE.BoxGeometry(0.06, 0.065, len), Materials.wood);
+  const stock = mesh(new THREE.BoxGeometry(0.085, 0.09, len), Materials.wood);
   stock.position.z = (X.front + X.butt) / 2;
-  // 개머리: 뒤쪽이 아래로 조금 넓어짐
-  const buttG = mesh(new THREE.BoxGeometry(0.066, 0.11, 0.16), Materials.darkWood);
-  buttG.position.set(0, -0.022, X.butt + 0.08);
+  // 개머리: 뒤쪽이 아래로 넓어짐
+  const buttG = mesh(new THREE.BoxGeometry(0.095, 0.16, 0.26), Materials.darkWood);
+  buttG.position.set(0, -0.035, X.butt + 0.13);
   // 볼트 홈 (위쪽 짙은 줄)
-  const groove = detail(mesh(new THREE.BoxGeometry(0.014, 0.006, X.prodZ - X.nutZ), Materials.darkWood));
-  groove.position.set(0, 0.034, (X.prodZ + X.nutZ) / 2);
-  // 쇠 활채: 가운데에서 양쪽으로 뒤로 휨
+  const groove = detail(mesh(new THREE.BoxGeometry(0.02, 0.008, X.prodZ - X.nutZ), Materials.darkWood));
+  groove.position.set(0, 0.046, (X.prodZ + X.nutZ) / 2);
+  // 쇠 활채: 가운데에서 양쪽으로 뒤로 휨, 가운데가 더 굵음 (두 겹)
   const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 10; i++) {
-    const t = (i / 10) * 2 - 1;
-    pts.push(new THREE.Vector3(t * X.prodHalf, 0.015, X.prodZ - X.prodBack * t * t));
+  for (let i = 0; i <= 12; i++) {
+    const t = (i / 12) * 2 - 1;
+    pts.push(new THREE.Vector3(t * X.prodHalf, 0.02, X.prodZ - X.prodBack * t * t));
   }
-  const prod = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.016, 5, false), Materials.steel);
-  // 활채를 묶은 가죽 끈
-  const bind = detail(mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), Materials.leather));
-  bind.position.set(0, 0.005, X.prodZ);
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const prod = mesh(new THREE.TubeGeometry(curve, 16, X.prodR, 6, false), Materials.steel);
+  const inner = new THREE.CatmullRomCurve3(pts.slice(3, 10).map((v) => v.clone().setZ(v.z + 0.022)));
+  const prod2 = mesh(new THREE.TubeGeometry(inner, 8, X.prodR * 0.8, 6, false), Materials.steel);
+  // 활채 끝 시위 고리
+  const tipL = detail(mesh(new THREE.SphereGeometry(X.prodR * 1.3, 6, 4), Materials.darkIron));
+  tipL.position.copy(pts[12]);
+  const tipR = detail(mesh(new THREE.SphereGeometry(X.prodR * 1.3, 6, 4), Materials.darkIron));
+  tipR.position.copy(pts[0]);
+  // 활채를 묶은 쇠띠·가죽 끈
+  const bind = detail(mesh(new THREE.BoxGeometry(0.12, 0.11, 0.08), Materials.leather));
+  bind.position.set(0, 0.008, X.prodZ);
+  const band = detail(mesh(new THREE.BoxGeometry(0.1, 0.1, 0.025), Materials.darkIron));
+  band.position.set(0, 0, X.prodZ - 0.07);
   // 등자 (앞 끝 쇠고리, 장전 때 발을 넣음)
-  const stirrup = mesh(new THREE.TorusGeometry(0.065, 0.011, 4, 10, Math.PI).rotateX(Math.PI / 2), Materials.darkIron);
-  stirrup.position.set(0, 0, X.stirrupTip - 0.065);
-  // 걸쇠 (시위 걸리는 곳) + 방아쇠
-  const nut = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 8).rotateZ(Math.PI / 2), Materials.darkIron);
-  nut.position.set(0, 0.035, X.nutZ);
-  const trigger = mesh(new THREE.BoxGeometry(0.014, 0.12, 0.022), Materials.darkIron);
-  trigger.position.set(0, -0.08, X.nutZ - 0.08);
-  trigger.rotation.x = 0.35;
+  const stirrup = mesh(new THREE.TorusGeometry(X.stirrupR, 0.016, 4, 12, Math.PI).rotateX(Math.PI / 2), Materials.darkIron);
+  stirrup.position.set(0, 0, X.stirrupTip - X.stirrupR);
+  // 걸쇠 (시위 걸리는 곳) + 방아쇠 (긴 지렛대)
+  const nut = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.07, 8).rotateZ(Math.PI / 2), Materials.darkIron);
+  nut.position.set(0, 0.048, X.nutZ);
+  const trigger = mesh(new THREE.BoxGeometry(0.018, 0.2, 0.028), Materials.darkIron);
+  trigger.position.set(0, -0.11, X.nutZ - 0.16);
+  trigger.rotation.x = 0.45;
   const strL = new THREE.Mesh(XB_STRING, Materials.string);
   strL.name = 'strL';
   const strR = new THREE.Mesh(XB_STRING, Materials.string);
@@ -467,15 +479,15 @@ export function createCrossbow(): THREE.Group {
   // 장전된 볼트 (홈 위)
   const bolt = new THREE.Group();
   bolt.name = 'bolt';
-  const shaft = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 5).rotateX(Math.PI / 2), Materials.darkWood);
-  shaft.position.z = 0.15;
-  const head = mesh(new THREE.ConeGeometry(0.02, 0.06, 4).rotateX(Math.PI / 2), Materials.iron);
-  head.position.z = 0.33;
-  const fl = mesh(new THREE.BoxGeometry(0.05, 0.004, 0.06), Materials.leather);
-  fl.position.z = 0.03;
+  const shaft = mesh(new THREE.CylinderGeometry(0.016, 0.016, X.prodZ + 0.02, 5).rotateX(Math.PI / 2), Materials.darkWood);
+  shaft.position.z = (X.prodZ + 0.02) / 2;
+  const head = mesh(new THREE.ConeGeometry(0.028, 0.08, 4).rotateX(Math.PI / 2), Materials.iron);
+  head.position.z = X.prodZ + 0.06;
+  const fl = mesh(new THREE.BoxGeometry(0.065, 0.005, 0.08), Materials.leather);
+  fl.position.z = 0.04;
   bolt.add(shaft, head, fl);
-  bolt.position.set(0, 0.05, X.nutZ);
-  g.add(stock, buttG, groove, prod, bind, stirrup, nut, trigger, strL, strR, bolt);
+  bolt.position.set(0, 0.066, X.nutZ);
+  g.add(stock, buttG, groove, prod, prod2, tipL, tipR, bind, band, stirrup, nut, trigger, strL, strR, bolt);
   setCrossbowString(g, 1);
   return g;
 }
