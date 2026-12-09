@@ -21,6 +21,8 @@ interface ArrowWindow {
   n: number;
   done: boolean;
   shots: { x: number; y: number; z: number }[];
+  /** 쇠뇌 볼트 (일제 사격·낱개 소리가 crossbow_shot) */
+  bolt: boolean;
 }
 
 interface Loop {
@@ -173,6 +175,8 @@ class SoundSystem {
         if (bufs.length) this.buffers.set(key, bufs);
       }),
     );
+    // 파일이 없는 쇠뇌 소리: 합성해서 버퍼로 (위치 소리로 재생되도록)
+    for (const key of ['crossbow_reload', 'crossbow_shot']) if (!this.buffers.has(key) && this.ctx) this.buffers.set(key, [synthBuffer(this.ctx, key)]);
     // 말발굽 루프: 인코더가 앞뒤에 붙인 무음을 빼고 반복 구간 지정
     const g = this.buffers.get('horse_gallop')?.[0];
     if (g) {
@@ -348,14 +352,19 @@ class SoundSystem {
     if (s.mounted) this.neigh(s, 0.5);
   }
 
-  /** 궁병 한 명이 화살을 쏨 → 부대별 창(window)에 모았다가 결정 */
-  arrowFired(s: Soldier) {
+  /** 쇠뇌 시위가 걸쇠에 걸림 '딸깍' */
+  crossbowReload(s: Soldier) {
+    if (this.ctx) this.playAt('crossbow_reload', s);
+  }
+
+  /** 궁병 한 명이 화살을 쏨 → 부대별 창(window)에 모았다가 결정. bolt = 쇠뇌 (같은 일제 사격 규칙) */
+  arrowFired(s: Soldier, bolt = false) {
     const ctx = this.ctx;
     if (!ctx) return;
     const now = ctx.currentTime;
     let w = this.arrows.get(s.unit);
     if (!w) {
-      w = { t0: now, n: 0, done: false, shots: [] };
+      w = { t0: now, n: 0, done: false, shots: [], bolt };
       this.arrows.set(s.unit, w);
     }
     w.n++;
@@ -365,7 +374,12 @@ class SoundSystem {
     if (!w.done && w.n >= Math.max(2, Math.min(ar.volleyMin, Math.ceil(s.unit.size * ar.volleyRatio)))) {
       w.done = true;
       const c = s.unit.center;
-      if (this.play('arrow_volley', c.x, c.y + 1.5, c.z, { vol: Math.min(1.3, 0.75 + w.n / 60), force: true })) this.stats.volleys++;
+      if (w.bolt) {
+        // 쇠뇌 일제 사격: '퉁' 여러 겹을 살짝 엇갈려 크게
+        let ok = false;
+        for (let i = 0; i < 3; i++) ok = this.play('crossbow_shot', c.x + (i - 1) * 2, c.y + 1.5, c.z, { vol: Math.min(1.4, 0.9 + w.n / 40), force: true, delay: i * 0.035 }) || ok;
+        if (ok) this.stats.volleys++;
+      } else if (this.play('arrow_volley', c.x, c.y + 1.5, c.z, { vol: Math.min(1.3, 0.75 + w.n / 60), force: true })) this.stats.volleys++;
     }
   }
 
@@ -716,7 +730,7 @@ class SoundSystem {
       this.arrows.delete(u);
       if (w.done) continue;
       // 기준 미만: 쏜 수만큼 낱개 소리 (그룹 상한·우선순위로 2개 정도만 남음)
-      for (const p of w.shots) if (this.play('arrow_single', p.x, p.y, p.z, { delay: Math.random() * 0.12 })) this.stats.singles++;
+      for (const p of w.shots) if (this.play(w.bolt ? 'crossbow_shot' : 'arrow_single', p.x, p.y, p.z, { delay: Math.random() * 0.12 })) this.stats.singles++;
     }
   }
 
@@ -887,3 +901,48 @@ class SoundSystem {
 }
 
 export const sfx = new SoundSystem();
+
+/**
+ * 파일 없이 합성한 소리 버퍼 (CONFIG.sounds.groups 의 files 가 비었을 때).
+ *  crossbow_reload: 나무 삐걱 + 걸쇠 '딸깍' 두 번
+ *  crossbow_shot  : 낮은 '퉁' + 시위 떨림 + 짧은 바람 소리
+ */
+function synthBuffer(ctx: BaseAudioContext, key: string): AudioBuffer {
+  const sr = ctx.sampleRate;
+  const dur = key === 'crossbow_shot' ? 0.45 : 0.32;
+  const buf = ctx.createBuffer(1, Math.floor(sr * dur), sr);
+  const d = buf.getChannelData(0);
+  let lp = 0;
+  let seed = 12345;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x3fffffff - 1;
+  };
+  for (let i = 0; i < d.length; i++) {
+    const t = i / sr;
+    let v = 0;
+    if (key === 'crossbow_shot') {
+      // 낮은 쿵 (90→45Hz 내려감)
+      const f = 45 + 45 * Math.exp(-t * 18);
+      v += Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 14) * 0.9;
+      // 시위 떨림 (180Hz + 배음, 빨리 사라짐)
+      v += (Math.sin(2 * Math.PI * 180 * t) * 0.35 + Math.sin(2 * Math.PI * 362 * t) * 0.18) * Math.exp(-t * 22);
+      // 탁 + 바람 (저역 통과 노이즈)
+      lp += (rnd() - lp) * 0.25;
+      v += lp * (Math.exp(-t * 60) * 1.2 + Math.exp(-t * 9) * 0.25);
+    } else {
+      // 삐걱 (톱니파 저음, 앞부분)
+      if (t < 0.16) v += ((t * 140) % 1 - 0.5) * 0.25 * Math.sin((Math.PI * t) / 0.16);
+      // 딸깍 두 번 (높은 금속 짧은 울림)
+      for (const c of [0.17, 0.235]) {
+        if (t >= c) {
+          const k = t - c;
+          v += (Math.sin(2 * Math.PI * 2600 * k) * 0.5 + Math.sin(2 * Math.PI * 4100 * k) * 0.3) * Math.exp(-k * 90);
+          v += rnd() * 0.5 * Math.exp(-k * 400);
+        }
+      }
+    }
+    d[i] = Math.max(-1, Math.min(1, v * 0.8));
+  }
+  return buf;
+}

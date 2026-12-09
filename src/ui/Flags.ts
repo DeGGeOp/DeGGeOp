@@ -145,6 +145,8 @@ export class Flags {
         parts.push(u.abilityOn && u.abilityP >= 1 ? `${a.icon}${a.name}` : `${a.icon}${Math.round(u.abilityP * 4) * 25}%`);
       }
       if (u.type.ranged) parts.push(`➶${u.ammoLeft}`);
+      // 쇠뇌: 아군이 사선을 막아 쏘지 못하고 기다림
+      if (u.lofBlocked) parts.push('⊘사선 막힘');
       // 지형: 평지가 아니면 아이콘, 고지면 ⛰
       const ti = terrainInfo(u.terrainType);
       const tparts = (u.terrainType !== 0 ? ti.icon : '') + (u.highGround > 0 ? '⛰' : '') + (u.hidden ? '👁은폐' : '');

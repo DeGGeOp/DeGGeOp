@@ -17,12 +17,16 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
   const att = a.shooter;
   const r = att.type.ranged;
   if (!r || !def.alive) return;
+  // 관통력 (테크 + 쇠뇌 볼트 고정값): 갑옷 판정의 방어력을 그만큼 깎음.
+  // 볼트는 방패도 일부 뚫음: 막기 확률 × (1 − 관통력 × shieldPierce)
+  const pen = Math.min(0.95, att.unit.stats.penetration + (r.penetration ?? 0));
+  const shieldKeep = a.bolt ? 1 - pen * CONFIG.crossbow.shieldPierce : 1;
   if (def.shielded) {
     const hv = Math.hypot(a.vx, a.vz) || 1;
     // 화살이 날아오는 방향과 병사 정면의 내적 (> 0 이면 정면에서 옴)
     const front = -(a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / hv;
     const p = front > 0.3 ? c.shieldFront : front > -0.3 ? c.shieldSide : 0;
-    if (Math.random() < p) {
+    if (Math.random() < p * shieldKeep) {
       def.onDefended(att, true);
       return;
     }
@@ -35,13 +39,13 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
     const top = Math.atan2(-a.vy, hv) > (t.arrowTopPitch * Math.PI) / 180;
     const side = unitSide(def.unit, att.position.x, att.position.z);
     const k = side === 'rear' ? 0 : top || side === 'front' ? t.arrowFront : side === 'flank' ? t.arrowSide : 0;
-    if (Math.random() < k * tp) {
+    if (Math.random() < k * tp * shieldKeep) {
       testudoArrowStats.blocked++;
       def.onDefended(att, true);
       return;
     }
   }
-  if (Math.random() < def.unit.stats.defense / c.armorDivisor) return;
+  if (Math.random() < (def.unit.stats.defense * (1 - pen)) / c.armorDivisor) return;
   const bonus = att.type.bonusVs[def.type.cls] ?? 1;
   // 등 뒤로 날아온 화살은 더 아픔
   const fromBehind = (a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / (Math.hypot(a.vx, a.vz) || 1) > 0.5;

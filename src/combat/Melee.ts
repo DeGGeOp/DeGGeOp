@@ -90,7 +90,9 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const attack = att.unit.stats.attack * atkEff * att.unit.moraleMul * attHigh * att.unit.ambushMul;
   // 상대가 공격 중이면 방어가 약해짐, 패주 중이면 거의 무방비
   // 지형 방어 배율 (습지 -10%, 여울 -20%)
+  // 관통력: 상대 실효 방어 = 방어 × (1 − 관통력)
   const defense =
+    (1 - att.unit.stats.penetration) *
     def.unit.stats.defense * defEff * def.unit.moraleMul * def.tDefense * defHigh * (def.attacking ? 0.75 : 1) * (def.unit.routing ? CONFIG.rout.defenseMul : 1);
   // 측면/후방 보너스
   const side = attackSide(def, att.position.x, att.position.z);

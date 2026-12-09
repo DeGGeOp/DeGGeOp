@@ -394,3 +394,130 @@ export function createSheath(): THREE.Group {
   g.add(mesh(QUIVER.sheath, Materials.leather));
   return g;
 }
+
+// ---------------------------------------------------------------------------
+// 쇠뇌 (쇠뇌병)
+// ---------------------------------------------------------------------------
+
+/**
+ * 쇠뇌 치수 (쇠뇌 로컬: +Z = 앞(활채·등자 쪽), +Y = 위, 원점 = 방아쇠 근처 손잡이).
+ * 렌더러가 몸(root) 기준으로 자리·각도를 정하고 두 손을 IK 로 grip 에 붙인다.
+ */
+export const XBOW = {
+  /** 개머리 끝(뒤) · 앞 끝 z */
+  butt: -0.28,
+  front: 0.34,
+  /** 활채 중심 z · 반폭 · 끝이 뒤로 휜 정도 */
+  prodZ: 0.31,
+  prodHalf: 0.29,
+  prodBack: 0.075,
+  /** 등자 끝 z (장전 때 땅에 닿는 곳) */
+  stirrupTip: 0.45,
+  /** 걸쇠(시위가 걸리는 곳) z · 시위 높이 */
+  nutZ: 0.0,
+  stringY: 0.04,
+  /** 손 위치 (쇠뇌 로컬) */
+  gripFore: new THREE.Vector3(0, -0.03, 0.15),
+  gripRear: new THREE.Vector3(0, -0.05, -0.1),
+};
+
+/** 길이 1 원기둥(+Y) — 시위 조각 (렌더 때 두 점 사이로 늘임) */
+const XB_STRING = new THREE.CylinderGeometry(0.0055, 0.0055, 1, 3).translate(0, 0.5, 0);
+
+/**
+ * 쇠뇌: 나무 개머리 + 앞쪽 쇠 활채 + 앞 끝 등자 + 시위(왼·오른 두 조각) + 걸쇠·방아쇠 + 홈 위 볼트.
+ * 이름 붙은 자식: strL / strR (시위), bolt (장전된 볼트)
+ */
+export function createCrossbow(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'crossbow';
+  const X = XBOW;
+  const len = X.front - X.butt;
+  const stock = mesh(new THREE.BoxGeometry(0.06, 0.065, len), Materials.wood);
+  stock.position.z = (X.front + X.butt) / 2;
+  // 개머리: 뒤쪽이 아래로 조금 넓어짐
+  const buttG = mesh(new THREE.BoxGeometry(0.066, 0.11, 0.16), Materials.darkWood);
+  buttG.position.set(0, -0.022, X.butt + 0.08);
+  // 볼트 홈 (위쪽 짙은 줄)
+  const groove = detail(mesh(new THREE.BoxGeometry(0.014, 0.006, X.prodZ - X.nutZ), Materials.darkWood));
+  groove.position.set(0, 0.034, (X.prodZ + X.nutZ) / 2);
+  // 쇠 활채: 가운데에서 양쪽으로 뒤로 휨
+  const pts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = (i / 10) * 2 - 1;
+    pts.push(new THREE.Vector3(t * X.prodHalf, 0.015, X.prodZ - X.prodBack * t * t));
+  }
+  const prod = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.016, 5, false), Materials.steel);
+  // 활채를 묶은 가죽 끈
+  const bind = detail(mesh(new THREE.BoxGeometry(0.08, 0.08, 0.05), Materials.leather));
+  bind.position.set(0, 0.005, X.prodZ);
+  // 등자 (앞 끝 쇠고리, 장전 때 발을 넣음)
+  const stirrup = mesh(new THREE.TorusGeometry(0.065, 0.011, 4, 10, Math.PI).rotateX(Math.PI / 2), Materials.darkIron);
+  stirrup.position.set(0, 0, X.stirrupTip - 0.065);
+  // 걸쇠 (시위 걸리는 곳) + 방아쇠
+  const nut = mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.05, 8).rotateZ(Math.PI / 2), Materials.darkIron);
+  nut.position.set(0, 0.035, X.nutZ);
+  const trigger = mesh(new THREE.BoxGeometry(0.014, 0.12, 0.022), Materials.darkIron);
+  trigger.position.set(0, -0.08, X.nutZ - 0.08);
+  trigger.rotation.x = 0.35;
+  const strL = new THREE.Mesh(XB_STRING, Materials.string);
+  strL.name = 'strL';
+  const strR = new THREE.Mesh(XB_STRING, Materials.string);
+  strR.name = 'strR';
+  // 장전된 볼트 (홈 위)
+  const bolt = new THREE.Group();
+  bolt.name = 'bolt';
+  const shaft = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 5).rotateX(Math.PI / 2), Materials.darkWood);
+  shaft.position.z = 0.15;
+  const head = mesh(new THREE.ConeGeometry(0.02, 0.06, 4).rotateX(Math.PI / 2), Materials.iron);
+  head.position.z = 0.33;
+  const fl = mesh(new THREE.BoxGeometry(0.05, 0.004, 0.06), Materials.leather);
+  fl.position.z = 0.03;
+  bolt.add(shaft, head, fl);
+  bolt.position.set(0, 0.05, X.nutZ);
+  g.add(stock, buttG, groove, prod, bind, stirrup, nut, trigger, strL, strR, bolt);
+  setCrossbowString(g, 1);
+  return g;
+}
+
+const XB_TMP = { a: new THREE.Vector3(), b: new THREE.Vector3(), d: new THREE.Vector3(), UP: new THREE.Vector3(0, 1, 0) };
+
+/** 시위 당김 정도 0(풀림: 활채 끝 사이 일직선) ~ 1(걸쇠에 걸림) 와 볼트 표시 */
+export function setCrossbowString(g: THREE.Object3D, draw: number, bolt = false) {
+  const X = XBOW;
+  const tipZ = X.prodZ - X.prodBack;
+  const cz = tipZ + (X.nutZ - tipZ) * draw;
+  const { a, b, d, UP } = XB_TMP;
+  for (const c of g.children) {
+    if (c.name === 'strL' || c.name === 'strR') {
+      a.set(c.name === 'strL' ? X.prodHalf : -X.prodHalf, 0.02, tipZ);
+      b.set(0, X.stringY, cz);
+      d.subVectors(b, a);
+      const l = d.length();
+      c.position.copy(a);
+      c.quaternion.setFromUnitVectors(UP, d.divideScalar(l));
+      c.scale.set(1, l, 1);
+    } else if (c.name === 'bolt') c.scale.setScalar(bolt ? 1 : 1e-4);
+  }
+}
+
+/** 쇠뇌병 짧은 검: 검보다 짧고 방패 없음 */
+export function createShortSword(): THREE.Group {
+  const g = createSword();
+  g.name = 'shortSword';
+  g.scale.set(1, 1, 0.72);
+  return g;
+}
+
+/** 볼트 통 (허리): 짧은 가죽 통 + 위로 나온 볼트 끝 */
+export function createBoltQuiver(): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'boltQuiver';
+  g.add(mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.24, 8), Materials.leather));
+  const tips = detail(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.06, 6), Materials.leather));
+  tips.position.y = 0.14;
+  const fl = detail(mesh(new THREE.ConeGeometry(0.045, 0.07, 6), Materials.darkWood));
+  fl.position.y = 0.19;
+  g.add(tips, fl);
+  return g;
+}

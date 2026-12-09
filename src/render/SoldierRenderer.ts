@@ -293,7 +293,9 @@ export class SoldierRenderer {
 
       const ty = s.type;
       // 궁병 단검 전환 등 기본 무기가 아닐 때는 무기 모양을 쓰지 않음
-      const t = this.getTemplate(s.team, s.weapon, ghost, ty.look, ty.look ? s.variant : 0, s.weapon === ty.weapon ? ty.model : undefined, ty.cls);
+      // 쇠뇌병은 짧은 검을 들어도 쇠뇌 모양(등에 멘 쇠뇌)을 씀
+      const t = this.getTemplate(s.team, s.weapon, ghost, ty.look, ty.look ? s.variant : 0, s.weapon === ty.weapon || ty.model === 'crossbow' ? ty.model : undefined, ty.cls);
+      t.rig.xbState = s.direct ? s.xb : null;
       const root = t.rig.root;
       root.position.copy(s.position);
       root.position.y += s.riderLift;

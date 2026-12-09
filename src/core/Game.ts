@@ -1,6 +1,7 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
 import { FacingDebug } from '../render/FacingDebug';
 import { ShieldDebug } from '../render/ShieldDebug';
+import { LofDebug } from '../render/LofDebug';
 import { PikeRangeDebug } from '../render/PikeRangeDebug';
 import { RangeDisplay } from '../render/RangeDisplay';
 import { OrderFx } from '../render/OrderFx';
@@ -82,6 +83,7 @@ const DEBUG_FIELD: Record<DebugKey, keyof GameSettings> = {
   spearWall: 'debugSpearWall',
   pikeRange: 'debugPikeRange',
   shieldDir: 'debugShieldDir',
+  lof: 'debugLof',
   facing: 'debugFacing',
   sounds: 'debugSounds',
   fps: 'showFps',
@@ -98,6 +100,7 @@ export class Game {
   private readonly spearWallDebug = new SpearWallDebug();
   private readonly pikeRangeDebug = new PikeRangeDebug();
   private readonly shieldDebug = new ShieldDebug();
+  private readonly lofDebug = new LofDebug();
   private readonly facingDebug = new FacingDebug();
   private readonly rangeDisplay = new RangeDisplay();
   private readonly orderFx = new OrderFx();
@@ -174,8 +177,10 @@ export class Game {
     scene.add(this.spearWallDebug.group);
     scene.add(this.pikeRangeDebug.group);
     scene.add(this.shieldDebug.group);
+    scene.add(this.lofDebug.group);
     scene.add(this.facingDebug.group);
     scene.add(this.rangeDisplay.group, this.orderFx.group);
+    this.rangeDisplay.rayBlockedAt = (u, sx, sz, far) => this.battle.rayBlockedAt(u, sx, sz, far);
     scene.add(this.ignoreDebug.mesh);
     scene.add(this.concealDebug.group);
     this.terrainTip = new TerrainTip(this.renderer.domElement, () => this.cam.camera);
@@ -1047,7 +1052,11 @@ export class Game {
         else {
           // 궁병만: 한 부대라도 사거리 안이면 선명하게, 아니면 흐리게 (다가가야 함)
           const inRange = sel.some((s) => s.ammoLeft > 0 && Math.hypot(u.center.x - s.center.x, u.center.z - s.center.z) <= s.rangeTo(u));
-          kind = inRange ? 'bow' : 'bowFar';
+          // 쇠뇌병만: 사거리 안 + 사선이 열린 부대가 있어야 선명하게
+          if (sel.every((s) => s.type.ranged?.direct)) {
+            const ok = sel.some((s) => s.ammoLeft > 0 && Math.hypot(u.center.x - s.center.x, u.center.z - s.center.z) <= s.rangeTo(u) && this.battle.unitLineOfFire(s, u) === 0);
+            kind = ok ? 'xbow' : 'xbowFar';
+          } else kind = inRange ? 'bow' : 'bowFar';
         }
       } else if (!u && sel.length) kind = 'move';
     }
@@ -1401,6 +1410,7 @@ export class Game {
     this.spearWallDebug.update(this.battle.units);
     this.pikeRangeDebug.update(this.battle.units);
     this.shieldDebug.update(this.battle.units);
+    this.lofDebug.update(this.battle.units);
     this.facingDebug.update(this.battle.time, this.battle.units);
     this.rangeDisplay.update(dt, this.phase === 'menu' || this.phase === 'result' ? [] : this.selected);
     this.orderFx.update(dt);

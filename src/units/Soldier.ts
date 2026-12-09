@@ -4,6 +4,8 @@ import { cellIndex, cellSlope, cellSlopeAlong, cellType, isImpassable, slopeAlon
 import { avoidSteer, groundHeight, hitInfo, resolveCircle, smallRockHeight, steerOut } from '../core/Obstacles';
 import { bowShoot, drawDagger, LANCE_CHARGE_POSE, pickAttack, pickDownAttack, pickPikeAttack, pikePush } from '../animations/attacks';
 import { ArrowSystem } from '../combat/Projectiles';
+import { xbowAim, xbowReload } from '../animations/crossbow';
+import type { XbState } from './CrossbowRig';
 import { Clip, ClipPlayer, EASE } from '../animations/Clip';
 import { chooseDeath, DeathCause, DeathKind, DeathMotion } from '../animations/death';
 import { ExecutionDef, executionStats, ExecutionState } from '../animations/executions';
@@ -36,11 +38,18 @@ export interface SoldierWorld {
   pickArrowTarget(s: Soldier, unit: Unit): Soldier | null;
   /** 화살 발사 */
   fireArrow(s: Soldier, target: Soldier, accuracy: number): void;
+  /** 쇠뇌병: 사선이 열린 적 병사 고르기 (없으면 null, 이유는 s.lof) */
+  pickBoltTarget(s: Soldier, unit: Unit): Soldier | null;
+  /** 쇠뇌 볼트 발사 */
+  fireBolt(s: Soldier, target: Soldier, accuracy: number): void;
   /** (x,z) 에서 r 안 가장 가까운 team 의 적 병사 */
   nearestEnemy(x: number, z: number, r: number, team: Team): Soldier | null;
 }
 
-type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot' | 'down' | 'swap';
+type ActionKind = 'attack' | 'defend' | 'fidget' | 'exec' | 'shoot' | 'down' | 'swap' | 'reload';
+
+/** 쇠뇌 사선: 0 = 열림, 1 = 언덕, 2 = 바위·나무, 3 = 아군 부대 */
+export type LofState = 0 | 1 | 2 | 3;
 
 /** 사망 방식 강제 (처형 연출 등) */
 export interface DieOptions {
@@ -162,6 +171,18 @@ export class Soldier {
   private shootTarget: Soldier | null = null;
   /** 발사 각도 (조준 자세) */
   private aimPitch = 0;
+  // --- 쇠뇌병 ---
+  /** 장전됨 (볼트가 홈 위) */
+  xbLoaded = true;
+  /** 마지막 목표 고르기의 사선 결과 · 그때 본 적 (깃발 '사선 막힘'·디버그 선) */
+  lof: LofState = 0;
+  lofTarget: Soldier | null = null;
+  /** 렌더러가 읽는 쇠뇌 상태 (재사용 객체) */
+  readonly xb: XbState = { mode: 'carry', u: 0, loaded: true, pitch: 0, fireU: xbowAim.hitTime / xbowAim.duration };
+  /** 직사 무기(쇠뇌)인지 */
+  get direct() {
+    return !!this.type.ranged?.direct;
+  }
 
   // --- 개체 차이 (똑같이 움직이지 않게) ---
   readonly seed = Math.random();
@@ -252,6 +273,8 @@ export class Soldier {
     this.stance = type.weapon;
     this.weapon = type.weapon;
     this.ammo = type.ranged?.ammo ?? 0;
+    // 쇠뇌병: 첫 발 시점을 병사마다 엇갈림
+    if (type.ranged?.direct) this.cooldown = Math.random() * CONFIG.crossbow.stagger;
     this.mounted = type.cls === 'cavalry';
     if (this.mounted) this.riderLift = SADDLE_LIFT;
   }
@@ -522,7 +545,8 @@ export class Soldier {
       if (this.mounted) sfx.neigh(this);
     }
     // 방어/잔동작 중이었다면 끊김 (처형 동작은 유지)
-    if (this.actionKind !== 'attack' && this.actionKind !== 'exec' && this.actionKind !== 'down' && this.actionKind !== 'swap') this.action.stop();
+    // 쇠뇌 장전은 맞아도 이어 감 (끊기면 장전을 영영 못 함)
+    if (this.actionKind !== 'attack' && this.actionKind !== 'exec' && this.actionKind !== 'down' && this.actionKind !== 'swap' && this.actionKind !== 'reload') this.action.stop();
     if (this.hp <= 0) this.die(from, cause, knockback);
   }
 
@@ -897,7 +921,44 @@ export class Soldier {
     // --- 원거리 사격 (궁병): 근접 상대가 없고 거의 멈춰 있을 때 ---
     let shooting = false;
     const su = this.shootUnit;
-    if (!down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && !su.hidden && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
+    const direct = this.direct;
+    if (direct && !down && this.weapon === 'bow' && !(t && t.alive) && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
+      // --- 쇠뇌: 장전(4초) → 사선이 열린 목표 조준(0.8초) → 발사 → 반동 → 다시 장전 ---
+      const aiming = this.actionKind === 'shoot' && this.action.playing;
+      const reloading = this.actionKind === 'reload' && this.action.playing;
+      if (su && su.alive && !su.hidden) {
+        shooting = true;
+        this.navState = 'shoot';
+        face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
+      }
+      if (reloading || aiming) {
+        shooting = true;
+        desiredSpeed = 0;
+      }
+      if (!this.action.playing && this.cooldown <= 0) {
+        if (!this.xbLoaded && this.speed < 0.4) {
+          this.action.play(xbowReload, rate);
+          this.actionKind = 'reload';
+          shooting = true;
+          desiredSpeed = 0;
+        } else if (this.xbLoaded && su && su.alive && !su.hidden) {
+          const tgt = world.pickBoltTarget(this, su);
+          if (tgt) {
+            this.shootTarget = tgt;
+            const o = ArrowSystem.boltOrigin(this);
+            this.aimPitch = Math.atan2(tgt.position.y + 1.15 * tgt.scaleH - o.y, Math.hypot(tgt.position.x - o.x, tgt.position.z - o.z));
+            this.action.play(xbowAim, rate);
+            this.actionKind = 'shoot';
+            this.cooldown = 0.15 + Math.random() * 0.35;
+            desiredSpeed = 0;
+          } else this.cooldown = 0.45 + Math.random() * 0.3; // 사선 막힘: 기다림 (자리를 옮기지 않음)
+        }
+      }
+      if (this.actionKind === 'shoot' && this.shootTarget) {
+        const st = this.shootTarget;
+        face = Math.atan2(st.position.x - this.position.x, st.position.z - this.position.z);
+      }
+    } else if (!direct && !down && this.weapon === 'bow' && !(t && t.alive) && su && su.alive && !su.hidden && this.ammo > 0 && this.canAttack && desiredSpeed < 0.6) {
       shooting = true;
       this.navState = 'shoot';
       face = Math.atan2(su.center.x - this.position.x, su.center.z - this.position.z);
@@ -926,8 +987,22 @@ export class Soldier {
         if (this.actionKind === 'attack' && this.attackTarget) resolveHit(this, this.attackTarget, clip);
         else if (this.actionKind === 'shoot' && this.shootTarget && this.ammo > 0) {
           this.unit.markAttack(this.shootTarget.unit, false);
-          world.fireArrow(this, this.shootTarget, this.unit.efficiency * (this.type.ranged?.accuracy ?? 1) * Math.min(this.tAccuracy, this.shootTarget.tAccuracy));
-          this.ammo--;
+          const acc = this.unit.efficiency * (this.type.ranged?.accuracy ?? 1) * Math.min(this.tAccuracy, this.shootTarget.tAccuracy);
+          if (direct) {
+            // 쏘는 순간에도 사선 다시 확인 (그 사이 아군이 끼어들었으면 쏘지 않고 다시 고름 — 이미 들어선 아군은 맞을 수 있음)
+            if (this.xbLoaded) {
+              world.fireBolt(this, this.shootTarget, acc);
+              this.xbLoaded = false;
+              this.ammo--;
+            }
+          } else {
+            world.fireArrow(this, this.shootTarget, acc);
+            this.ammo--;
+          }
+        } else if (this.actionKind === 'reload') {
+          // 시위가 걸쇠에 걸림 '딸깍'
+          this.xbLoaded = true;
+          sfx.crossbowReload(this);
         } else if (this.actionKind === 'swap') {
           // 무기 교체 순간
           const toDagger = this.weapon === 'bow';
@@ -937,6 +1012,11 @@ export class Soldier {
         }
       }
       if (!this.action.playing) this.actionKind = null;
+      if (this.actionKind === 'reload' && desiredSpeed > 0.6) {
+        // 이동 명령: 장전을 멈추고 움직임 (걸쇠에 걸리기 전이면 처음부터 다시)
+        this.action.stop();
+        this.actionKind = null;
+      } else if (this.actionKind === 'reload') desiredSpeed = 0;
       if (this.actionKind === 'attack' || this.actionKind === 'shoot' || this.actionKind === 'down') desiredSpeed = 0; // 휘두르는/쏘는/넘어진 동안 멈춤
       else if (this.actionKind === 'swap') desiredSpeed = Math.min(desiredSpeed, 0.6);
       else if (this.actionKind === 'defend') desiredSpeed = Math.min(desiredSpeed, 0.3);
@@ -1438,7 +1518,16 @@ export class Soldier {
     }
     if (this.mounted) seatPose(pose, Math.min(1, this.speed / 5), this.time, this.seed);
     // 활 조준: 발사 각도만큼 두 팔을 들고 몸을 살짝 젖힘
-    if (this.actionKind === 'shoot' && this.action.playing) {
+    // 쇠뇌 상태 (렌더러가 쇠뇌 자리·손 IK 에 씀)
+    if (this.direct) {
+      const xb = this.xb;
+      const pl = this.action.playing && (this.actionKind === 'reload' || this.actionKind === 'shoot');
+      xb.mode = pl ? (this.actionKind === 'reload' ? 'reload' : 'aim') : 'carry';
+      xb.u = pl ? Math.min(1, this.action.time / this.action.clip!.duration) : 0;
+      xb.loaded = this.xbLoaded;
+      xb.pitch = this.aimPitch;
+    }
+    if (this.actionKind === 'shoot' && this.action.playing && !this.direct) {
       const a = this.aimPitch * this.action.weight();
       pose.shoulderL += a;
       pose.shoulderR += a;

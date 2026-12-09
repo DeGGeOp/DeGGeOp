@@ -10,6 +10,8 @@ const PATHS: Record<string, string> = {
   pike: `<line x1="2" y1="22" x2="20" y2="4"/><path d="M19 2 L22.5 1.5 L22 5 Z" fill="currentColor"/><line x1="6" y1="22" x2="21" y2="9" stroke-width="1.4"/><path d="M20.4 7.6 L23 7 L22.4 9.8 Z" fill="currentColor"/>`,
   /** 대방패병: 위가 둥근 큰 탑방패 + 옆으로 나온 칼끝 */
   heavyShield: `<path d="M5 6 Q12 1.5 19 6 L19 19 Q12 22.5 5 19 Z" stroke-linejoin="round"/><line x1="12" y1="6" x2="12" y2="18" stroke-width="1.4"/><line x1="8" y1="11.5" x2="16" y2="11.5" stroke-width="1.4"/><line x1="19.5" y1="9" x2="23" y2="5.5" stroke-width="1.6"/>`,
+  /** 쇠뇌: 위에서 본 활채(가로 호) + 개머리(세로) + 등자 + 볼트 */
+  crossbow: `<path d="M3 9 Q12 3 21 9" fill="none"/><line x1="3" y1="9" x2="12" y2="13" stroke-width="1"/><line x1="21" y1="9" x2="12" y2="13" stroke-width="1"/><line x1="12" y1="3.5" x2="12" y2="22"/><path d="M10 2.5 L12 0.8 L14 2.5" stroke-width="1.4"/><line x1="10" y1="17" x2="14" y2="17" stroke-width="1.4"/>`,
   /** 쇠스랑 (농민 창병) */
   pitchfork: `<line x1="5" y1="20" x2="15" y2="8"/><path d="M12.5 5.5 L17.5 10.5"/><path d="M12.5 5.5 L16 2"/><path d="M15 8 L18.5 4.5"/><path d="M17.5 10.5 L21 7"/>`,
   /** 낫 (농민 낫병) */

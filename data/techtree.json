@@ -39,7 +39,7 @@
     ["cavalry.core","cavalry.stamina"], ["cavalry.core","cavalry.special1"], ["cavalry.core","cavalry.special2"], ["cavalry.core","cavalry.special3"],
     ["cavalry.core","cavalry.special4"], ["archer.core","archer.attack"], ["archer.core","archer.defense"], ["archer.core","archer.hp"],
     ["archer.core","archer.stamina"], ["archer.core","archer.special1"], ["archer.core","archer.special2"], ["archer.core","archer.special3"],
-    ["archer.core","archer.special4"]
+    ["archer.core","archer.special4"], ["archer.special1","archer.unit1"]
   ],
   "pages": [
     {
@@ -103,19 +103,19 @@
       ]
     },
     {
-      "id": "archer", "label": "궁병", "unitTypes": ["archer"], "icon": "unit:archer",
+      "id": "archer", "label": "궁병", "unitTypes": ["archer", "crossbow"], "icon": "unit:archer",
       "nodes": [
         {"id":"archer.core","kind":"root","label":"궁병","icon":"unit:archer","x":0,"y":0,"desc":"궁병 계열 테크의 중심"},
         {"id":"archer.attack","kind":"stat","stat":"attack","label":"궁병 공격력","icon":"sword","x":0,"y":-185,"maxLevel":5,"cost":[200,300,400,500,600],"effects":{"attack":0.04}},
         {"id":"archer.defense","kind":"stat","stat":"defense","label":"궁병 방어력","icon":"shield","x":185,"y":0,"maxLevel":5,"cost":[160,240,320,400,480],"effects":{"defense":0.04}},
         {"id":"archer.hp","kind":"stat","stat":"hp","label":"궁병 체력","icon":"heart","x":0,"y":185,"maxLevel":5,"cost":[160,240,320,400,480],"effects":{"hp":0.05}},
         {"id":"archer.stamina","kind":"stat","stat":"stamina","label":"궁병 기력","icon":"bolt","x":-185,"y":0,"maxLevel":5,"cost":[100,140,180,220,260],"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03}},
-        {"id":"archer.special1","kind":"special","label":"사거리","icon":"special","x":185,"y":-185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 사거리 (준비 중)"},
+        {"id":"archer.special1","kind":"special","label":"관통력","icon":"special","x":185,"y":-185,"maxLevel":4,"cost":[500,700,900,1100],"effects":{"penetration":0.04},"effectTypes":["archer"],"desc":"일반 궁병의 관통력 +4%/단계 (상대 방어력을 그만큼 무시). 4단계 마스터 시 신규 병과 쇠뇌병 해금. 단계·비용·적용 병과는 CONFIG.penetration 이 덮어씀"},
         {"id":"archer.special2","kind":"special","label":"화살 수","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 화살 수 (준비 중)"},
-        {"id":"archer.special3","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리 (준비 중)"},
+        {"id":"archer.special3","kind":"special","label":"사거리","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 사거리 (준비 중)"},
         {"id":"archer.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"궁병 특수 능력 자리 (준비 중)"},
-        {"id":"archer.unit1","kind":"unit","hidden":true,"label":"장궁병","icon":"derived","x":304,"y":-304,"comingSoon":true,"desc":"파생 병과 자리: 장궁병 (준비 중)"},
-        {"id":"archer.unit2","kind":"unit","hidden":true,"label":"석궁병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 석궁병 (준비 중)"},
+        {"id":"archer.unit1","kind":"unit","hidden":true,"revealedBy":"archer.special1","unitType":"crossbow","label":"쇠뇌병","icon":"derived","x":340,"y":-340,"desc":"신규 병과 — 쇠뇌로 빠르고 곧게 쏘는 직사 사격(관통력 50%). 장전이 느리고 사선이 막히면 쏘지 못함. 사슬갑옷·짧은 검으로 궁병보다 근접전에 강함. 모병·재훈련(궁병 ↔ 쇠뇌병) 가능"},
+        {"id":"archer.unit2","kind":"unit","hidden":true,"label":"장궁병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 장궁병 (준비 중)"},
         {"id":"archer.unit3","kind":"unit","hidden":true,"label":"불화살 궁병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 불화살 궁병 (준비 중)"}
       ]
     }

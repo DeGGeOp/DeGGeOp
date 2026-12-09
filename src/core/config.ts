@@ -10,7 +10,7 @@ import type { WeaponType } from '../units/Weapons';
 export type UnitClass = 'spear' | 'sword' | 'archer' | 'cavalry';
 
 /** 병과 id. 새 진영 병과는 여기에 추가하고 UNIT_TYPES 에 데이터를 넣는다 */
-export type UnitTypeId = UnitClass | 'pike' | 'heavyShield' | 'peasantSpear' | 'peasantScythe';
+export type UnitTypeId = UnitClass | 'pike' | 'heavyShield' | 'crossbow' | 'peasantSpear' | 'peasantScythe';
 
 /** 진영 (외형·이름표·모병 가능 여부 구분). 나중에 귀족군·바르크 왕국군 등을 추가 */
 export type FactionId = 'edel' | 'peasant';
@@ -20,10 +20,11 @@ export const FACTIONS: Record<FactionId, { name: string; desc: string }> = {
 };
 
 /** 외형 (졸라맨 위에 덧붙이는 옷·모자). 없으면 정규군 기본 외형 */
-export type UnitLook = 'peasant' | 'pike' | 'heavyShield';
+export type UnitLook = 'peasant' | 'pike' | 'heavyShield' | 'crossbow';
 /** 무기 모양 바꾸기 (동작은 weapon 그대로). 농민 창병 = 쇠스랑, 농민 낫병 = 낫·도끼 */
 /** heavyShield = 대방패병: 넓은 검 + 키 2/3 높이 무쇠 사각 방패 */
-export type WeaponModel = 'pitchfork' | 'farmTool' | 'pike' | 'heavyShield';
+/** crossbow = 쇠뇌병: 쇠뇌 (활 동작 대신 장전 → 조준 → 발사), 근접은 짧은 검 */
+export type WeaponModel = 'pitchfork' | 'farmTool' | 'pike' | 'heavyShield' | 'crossbow';
 
 export interface UnitTypeConfig {
   id: UnitTypeId;
@@ -83,11 +84,17 @@ export interface UnitTypeConfig {
     damage: number;
     /** 명중 정확도 배율 */
     accuracy: number;
+    /** 직사만 (쇠뇌): 곡사 불가, 사선이 열려야 쏨, 볼트는 거의 직선 */
+    direct?: boolean;
+    /** 원거리 공격에만 더하는 고정 관통력 (0.5 = 방어력 50% 무시) */
+    penetration?: number;
   };
   /** 기본 막기 확률 추가 (%p, 0.15 = +15%p) — 근접 공격을 막을 확률에 더함 (대방패병) */
   blockBonus?: number;
   /** 스태미나 최대치 배율 (기본 1) */
   staminaMaxMul?: number;
+  /** 기본 관통력 (근접·원거리 공통, 0.1 = 상대 방어력 10% 무시) */
+  penetration?: number;
   /** 이번 단계에서 전투 배치 가능 여부 */
   implemented: boolean;
 }
@@ -149,6 +156,48 @@ export const HEAVY = {
   costMul: 1.5,
   /** 공격 간격 (넓고 무거운 검) */
   attackInterval: 1.25,
+};
+
+/** 궁병 기본값 (쇠뇌병 수치의 기준) */
+const ARCHER_BASE = { hp: 80, attack: 18, defense: 15, damage: 9, walkSpeed: 1.6, cost: 450, range: 70, arrowDamage: 24 };
+
+/**
+ * 쇠뇌병 (궁병 계열 파생 병과, 테크트리 궁병 「관통력」 마스터 시 해금).
+ * 직사만 · 장전이 느림 · 볼트 피해 약 2배 · 관통력 50% 고정. 궁병 페이지 원 보너스는 그대로 받음
+ */
+export const CROSSBOW = {
+  /** 사거리 = 궁병 기본 사거리 × 이 값 */
+  rangeMul: 0.65,
+  /** 볼트 피해 = 궁병 화살 피해 × 이 값 */
+  damageMul: 2,
+  /** 원거리 관통력 (고정, 궁병 관통력 테크 미적용) */
+  penetration: 0.5,
+  /** 1인 볼트 수 */
+  ammo: 15,
+  /** 장전 (등자에 발 → 허리 숙여 갈고리 걸기 → 일어나며 당김 → 볼트 올림) / 조준 / 발사 후 반동 (초) */
+  reloadTime: 4,
+  aimTime: 0.8,
+  recoilTime: 0.45,
+  /** 장전 시작을 병사마다 0~이 값(초)만큼 엇갈림 */
+  stagger: 2.5,
+  /** 볼트 속도 (m/s) · 아래로 떨어지는 가속 (거의 직선) */
+  boltSpeed: 55,
+  boltGravity: 1.5,
+  /** 조준 오차 (거리 1m 당, m) */
+  spreadPerMeter: 0.018,
+  /** 사선 판정: 다른 아군 병사가 사선에서 이 거리(m) 안이면 막힘 */
+  allyClearance: 0.7,
+  /** 볼트가 방패(방패 막기·방패 대형)를 뚫는 비율: 막기 확률 × (1 − 관통력 × 이 값) */
+  shieldPierce: 0.3,
+  /** 볼트가 사거리 × 이 값을 넘게 날면 사라짐 */
+  maxFlightMul: 1.4,
+  /** 근접전 능력치 배율 (궁병 대비) · 방어 · 속도 · 비용 */
+  hp: 90,
+  attack: 30,
+  defense: 28,
+  damage: 12,
+  speedMul: 0.92,
+  costMul: 1.4,
 };
 
 export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
@@ -259,17 +308,51 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     minSize: 10,
     maxSize: 40,
     formAspect: 3.3,
-    hp: 80,
-    attack: 18,
-    defense: 15,
-    damage: 9,
+    hp: ARCHER_BASE.hp,
+    attack: ARCHER_BASE.attack,
+    defense: ARCHER_BASE.defense,
+    damage: ARCHER_BASE.damage,
     reach: 1.0,
     attackInterval: 1.3,
-    walkSpeed: 1.6,
-    cost: 450,
+    walkSpeed: ARCHER_BASE.walkSpeed,
+    cost: ARCHER_BASE.cost,
     bonusVs: { cavalry: 0.8 },
     weight: 0.7,
-    ranged: { range: 70, ammo: 20, reload: 3.6, damage: 24, accuracy: 1 },
+    ranged: { range: ARCHER_BASE.range, ammo: 20, reload: 3.6, damage: ARCHER_BASE.arrowDamage, accuracy: 1 },
+    implemented: true,
+  },
+  crossbow: {
+    id: 'crossbow',
+    cls: 'archer',
+    faction: 'edel',
+    name: '쇠뇌병',
+    weapon: 'bow',
+    model: 'crossbow',
+    look: 'crossbow',
+    shield: false,
+    unitSize: 30,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
+    hp: CROSSBOW.hp,
+    attack: CROSSBOW.attack,
+    defense: CROSSBOW.defense,
+    damage: CROSSBOW.damage,
+    reach: 1.05,
+    attackInterval: 1.2,
+    walkSpeed: Math.round(ARCHER_BASE.walkSpeed * CROSSBOW.speedMul * 100) / 100,
+    cost: Math.round(ARCHER_BASE.cost * CROSSBOW.costMul),
+    bonusVs: { cavalry: 0.9 },
+    weight: 0.85,
+    ranged: {
+      range: Math.round(ARCHER_BASE.range * CROSSBOW.rangeMul),
+      ammo: CROSSBOW.ammo,
+      reload: CROSSBOW.reloadTime,
+      damage: ARCHER_BASE.arrowDamage * CROSSBOW.damageMul,
+      accuracy: 1,
+      direct: true,
+      penetration: CROSSBOW.penetration,
+    },
     implemented: true,
   },
   cavalry: {
@@ -400,6 +483,17 @@ export const CONFIG = {
     cost: [400, 600, 800, 1000],
     heavyShield: true,
   },
+  /**
+   * 궁병 특수 능력 「관통력」 (궁병 페이지 별 archer.special1): 단계당 관통력, 단계별 비용.
+   * 마스터 시 쇠뇌병 해금. crossbow = 쇠뇌병에도 적용할지 (기본: 고정 관통력이라 미적용)
+   */
+  penetration: {
+    perLevel: 0.04,
+    cost: [500, 700, 900, 1100],
+    crossbow: false,
+  },
+  /** 쇠뇌병 (위 CROSSBOW 상수) */
+  crossbow: CROSSBOW,
   /**
    * 게임 이름 — 게임 안의 모든 표기(탭 제목·메인 메뉴 로고·로딩 화면·HUD·홈 화면 manifest)가 이 값을 씀.
    * 이름을 바꿀 땐 여기만 고치면 됨 (package.json·README·CREDITS·워크플로 제목은 문서라 따로).
@@ -1016,7 +1110,7 @@ export const CONFIG = {
     /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
     engageGrace: 0.6,
   },
-  debug: { facing: false, stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false, shieldDir: false },
+  debug: { facing: false, stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false, shieldDir: false, lof: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.
@@ -1075,6 +1169,9 @@ export const CONFIG = {
       order_melee: { files: ['sword_clash_1', 'sword_clash_2', 'sword_clash_3'], vol: 0.28, max: 1, gap: 0.12, pitch: 0.08, chance: 1, prio: 1 },
       bow_draw: { files: [], vol: 0.45, max: 1, gap: 0.12, pitch: 0.05, chance: 1, prio: 1 },
       order_move: { files: [], vol: 0.35, max: 1, gap: 0.12, pitch: 0.05, chance: 1, prio: 1 },
+      // 쇠뇌: 장전 '딸깍'(시위가 걸쇠에 걸림) / 발사 '퉁'. files 가 비면 합성 소리 → public/sounds/에 mp3 를 넣고 files: ['crossbow_shot'] 처럼 적기
+      crossbow_reload: { files: [], vol: 0.45, max: 3, gap: 0.05, pitch: 0.12, chance: 0.5, prio: 1.3 },
+      crossbow_shot: { files: [], vol: 0.6, max: 3, gap: 0.05, pitch: 0.1, chance: 1, prio: 1.1 },
     } as Record<string, SoundGroup>,
     /** 지형별 발소리 그룹 (여러 개면 걸음마다 랜덤) */
     stepByTerrain: {

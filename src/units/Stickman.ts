@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { detail, Materials, Team, tinted } from './Materials';
 import { emblemMaterial, HERALDRY, mapUvToCell, type EmblemCell } from './Heraldry';
 import { Pose } from './Pose';
-import { createAxe, createBow, createBroadSword, createTowerShield, createDagger, createLance, createPike, createPitchfork, createQuiver, createSheath, createShield, createSickle, createSpear, createSword, WeaponType } from './Weapons';
+import { crossbowPlacement, XbState } from './CrossbowRig';
+import { createAxe, createBoltQuiver, createBow, createCrossbow, createShortSword, setCrossbowString, createBroadSword, createTowerShield, createDagger, createLance, createPike, createPitchfork, createQuiver, createSheath, createShield, createSickle, createSpear, createSword, WeaponType } from './Weapons';
 import { PIKE, type UnitClass, type UnitLook, type WeaponModel } from '../core/config';
 
 /**
@@ -237,6 +238,54 @@ const UG = {
 };
 
 // ---------------------------------------------------------------------------
+// 궁병 (누빈 갬비슨 · 가죽 모자 · 천 두건) / 쇠뇌병 (사슬 갑옷·두건 + 철 투구 + 타바드)
+// ---------------------------------------------------------------------------
+
+const AG = {
+  /** 누빈 자국: 가로 솔기 여러 줄 (짙은 팀 색) */
+  quilt: mergeGeometries(
+    [-0.16, -0.08, 0.0, 0.08, 0.16, 0.24, 0.32].map((y) => new THREE.TorusGeometry(profileR(TABARD, y) + 0.004, 0.006, 3, 24).scale(1, 1, TABARD_Z).rotateX(Math.PI / 2).translate(0, y, 0)),
+  ),
+  /** 세로 솔기 (앞·옆 여러 줄) */
+  quiltV: mergeGeometries(
+    [-1.1, -0.55, 0.55, 1.1, Math.PI - 0.5, Math.PI + 0.5].map((a) => {
+      const r = profileR(TABARD, 0.06) + 0.005;
+      return new THREE.BoxGeometry(0.008, 0.5, 0.008).translate(Math.sin(a) * r, 0.06, Math.cos(a) * r * TABARD_Z);
+    }),
+  ),
+  /** 앞여밈 (가운데 세로 띠) */
+  placket: new THREE.BoxGeometry(0.035, 0.52, 0.012).translate(0, 0.07, profileR(TABARD, 0.06) * TABARD_Z + 0.006),
+  /** 앞 단추 (놋쇠) */
+  buttons: mergeGeometries(
+    [-0.12, -0.02, 0.1, 0.2, 0.3].map((y) => new THREE.SphereGeometry(0.016, 6, 4).translate(0, y, profileR(TABARD, y) * TABARD_Z + 0.016)),
+  ),
+  /** 작은 왕국 문장 (왼가슴) */
+  crest: [0, 1, 2, 3].map((c) => emblemGeometry(c as EmblemCell, 0.27, 0.1, 0.012).rotateY(0.42)),
+  /** 둥근 가죽 모자 + 챙 + 띠 */
+  hatCrown: new THREE.SphereGeometry(HEAD_R * 1.04, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.82, 1),
+  hatBrim: new THREE.CylinderGeometry(HEAD_R * 1.42, HEAD_R * 1.46, 0.022, 20),
+  hatBand: new THREE.CylinderGeometry(HEAD_R * 1.06, HEAD_R * 1.06, 0.035, 16, 1, true).translate(0, 0.025, 0),
+  /** 목둘레 천 두건 (어깨 위로 둘린 고리 + 등 뒤로 처진 자락) */
+  hood: mergeGeometries([
+    new THREE.TorusGeometry(0.15, 0.06, 6, 16).scale(1, 0.75, 0.92).rotateX(Math.PI / 2).translate(0, 0.46, -0.01),
+    new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.6, 0.55).rotateX(-1.9).translate(0, 0.43, -0.16),
+  ]),
+  /** 팔뚝 가죽 토시 */
+  bracer: new THREE.CylinderGeometry(ARM_R * 1.32, ARM_R * 1.22, 0.13, 10).translate(0, -FOREARM + 0.08, 0),
+  // --- 쇠뇌병 ---
+  /** 사슬 두건 (얼굴만 열림): 머리 아래쪽 + 목 */
+  coif: new THREE.SphereGeometry(HEAD_R * 1.07, 14, 8, Math.PI / 2 + 0.8, Math.PI * 2 - 1.6, Math.PI * 0.3, Math.PI * 0.62),
+  /** 사슬 어깨 망토 (두건 아래로 어깨를 덮음) */
+  mantle: new THREE.CylinderGeometry(0.15, 0.27, 0.12, 20, 1, true).scale(1, 1, TABARD_Z + 0.04).translate(0, 0.43, 0),
+  /** 사슬 위에 입는 짧은 타바드 (가슴~엉덩이) */
+  tabard: shell(TABARD, 0.016, -0.2, 0.36),
+  tabardHem: new THREE.TorusGeometry(profileR(TABARD, -0.2) + 0.016, 0.012, 4, 24).scale(1, 1, TABARD_Z).rotateX(Math.PI / 2).translate(0, -0.2, 0),
+  emblem: [0, 1, 2, 3].map((c) => emblemGeometry(c as EmblemCell, 0.18, 0.17, 0.024)),
+  /** 허리띠 장전 갈고리 */
+  hook: mergeGeometries([new THREE.BoxGeometry(0.03, 0.07, 0.02).translate(0, -0.03, 0), new THREE.TorusGeometry(0.022, 0.007, 4, 8, Math.PI).rotateZ(Math.PI).translate(0, -0.07, 0.012)]),
+};
+
+// ---------------------------------------------------------------------------
 // 파이크병 (판금 흉갑 · 사슬 치마 · 부푼 소매 · 줄무늬 바지 · 챙 달린 철모 + 흰 깃털)
 // ---------------------------------------------------------------------------
 
@@ -443,7 +492,7 @@ const HVG = (() => {
 })();
 
 /** 병과별 소매 (bow = 궁병: 파란 소매 + 흰 토시, mail = 기병: 사슬, blue = 검방패병, linen = 창병: 흰 소매) */
-type SleeveKit = 'archer' | 'mail' | 'blue' | 'linen';
+type SleeveKit = 'archer' | 'mail' | 'blue' | 'linen' | 'gambeson';
 const SLEEVE: Record<UnitClass, SleeveKit> = { archer: 'archer', cavalry: 'mail', sword: 'blue', spear: 'linen' };
 
 function part(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D): THREE.Mesh {
@@ -498,7 +547,10 @@ export class Stickman {
     const pikeman = look === 'pike';
     const heavy = look === 'heavyShield';
     const regular = !peasant && !pikeman && !heavy;
-    const sleeve = SLEEVE[kit];
+    /** 쇠뇌병 (사슬 갑옷 + 철 투구) / 궁병 (누빈 갬비슨 + 가죽 모자) */
+    const xbow = look === 'crossbow';
+    const gamb = regular && kit === 'archer' && !xbow;
+    const sleeve: SleeveKit = xbow ? 'mail' : gamb ? 'gambeson' : SLEEVE[kit];
 
     this.body = joint('body', this.root);
     this.pelvis = joint('pelvis', this.body, 0, PELVIS_HEIGHT, 0);
@@ -506,7 +558,9 @@ export class Stickman {
     // 몸통 (squash & stretch 대상) + 팀 색 허리띠
     this.torso = joint('torso', this.pelvis, 0, 0, 0);
     // 정규군: 몸통 자리에 팀 색 타바드를 바로 그림 (옷 밑 몸통은 그리지 않음)
-    this.torsoMesh = regular
+    this.torsoMesh = xbow
+      ? part(UG.tabard, Materials.mail, this.torso)
+      : regular
       ? tinted(part(UG.tabard, Materials.tint, this.torso), her.main)
       : pikeman || heavy
         ? part(PKG.cuirass, pikeman ? Materials.plate : Materials.darkPlate, this.torso)
@@ -533,16 +587,35 @@ export class Stickman {
       detail(part(UG.buckle, Materials.brass, this.torsoMesh)).position.set(0, -0.03, 0.274 * TABARD_Z + 0.02);
     }
     if (peasant) tinted(part(G.belt, Materials.tint, this.torsoMesh), her.main).position.y = 0.04;
-    if (regular) {
+    if (xbow) {
+      // 쇠뇌병: 사슬 갑옷 위 짧은 팀 색 타바드 + 가슴 문장 + 가죽 허리띠·장전 갈고리
+      tinted(part(AG.tabard, Materials.tint, this.torsoMesh), her.main);
+      tinted(detail(part(AG.tabardHem, Materials.tint, this.torsoMesh)), her.dark);
+      detail(part(AG.emblem[her.emblem], emblemMaterial, this.torsoMesh));
+      const belt = part(UG.belt, Materials.leather, this.torsoMesh);
+      belt.scale.set(1.07, 1, 1.07);
+      belt.position.y = 0.035;
+      detail(part(UG.buckle, Materials.brass, this.torsoMesh)).position.set(0, 0.035, 0.262 * TABARD_Z + 0.02);
+      const hk = detail(part(AG.hook, Materials.darkIron, this.torsoMesh));
+      hk.position.set(-0.07, 0.035, 0.262 * TABARD_Z + 0.02);
+    } else if (gamb) {
+      // 궁병: 누빈 갬비슨 (팀 색 + 짙은 솔기) · 앞여밈·놋쇠 단추 · 가죽 허리띠 · 왼가슴 작은 문장
+      tinted(detail(part(UG.hem, Materials.tint, this.torsoMesh)), her.dark).position.y = -0.205;
+      tinted(detail(part(AG.quilt, Materials.tint, this.torsoMesh)), her.dark);
+      tinted(detail(part(AG.quiltV, Materials.tint, this.torsoMesh)), her.dark);
+      tinted(part(AG.placket, Materials.tint, this.torsoMesh), her.dark);
+      detail(part(AG.buttons, Materials.brass, this.torsoMesh));
+      part(UG.belt, Materials.leather, this.torsoMesh).position.y = 0.035;
+      detail(part(UG.buckle, Materials.brass, this.torsoMesh)).position.set(0, 0.035, 0.245 * TABARD_Z + 0.022);
+      detail(part(AG.crest[her.emblem], emblemMaterial, this.torsoMesh));
+      // 목둘레 천 두건
+      part(AG.hood, Materials.patch, this.torsoMesh);
+    } else if (regular) {
       // 진한 아랫단 + 가죽 허리띠·버클 + 가슴 문장
       tinted(detail(part(UG.hem, Materials.tint, this.torsoMesh)), her.dark).position.y = -0.205;
-      if (kit === 'archer') {
-        // 궁병: 타바드 위 짧은 사슬 조끼
-        part(UG.vest, Materials.mail, this.torsoMesh);
-      }
       part(UG.belt, Materials.leather, this.torsoMesh).position.y = 0.035;
       detail(part(UG.buckle, Materials.brass, this.torsoMesh)).position.set(0, 0.035, 0.245 * TABARD_Z + 0.02);
-      detail(part((kit === 'archer' ? UG.emblemVest : UG.emblem)[her.emblem], emblemMaterial, this.torsoMesh));
+      detail(part(UG.emblem[her.emblem], emblemMaterial, this.torsoMesh));
     }
     if (peasant) {
       // 소매 없는 튜닉 (파랑 / 갈색) + 목 테두리 + 앞여밈 끈 + 밧줄 허리띠 + 등에 덧댄 천
@@ -585,6 +658,20 @@ export class Stickman {
       part(PKG.helm, Materials.plate, helm);
       const pl = detail(part(PKG.plume, Materials.feather, helm));
       pl.position.set(HEAD_R * 0.85, HEAD_R * 0.55, -0.02);
+    } else if (gamb) {
+      // 둥근 가죽 모자 + 챙 + 띠
+      const hat = joint('hat', this.head, 0, HEAD_R * 0.18, -0.005);
+      hat.rotation.x = -0.1;
+      part(AG.hatCrown, Materials.leather, hat);
+      part(AG.hatBrim, Materials.leather, hat);
+      part(AG.hatBand, Materials.bootRegDark, hat);
+    } else if (xbow) {
+      // 사슬 두건 (얼굴만 열림) + 어깨 사슬 + 둥근 철 투구
+      part(AG.coif, Materials.mail, this.head).position.y = -0.01;
+      part(AG.mantle, Materials.mail, this.torsoMesh);
+      const helm = joint('helm', this.head, 0, HEAD_R * 0.05, -0.005);
+      helm.rotation.x = -0.12;
+      part(UG.helm, Materials.helmet, helm);
     } else {
       // 둥근 철 투구 (이마 위까지 덮음) + 테두리 + 솔기, 기병은 코 보호대
       const helm = joint('helm', this.head, 0, HEAD_R * 0.05, -0.005);
@@ -607,8 +694,8 @@ export class Stickman {
     }
     if (regular) {
       // 소매 (맨팔 대신): 궁병 = 파란 소매 + 팔뚝 흰 토시, 기병 = 사슬, 검방패병 = 파란 천, 창병 = 흰 아마천 + 가죽 토시
-      const upMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : Materials.tint;
-      const foreMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : sleeve === 'archer' ? Materials.wrap : Materials.tint;
+      const upMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : sleeve === 'gambeson' ? Materials.clothDark : Materials.tint;
+      const foreMat = sleeve === 'mail' ? Materials.mail : sleeve === 'linen' ? Materials.linen : sleeve === 'archer' ? Materials.wrap : sleeve === 'gambeson' ? Materials.clothDark : Materials.tint;
       for (const [sh, el] of [[this.shoulderL, this.elbowL], [this.shoulderR, this.elbowR]] as const) {
         const cap = part(UG.sleeveCap, upMat, sh);
         const up = part(UG.sleeveUpper, upMat, sh);
@@ -622,6 +709,8 @@ export class Stickman {
           detail(part(UG.wrapBands, Materials.bootRegDark, el));
         }
         if (sleeve === 'linen') detail(part(PG.cuff, Materials.leather, el)).position.y = -FOREARM + 0.04;
+        // 궁병: 팔뚝 가죽 토시
+        if (sleeve === 'gambeson') part(AG.bracer, Materials.leather, el);
       }
     }
     if (pikeman) {
@@ -651,8 +740,9 @@ export class Stickman {
     }
     this.handL = joint('handL', this.elbowL, 0, -FOREARM - 0.03, 0);
     this.handR = joint('handR', this.elbowR, 0, -FOREARM - 0.03, 0);
-    part(G.hand, body, this.handL);
-    part(G.hand, body, this.handR);
+    // 쇠뇌병: 가죽 장갑
+    part(G.hand, xbow ? Materials.leather : body, this.handL);
+    part(G.hand, xbow ? Materials.leather : body, this.handR);
 
     // 다리: 짧고 굵게 (엉덩이 관절은 몸통 아랫부분 안쪽에 숨겨짐)
     this.hipL = joint('hipL', this.pelvis, HIP_W, -0.02, 0);
@@ -695,7 +785,18 @@ export class Stickman {
     part(heavy ? HVG.foot : footG, heavy ? Materials.darkPlate : bootMat, footR);
 
     // 궁병: 오른쪽 엉덩이 뒤 화살통 + 왼쪽 허리 단검 칼집
-    if (regular && kit === 'archer') {
+    if (xbow) {
+      // 쇠뇌병: 오른 허리 볼트 통 + 왼 허리 짧은 검 칼집
+      const q = createBoltQuiver();
+      q.position.set(-0.24, -0.04, -0.02);
+      q.rotation.set(-0.15, 0, 0.12);
+      this.torso.add(q);
+      const sh = createSheath();
+      sh.position.set(0.24, -0.08, 0.04);
+      sh.rotation.set(0.4, 0, 0.14);
+      sh.scale.set(1.1, 1.5, 1.1);
+      this.torso.add(sh);
+    } else if (regular && kit === 'archer') {
       const q = createQuiver();
       q.position.set(-0.2, 0.08, -0.14);
       q.rotation.set(-0.25, 0, 0.3);
@@ -728,9 +829,14 @@ export class Stickman {
   pikeAngle = 0;
   private pikeRest: THREE.Quaternion | null = null;
 
+  /** 쇠뇌 (들고 있을 때만, root 기준) + 이번 프레임 상태 (렌더러가 넣음) */
+  private xbowObj: THREE.Object3D | null = null;
+  xbState: XbState | null = null;
+
   setWeapon(type: WeaponType | null, model?: WeaponModel) {
     for (const o of this.weaponObjs) o.removeFromParent();
     this.weaponObjs = [];
+    this.xbowObj = null;
     this.weapon = type;
     this.pikeRest = null;
     if (type === 'spear' && model === 'pike') {
@@ -756,6 +862,26 @@ export class Stickman {
       const shield = createTowerShield(this.team);
       this.elbowL.add(shield);
       this.weaponObjs.push(sword, shield);
+      return;
+    }
+    if (model === 'crossbow' && (type === 'bow' || type === 'dagger')) {
+      const xb = createCrossbow();
+      if (type === 'bow') {
+        // 쇠뇌는 몸(root) 기준 자리에 두고 렌더 때 xbState 로 옮김 (손은 IK 로 붙음)
+        this.root.add(xb);
+        this.weaponObjs.push(xb);
+        this.xbowObj = xb;
+      } else {
+        // 짧은 검 + 쇠뇌는 등에 멤
+        const sw = createShortSword();
+        sw.rotation.x = -0.25;
+        this.handR.add(sw);
+        xb.position.set(0, 0.22, -0.26);
+        xb.rotation.set(-Math.PI / 2 + 0.25, 0, 0.5);
+        setCrossbowString(xb, 1, false);
+        this.torso.add(xb);
+        this.weaponObjs.push(sw, xb);
+      }
       return;
     }
     if (type === 'sword' && model === 'farmTool') {
@@ -863,8 +989,28 @@ export class Stickman {
       } else pk.quaternion.copy(this.pikeRest!);
     }
     if (ik && this.weapon === 'spear' && this.weaponObjs[0]) this.solveLeftArmTo(this.weaponObjs[0], pk ? Stickman.PIKE_GRIP : Stickman.SPEAR_GRIP);
+    // 쇠뇌: 상태별 자리(root 기준)에 두고 두 손을 손잡이에 IK
+    const xb = this.xbowObj;
+    if (xb) {
+      const pl = crossbowPlacement(this.xbState ?? XB_IDLE);
+      if (ik) {
+        xb.position.copy(pl.pos);
+        xb.quaternion.copy(pl.quat);
+        setCrossbowString(xb, pl.draw, pl.bolt);
+        this.root.updateMatrixWorld(true);
+        IK.t.copy(pl.handL).applyMatrix4(this.root.matrixWorld);
+        this.solveArmTo(true, IK.t);
+        IK.t.copy(pl.handR).applyMatrix4(this.root.matrixWorld);
+        this.solveArmTo(false, IK.t);
+      } else {
+        // 쓰러짐: 땅에 떨어뜨림 (몸 옆에 눕힘)
+        xb.position.set(0.45, 0.05, 0.25);
+        xb.quaternion.setFromEuler(IK.e.set(0, 0.6, Math.PI / 2 - 0.1));
+        setCrossbowString(xb, pl.draw, false);
+      }
+    }
     // 활: 팔을 내리면 세워 들고, 앞으로 뻗으면 팔과 수직(조준) → 팔 각도에 맞춰 손목 회전
-    if (this.weapon === 'bow' && this.weaponObjs[0]) {
+    if (this.weapon === 'bow' && this.weaponObjs[0] && !xb) {
       const arm = p.shoulderL + p.elbowL - p.torsoPitch;
       this.weaponObjs[0].rotation.x = Math.min(Math.PI / 2, Math.max(0.6, arm));
     }
@@ -872,10 +1018,19 @@ export class Stickman {
 
   /** 왼팔 2본 IK: 왼손이 obj 로컬 좌표 point에 닿도록 어깨/팔꿈치 회전 설정 */
   private solveLeftArmTo(obj: THREE.Object3D, point: THREE.Vector3) {
+    IK.t.copy(point).applyMatrix4(obj.matrixWorld);
+    this.solveArmTo(true, IK.t);
+  }
+
+  /** 팔 2본 IK: 손이 월드 좌표 target 에 닿도록 (left = 왼팔) */
+  private solveArmTo(left: boolean, target: THREE.Vector3) {
     const v = IK.v;
+    const sh = left ? this.shoulderL : this.shoulderR;
+    const el = left ? this.elbowL : this.elbowR;
     this.torso.updateMatrixWorld(true);
     IK.inv.copy(this.torso.matrixWorld).invert();
-    v.copy(point).applyMatrix4(obj.matrixWorld).applyMatrix4(IK.inv).sub(this.shoulderL.position);
+    v.copy(target).applyMatrix4(IK.inv).sub(sh.position);
+    // 몸 크기(root 스케일) 보정: 팔 길이는 로컬 단위
     const a = UPPER_ARM;
     const b = FOREARM + 0.03;
     const d = THREE.MathUtils.clamp(v.length(), Math.abs(a - b) + 0.02, a + b - 0.002);
@@ -883,19 +1038,23 @@ export class Stickman {
     // 팔꿈치 굽힘 (0 = 일자)
     const cosInner = (a * a + b * b - d * d) / (2 * a * b);
     const e = Math.PI - Math.acos(THREE.MathUtils.clamp(cosInner, -1, 1));
-    this.elbowL.rotation.set(-e, 0, 0);
+    el.rotation.set(-e, 0, 0);
     // 어깨 기준 손 위치 방향 (팔꿈치 굽힘 반영) → 목표 방향으로 회전
     IK.hand.set(0, -a - b * Math.cos(e), b * Math.sin(e)).normalize();
     IK.q1.setFromUnitVectors(IK.hand, v);
     // 팔꿈치가 아래·바깥을 향하도록 목표축 기준으로 비틀기
     IK.elbow.set(0, -a, 0).applyQuaternion(IK.q1);
     IK.elbow.addScaledVector(v, -IK.elbow.dot(v));
-    IK.pole.copy(IK.POLE).addScaledVector(v, -IK.POLE.dot(v));
+    const P = left ? IK.POLE : IK.POLE_R;
+    IK.pole.copy(P).addScaledVector(v, -P.dot(v));
     const ang = Math.atan2(IK.cross.crossVectors(IK.elbow, IK.pole).dot(v), IK.elbow.dot(IK.pole));
     IK.q2.setFromAxisAngle(v, ang);
-    this.shoulderL.quaternion.copy(IK.q2.multiply(IK.q1));
+    sh.quaternion.copy(IK.q2.multiply(IK.q1));
   }
 }
+
+/** 쇠뇌 상태가 없을 때 (미리보기 등): 장전된 채 들고 있음 */
+const XB_IDLE: XbState = { mode: 'carry', u: 0, loaded: true, pitch: 0, fireU: 0.6 };
 
 /** IK 계산용 임시 객체 (할당 방지) */
 const IK = {
@@ -905,6 +1064,9 @@ const IK = {
   pole: new THREE.Vector3(),
   cross: new THREE.Vector3(),
   POLE: new THREE.Vector3(0.7, -1, -0.4).normalize(),
+  POLE_R: new THREE.Vector3(-0.7, -1, -0.4).normalize(),
+  t: new THREE.Vector3(),
+  e: new THREE.Euler(),
   DOWN: new THREE.Vector3(0, -1, 0),
   inv: new THREE.Matrix4(),
   q1: new THREE.Quaternion(),

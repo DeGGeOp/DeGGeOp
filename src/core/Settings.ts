@@ -31,6 +31,7 @@ export interface GameSettings {
   debugSpearWall: boolean;
   debugPikeRange?: boolean;
   debugShieldDir?: boolean;
+  debugLof?: boolean;
   debugFacing?: boolean;
   /** 디버그: 방어 무시 타격 위치 */
   debugDefenseIgnore: boolean;
@@ -119,6 +120,7 @@ export function applyGameplaySettings(s: GameSettings) {
   CONFIG.debug.spearWall = !!s.debugSpearWall;
   CONFIG.debug.pikeRange = !!s.debugPikeRange;
   CONFIG.debug.shieldDir = !!s.debugShieldDir;
+  CONFIG.debug.lof = !!s.debugLof;
   CONFIG.debug.facing = !!s.debugFacing;
   CONFIG.controls.showSpearReach = !!s.showSpearReach;
   CONFIG.debug.defenseIgnore = !!s.debugDefenseIgnore;

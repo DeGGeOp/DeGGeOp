@@ -29,7 +29,15 @@ export interface Arrow {
   qy: number;
   qz: number;
   qw: number;
+  /** 쇠뇌 볼트 (직사·거의 직선·내려오지 않아도 명중 판정) */
+  bolt: boolean;
+  /** 볼트: 날아간 거리 (사거리 넘으면 사라짐) · 최대 비행 거리 */
+  flown: number;
+  maxFlight: number;
 }
+
+/** 쇠뇌 볼트 통계 (테스트 측정용, 전투마다 누적 — 측정 쪽에서 시작 값을 빼서 씀) */
+export const boltStats = { fired: 0, hits: 0, friendly: 0, blocked: 0 };
 
 /** 명중 판정 콜백: 화살이 지나는 위치에서 맞을 병사를 찾고 처리. 맞았으면 true (화살 소멸) */
 export type ArrowHitTest = (a: Arrow) => boolean;
@@ -56,9 +64,34 @@ function arrowGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** 쇠뇌 볼트: 화살보다 짧고 굵음, 깃이 작은 가죽 날개 */
+function boltGeometry(): THREE.BufferGeometry {
+  const L = 0.42;
+  const paint = (g: THREE.BufferGeometry, hex: number) => {
+    const c = new THREE.Color(hex);
+    const n = g.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return g;
+  };
+  const shaft = paint(new THREE.CylinderGeometry(0.028, 0.028, L, 6), 0x5a4026);
+  const head = paint(new THREE.ConeGeometry(0.045, 0.11, 4).translate(0, L / 2 + 0.055, 0), 0x7f8790);
+  const f1 = paint(new THREE.BoxGeometry(0.08, 0.1, 0.008).translate(0, -L / 2 + 0.06, 0), 0x8a6a45);
+  const f2 = paint(new THREE.BoxGeometry(0.008, 0.1, 0.08).translate(0, -L / 2 + 0.06, 0), 0x8a6a45);
+  const g = mergeGeometries([shaft, head, f1, f2].map((x) => x.toNonIndexed()));
+  g.computeVertexNormals();
+  return g;
+}
+
 export class ArrowSystem {
   readonly arrows: Arrow[] = [];
   private mesh: THREE.InstancedMesh;
+  private boltMesh: THREE.InstancedMesh;
+  /** 쏜 볼트 수 · 명중 수 · 아군 명중 수 (테스트 측정용) */
+  boltsFired = 0;
+  boltHits = 0;
+  friendlyHits = 0;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private v = new THREE.Vector3();
@@ -79,6 +112,55 @@ export class ArrowSystem {
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
     scene.add(this.mesh);
+    this.boltMesh = new THREE.InstancedMesh(boltGeometry(), mat, max);
+    this.boltMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.boltMesh.castShadow = true;
+    this.boltMesh.frustumCulled = false;
+    this.boltMesh.count = 0;
+    scene.add(this.boltMesh);
+  }
+
+  /** 볼트 발사 위치 (쇠뇌를 어깨에 대고 조준할 때 활채 앞 끝) */
+  static boltOrigin(shooter: Soldier) {
+    const fx = Math.sin(shooter.heading);
+    const fz = Math.cos(shooter.heading);
+    return { x: shooter.position.x + fx * 0.75 - fz * 0.12, y: shooter.position.y + 1.36 * shooter.scaleH, z: shooter.position.z + fz * 0.75 + fx * 0.12 };
+  }
+
+  /**
+   * 쇠뇌 볼트 발사: 목표 가슴 높이로 거의 곧게 (작은 중력만 보정). 사선 위 다른 병사도 맞을 수 있음(아군 오사).
+   * @param accuracy 1 = 기본, 낮을수록 오차 큼
+   */
+  fireBolt(shooter: Soldier, target: Soldier, accuracy: number) {
+    const xb = CONFIG.crossbow;
+    const o = ArrowSystem.boltOrigin(shooter);
+    const dist = Math.hypot(target.position.x - o.x, target.position.z - o.z);
+    const T = dist / xb.boltSpeed;
+    let tx = target.position.x + Math.sin(target.heading) * target.speed * T * CONFIG.projectiles.leadFactor;
+    let tz = target.position.z + Math.cos(target.heading) * target.speed * T * CONFIG.projectiles.leadFactor;
+    let ty = target.position.y + 1.15 * target.scaleH;
+    const err = (dist * xb.spreadPerMeter) / Math.max(0.3, accuracy);
+    const r = err * Math.sqrt(-2 * Math.log(Math.random() + 1e-9)) * 0.5;
+    const ang = Math.random() * Math.PI * 2;
+    tx += Math.cos(ang) * r;
+    tz += Math.sin(ang) * r;
+    ty += (Math.random() - 0.5) * err * 0.6;
+    const a = this.alloc();
+    a.x = o.x;
+    a.y = o.y;
+    a.z = o.z;
+    const T2 = Math.max(0.05, Math.hypot(tx - o.x, tz - o.z) / xb.boltSpeed);
+    a.vx = (tx - o.x) / T2;
+    a.vz = (tz - o.z) / T2;
+    a.vy = (ty - o.y + 0.5 * xb.boltGravity * T2 * T2) / T2;
+    a.shooter = shooter;
+    a.stuck = false;
+    a.t = 0;
+    a.bolt = true;
+    a.flown = 0;
+    a.maxFlight = (shooter.type.ranged?.range ?? 46) * xb.maxFlightMul;
+    this.boltsFired++;
+    boltStats.fired++;
   }
 
   /**
@@ -112,12 +194,14 @@ export class ArrowSystem {
     a.shooter = shooter;
     a.stuck = false;
     a.t = 0;
+    a.bolt = false;
     this.fired++;
   }
 
   clear() {
     this.arrows.length = 0;
     this.mesh.count = 0;
+    this.boltMesh.count = 0;
   }
 
   /** 발사 각도 (라디안, 애니메이션 조준용) */
@@ -137,7 +221,7 @@ export class ArrowSystem {
       this.arrows.push(a);
       return a;
     }
-    const a = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, stuck: false, t: 0, qx: 0, qy: 0, qz: 0, qw: 1 } as Arrow;
+    const a = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, stuck: false, t: 0, qx: 0, qy: 0, qz: 0, qw: 1, bolt: false, flown: 0, maxFlight: 0 } as Arrow;
     this.arrows.push(a);
     return a;
   }
@@ -155,8 +239,9 @@ export class ArrowSystem {
         const steps = Math.max(1, Math.ceil((Math.hypot(a.vx, a.vy, a.vz) * dt) / 0.35));
         const h = dt / steps;
         let removed = false;
+        const grav = a.bolt ? CONFIG.crossbow.boltGravity : c.gravity;
         for (let k = 0; k < steps; k++) {
-          a.vy -= c.gravity * h;
+          a.vy -= grav * h;
           const px = a.x;
           const py = a.y;
           const pz = a.z;
@@ -173,12 +258,25 @@ export class ArrowSystem {
             a.stuck = true;
             a.t = 0;
             this.blocked++;
+            if (a.bolt) boltStats.blocked++;
             break;
           }
-          if (a.vy < 0 && a.y - g < 2.8 && hitTest(a)) {
+          // 화살은 내려오는 중에만, 볼트는 곧게 날아가므로 언제든 몸 높이면 판정
+          if ((a.bolt || a.vy < 0) && a.y - g < 2.8 && hitTest(a)) {
             this.hits++;
+            if (a.bolt) {
+              this.boltHits++;
+              boltStats.hits++;
+            }
             removed = true;
             break;
+          }
+          if (a.bolt) {
+            a.flown += Math.hypot(a.x - px, a.z - pz);
+            if (a.flown > a.maxFlight) {
+              removed = true;
+              break;
+            }
           }
           if (a.y <= g + 0.05) {
             // 땅에 꽂힘: 진행 방향 그대로 조금 박힘
@@ -215,17 +313,22 @@ export class ArrowSystem {
 
   render() {
     const n = this.arrows.length;
+    let na = 0;
+    let nb = 0;
     for (let i = 0; i < n; i++) {
       const a = this.arrows[i];
       this.q.set(a.qx, a.qy, a.qz, a.qw);
-      // 화살 중심이 위치보다 0.4 뒤 (위치 = 촉 근처)
+      // 화살 중심이 위치보다 0.4 뒤 (위치 = 촉 근처), 볼트는 0.18 뒤
       this.p.set(a.x, a.y, a.z);
-      this.v.set(0, -0.4, 0).applyQuaternion(this.q);
+      this.v.set(0, a.bolt ? -0.18 : -0.4, 0).applyQuaternion(this.q);
       this.p.add(this.v);
       this.m.compose(this.p, this.q, this.s);
-      this.mesh.setMatrixAt(i, this.m);
+      if (a.bolt) this.boltMesh.setMatrixAt(nb++, this.m);
+      else this.mesh.setMatrixAt(na++, this.m);
     }
-    this.mesh.count = n;
+    this.mesh.count = na;
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.boltMesh.count = nb;
+    this.boltMesh.instanceMatrix.needsUpdate = true;
   }
 }

@@ -258,7 +258,15 @@ export class CommandPanel {
         `사거리 <b>${t.reach}m</b> · 속도 <b>${t.walkSpeed}m/s</b>`,
         vs ? `상성: ${vs}` : '',
         first.isCavalry ? `돌격 배율 ×${CONFIG.cavalry.cavalryChargeMultiplier}${ab === 'wedge' ? ` · 쐐기대형 돌격 피해 +${Math.round(CONFIG.abilities.wedge.chargeDamage * 100)}%` : ''}` : '',
-        t.ranged ? `활: 사거리 ${t.ranged.range}m · 화살 피해 ${r1(t.ranged.damage * sx.damageMul)}${plus(t.ranged.damage * sx.damageMul, t.ranged.damage)}` : '',
+        t.ranged
+          ? t.ranged.direct
+            ? `쇠뇌(직사): 사거리 ${t.ranged.range}m · 볼트 피해 ${r1(t.ranged.damage * sx.damageMul)}${plus(t.ranged.damage * sx.damageMul, t.ranged.damage)} · 장전 ${CONFIG.crossbow.reloadTime}초`
+            : `활: 사거리 ${t.ranged.range}m · 화살 피해 ${r1(t.ranged.damage * sx.damageMul)}${plus(t.ranged.damage * sx.damageMul, t.ranged.damage)}`
+          : '',
+        // 관통력: 상대 방어력을 그만큼 무시 (근접·원거리 공통, 쇠뇌 볼트는 고정값이 더해짐)
+        sx.penetration > 0 || t.ranged?.penetration
+          ? `관통력 <b>${Math.round(sx.penetration * 100)}%</b>${sx.penetration > (t.penetration ?? 0) ? ` <span class="up-bonus">(+${Math.round((sx.penetration - (t.penetration ?? 0)) * 100)}%)</span>` : ''}${t.ranged?.penetration ? ` · 볼트 관통력 <b>${Math.round(Math.min(0.95, sx.penetration + t.ranged.penetration) * 100)}%</b>` : ''}`
+          : '',
         horse >= 0 ? `말 기력: <b style="color:${hst.color}">${hst.name}</b>` : '',
         `지형 ${ti.icon} ${ti.name}${tMods.length ? ': ' + tMods.join(' · ') : ''}`,
         act ? `${act} · 효율 ${Math.round(st.efficiency * 100)}%` : '',

@@ -37,6 +37,8 @@ export interface UnitWorld {
   enemyUnits(team: Team): Unit[];
   /** (x,z) 반경 r 안의 team 병사 수 / 적 병사 수 */
   countNear(x: number, z: number, r: number, team: Team): { ally: number; enemy: number };
+  /** 쇠뇌: 부대 중심 → 부대 중심 사선 (0 = 열림, 1 언덕, 2 바위·나무, 3 아군) */
+  unitLineOfFire(from: Unit, to: Unit): number;
 }
 
 export type UnitEvent = 'rout' | 'rally' | 'shatter' | 'destroyed';
@@ -1139,6 +1141,9 @@ export class Unit {
    * 공격 명령의 목표가 사거리 안이면 그 부대, 아니면 사거리 안 가장 가까운 적 부대 (자유 사격).
    * 근접전에 휘말렸거나 화살이 없거나, 대기 진형을 아직 못 갖췄으면 쏘지 않음.
    */
+  /** 쇠뇌: 아군 부대가 사선을 막아 쏘지 못하고 기다리는 중 */
+  lofBlocked = false;
+
   private updateRanged(dt: number, world: UnitWorld) {
     this.fireCheckT -= dt;
     if (this.fireCheckT <= 0) {
@@ -1161,11 +1166,35 @@ export class Unit {
               best = e;
             }
           }
+          // 쇠뇌병: 사선이 열린 적 우선, 아군과 붙어 싸우는 적은 마지막 (그 안에서 가까운 순)
+          if (this.type.ranged!.direct && inRange.length) {
+            let bs = Infinity;
+            for (const e of inRange) {
+              const sc = distXZ(e.center, this.center) + (world.unitLineOfFire(this, e) !== 0 ? 1000 : 0) + (e.fightingCount > 0 ? 500 : 0);
+              if (sc < bs) {
+                bs = sc;
+                best = e;
+              }
+            }
+          }
           // 장별 자동 조준 규칙 (전술 교본 등) — 없으면 가장 가까운 적
-          if (Unit.rangedPick && inRange.length) best = Unit.rangedPick(this, inRange) ?? best;
+          else if (Unit.rangedPick && inRange.length) best = Unit.rangedPick(this, inRange) ?? best;
         }
       }
       this.fireUnit = best;
+      // 쇠뇌: 장전된 병사 중 절반 이상이 아군 때문에 못 쏘면 '사선 막힘' (깃발 아이콘)
+      if (this.type.ranged!.direct) {
+        let ready = 0;
+        let blocked = 0;
+        if (best)
+          for (const s of this.soldiers)
+            if (s.alive && s.weapon === 'bow' && s.xbLoaded) {
+              ready++;
+              if (s.lof === 3) blocked++;
+            }
+        this.lofBlocked = ready > 0 && blocked >= Math.max(1, ready * 0.5);
+        if (!best) for (const s of this.soldiers) s.lof = 0;
+      }
     }
     for (const s of this.soldiers) if (s.alive) s.shootUnit = this.fireUnit;
   }

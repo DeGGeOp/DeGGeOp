@@ -10,7 +10,7 @@ import type { UnitTypeConfig, UnitTypeId } from '../core/config';
 import { TECH_NODES, TECH_PAGES, TechLevels } from './TechTree';
 
 /** 보정할 수 있는 능력치 */
-export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain' | 'reach' | 'block' | 'range';
+export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain' | 'reach' | 'block' | 'range' | 'penetration';
 
 /** 가산 비율 묶음 (0.04 = +4%) */
 export type StatBonus = Partial<Record<StatKey, number>>;
@@ -25,6 +25,7 @@ export const STAT_LABELS: Record<StatKey, string> = {
   reach: '창 사거리',
   block: '막기 확률',
   range: '활 사거리',
+  penetration: '관통력',
 };
 
 export function addBonus(a: StatBonus, b: StatBonus): StatBonus {
@@ -72,6 +73,8 @@ export class UnitStats {
   readonly rangeMul: number;
   /** 근접 막기 확률 추가 (%p 합: 병과 기본 blockBonus + 테크 방패 막기) */
   readonly block: number;
+  /** 관통력 (0~1): 상대 실효 방어 = 방어 × (1 − 관통력). 병과 기본값 + 테크 (가산) */
+  readonly penetration: number;
 
   constructor(
     readonly base: UnitTypeConfig,
@@ -88,6 +91,7 @@ export class UnitStats {
     this.reachMul = m('reach');
     this.rangeMul = m('range');
     this.block = (base.blockBonus ?? 0) + (bonus.block ?? 0);
+    this.penetration = Math.min(0.95, (base.penetration ?? 0) + (bonus.penetration ?? 0));
   }
 
   /** 보정이 하나라도 있는지 */

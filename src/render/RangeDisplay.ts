@@ -17,6 +17,8 @@ const LIFT = 0.25;
 interface Shape {
   line: THREE.LineLoop;
   fill: THREE.Mesh;
+  /** 쇠뇌: 사선이 막힌 방향 (어둡게) */
+  shade?: THREE.Mesh;
   key: string;
   t: number;
 }
@@ -28,7 +30,10 @@ export class RangeDisplay {
   private fillMat = new THREE.MeshBasicMaterial({ color: 0x2b2219, transparent: true, opacity: 0.06, depthWrite: false, side: THREE.DoubleSide });
   private reachLineMat = new THREE.LineBasicMaterial({ color: 0x2b2219, transparent: true, opacity: 0.6, depthWrite: false });
   private reachFillMat = new THREE.MeshBasicMaterial({ color: 0x2b2219, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide });
+  private shadeMat = new THREE.MeshBasicMaterial({ color: 0x2b2219, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide });
   private time = 0;
+  /** 쇠뇌 사선이 막히는 거리 (Battle 이 넣음): 부대 중심에서 (sx,sz) 방향 */
+  rayBlockedAt: ((u: Unit, sx: number, sz: number, far: number) => number) | null = null;
 
   constructor() {
     this.group.renderOrder = 3;
@@ -45,14 +50,17 @@ export class RangeDisplay {
       want.add(u);
       const c = u.center;
       // 다시 계산: 부대가 1m 이상 움직였거나 방향·사거리·인원이 바뀌었을 때 (최대 초당 4번)
+      // 쇠뇌는 아군이 움직이면 막힌 방향이 바뀌므로 0.5초마다 다시
       const key = u.type.ranged
-        ? `${Math.round(c.x)}|${Math.round(c.z)}|${u.baseRange.toFixed(1)}`
+        ? `${Math.round(c.x)}|${Math.round(c.z)}|${u.baseRange.toFixed(1)}${u.type.ranged.direct ? '|' + Math.floor(this.time * 2) : ''}`
         : `${c.x.toFixed(1)}|${c.z.toFixed(1)}|${u.formation.facing.toFixed(2)}|${u.aliveCount}|${u.wallP.toFixed(1)}`;
       const old = this.shapes.get(u);
       if (old && (old.key === key || this.time - old.t < 0.25)) continue;
       if (old) this.drop(u, old);
       const pts = u.type.ranged ? this.archerOutline(u) : this.reachOutline(u);
-      this.shapes.set(u, this.build(pts, key, !u.type.ranged));
+      const sh = this.build(pts, key, !u.type.ranged);
+      if (u.type.ranged?.direct && this.rayBlockedAt) sh.shade = this.buildShade(u, pts);
+      this.shapes.set(u, sh);
     }
     for (const [u, s] of this.shapes) if (!want.has(u)) this.drop(u, s);
   }
@@ -154,7 +162,57 @@ export class RangeDisplay {
     return { line, fill, key, t: this.time };
   }
 
+  /** 쇠뇌: 방향마다 사선이 막히는 거리 ~ 사거리 끝을 어둡게 (막힌 부채꼴) */
+  private buildShade(u: Unit, pts: THREE.Vector3[]): THREE.Mesh | undefined {
+    const c = u.center;
+    const n = pts.length;
+    const inner: number[] = [];
+    const outer: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i];
+      const dx = p.x - c.x;
+      const dz = p.z - c.z;
+      const d = Math.hypot(dx, dz);
+      outer.push(d);
+      inner.push(d > 0.5 ? Math.min(d, this.rayBlockedAt!(u, dx / d, dz / d, d)) : d);
+    }
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const v = (i: number, r: number) => {
+      const a = (i / n) * Math.PI * 2;
+      const x = c.x + Math.sin(a) * r;
+      const z = c.z + Math.cos(a) * r;
+      pos.push(x, getHeight(x, z) + LIFT * 0.9, z);
+      return pos.length / 3 - 1;
+    };
+    const STEPS = 4;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (inner[i] >= outer[i] - 0.1 && inner[j] >= outer[j] - 0.1) continue;
+      // 두 방향 사이 띠를 반지름 방향으로 나눠 지형을 따라감
+      const a: number[] = [];
+      const b: number[] = [];
+      for (let k = 0; k <= STEPS; k++) {
+        a.push(v(i, inner[i] + ((outer[i] - inner[i]) * k) / STEPS));
+        b.push(v(j === 0 ? n : j, inner[j] + ((outer[j] - inner[j]) * k) / STEPS));
+      }
+      for (let k = 0; k < STEPS; k++) idx.push(a[k], a[k + 1], b[k + 1], a[k], b[k + 1], b[k]);
+    }
+    if (!idx.length) return undefined;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    const m = new THREE.Mesh(g, this.shadeMat);
+    m.renderOrder = 3;
+    this.group.add(m);
+    return m;
+  }
+
   private drop(u: Unit, s: Shape) {
+    if (s.shade) {
+      this.group.remove(s.shade);
+      s.shade.geometry.dispose();
+    }
     this.group.remove(s.line, s.fill);
     s.line.geometry.dispose();
     s.fill.geometry.dispose();

@@ -2,14 +2,16 @@ import { sfx } from '../audio/Sound';
 import * as THREE from 'three';
 import { CONFIG, PIKE, UnitTypeId } from './config';
 import { SpatialHash } from './SpatialHash';
+import { getHeight } from './Terrain';
+import { segmentBlocked } from './Obstacles';
 import { resolveMeleeHit } from '../combat/Melee';
-import { Arrow, ArrowSystem } from '../combat/Projectiles';
+import { Arrow, ArrowSystem, boltStats } from '../combat/Projectiles';
 import { resolveArrowHit } from '../combat/Ranged';
 import { unitSide } from '../combat/SpearWall';
 import { lastChargeSide, resolveChargeImpact } from '../combat/Charge';
 import { SoldierRenderer } from '../render/SoldierRenderer';
 import { Team } from '../units/Materials';
-import { Soldier, SoldierWorld } from '../units/Soldier';
+import { LofState, Soldier, SoldierWorld } from '../units/Soldier';
 import { Unit, UnitEvent, UnitWorld } from '../units/Unit';
 import { LooseHead } from '../units/LooseHead';
 import { HEAD_CENTER_HEIGHT } from '../units/Stickman';
@@ -181,12 +183,153 @@ export class Battle implements UnitWorld, SoldierWorld {
     sfx.arrowFired(s);
   }
 
+  /**
+   * 쇠뇌 사선 판정: s 의 발사 위치 → t 가슴. 0 = 열림, 1 = 언덕(지형), 2 = 바위·나무, 3 = 다른 아군 부대 병사.
+   * 같은 쇠뇌 부대 병사는 막지 않음 (앞줄은 장전 때 몸을 숙임).
+   */
+  lineOfFire(s: Soldier, t: Soldier): LofState {
+    const o = ArrowSystem.boltOrigin(s);
+    return this.lofBetween(o.x, o.y, o.z, t.position.x, t.position.y + 1.15 * t.scaleH, t.position.z, s.team, s.unit, t);
+  }
+
+  /** 부대 중심 → 부대 중심 사선 (자동 목표 고르기용) */
+  unitLineOfFire(from: Unit, to: Unit): LofState {
+    const c = from.center;
+    const e = to.center;
+    // 자기 부대 병사는 사선을 막지 않으므로 부대 중심에서 출발
+    const ox = c.x;
+    const oz = c.z;
+    return this.lofBetween(ox, getHeight(ox, oz) + 1.36, oz, e.x, getHeight(e.x, e.z) + 1.15, e.z, from.team, from, null);
+  }
+
+  /**
+   * 사거리 표시용: 부대 중심에서 (sx,sz) 방향으로 나아갈 때 사선이 처음 막히는 거리 (안 막히면 Infinity).
+   * 언덕(지평선 기울기) · 바위·나무 · 다른 아군 부대 병사
+   */
+  rayBlockedAt(u: Unit, sx: number, sz: number, far: number): number {
+    const c = u.center;
+    const y0 = getHeight(c.x, c.z) + 1.36;
+    const clr = CONFIG.crossbow.allyClearance;
+    let maxSlope = -Infinity;
+    let px = c.x;
+    let py = y0;
+    let pz = c.z;
+    for (let d = 1.5; d <= far; d += 1.5) {
+      const x = c.x + sx * d;
+      const z = c.z + sz * d;
+      const yt = getHeight(x, z) + 1.15;
+      if ((yt - y0) / d < maxSlope) return d;
+      maxSlope = Math.max(maxSlope, (getHeight(x, z) - y0 + 0.25) / d);
+      // 바위·나무 (가슴 높이 직선을 조금씩 이어 감)
+      const ly = yt;
+      if (segmentBlocked(px, py, pz, x, ly, z)) return d;
+      px = x;
+      py = ly;
+      pz = z;
+      let ally = false;
+      this.hash.query(x, z, clr + 0.4, (o) => {
+        if (o.alive && o.team === u.team && o.unit !== u) {
+          ally = true;
+          return true;
+        }
+      });
+      if (ally) return d;
+    }
+    return Infinity;
+  }
+
+  private lofBetween(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, team: Team, own: Unit, target: Soldier | null): LofState {
+    const d = Math.hypot(x1 - x0, z1 - z0);
+    if (d < 0.5) return 0;
+    // 1) 언덕: 1m 간격으로 지면이 사선보다 높으면 막힘
+    const n = Math.ceil(d);
+    for (let i = 1; i < n; i++) {
+      const k = i / n;
+      const x = x0 + (x1 - x0) * k;
+      const z = z0 + (z1 - z0) * k;
+      if (getHeight(x, z) > y0 + (y1 - y0) * k - 0.25) return 1;
+    }
+    // 2) 큰 바위·나무
+    if (segmentBlocked(x0, y0, z0, x1, y1, z1)) return 2;
+    // 3) 다른 아군 부대 병사가 사선 가까이 (목표 바로 옆에서 싸우는 아군 포함)
+    const clr = CONFIG.crossbow.allyClearance;
+    const ux = (x1 - x0) / d;
+    const uz = (z1 - z0) / d;
+    let blocked = false;
+    const step = 3;
+    for (let a = 0; a <= d && !blocked; a += step) {
+      const cx = x0 + ux * Math.min(d, a + step / 2);
+      const cz = z0 + uz * Math.min(d, a + step / 2);
+      this.hash.query(cx, cz, step / 2 + clr + 0.5, (o) => {
+        if (!o.alive || o.team !== team || o.unit === own || o === target) return;
+        const px = o.position.x - x0;
+        const pz = o.position.z - z0;
+        const along = px * ux + pz * uz;
+        if (along < 0.3 || along > d + 0.2) return;
+        const perp = Math.abs(px * uz - pz * ux);
+        if (perp > clr + o.radius * 0.5) return;
+        // 사선 높이가 머리 위로 지나가면 괜찮음 (말 탄 기병은 키가 큼)
+        const ly = y0 + (y1 - y0) * (along / d);
+        if (ly > o.position.y + o.bodyHeight + 0.1) return;
+        blocked = true;
+        return true;
+      });
+    }
+    return blocked ? 3 : 0;
+  }
+
+  /**
+   * 쇠뇌병이 unit 중 쏠 병사 고르기: 사선이 열린 적 우선, 아군과 붙어 싸우는 적은 마지막.
+   * 고른 결과(막힘 이유)는 s.lof 에 남김 (깃발 '사선 막힘'·디버그 선)
+   */
+  pickBoltTarget(s: Soldier, unit: Unit): Soldier | null {
+    const list = unit.soldiers;
+    let engagedPick: Soldier | null = null;
+    let worst: LofState = 0;
+    for (let tries = 0; tries < 6; tries++) {
+      const t = list[Math.floor(Math.random() * list.length)];
+      if (!t.alive || t.execRole === 'victim') continue;
+      const l = this.lineOfFire(s, t);
+      s.lofTarget = t;
+      if (l !== 0) {
+        if (l > worst || worst === 0) worst = l;
+        continue;
+      }
+      let ally = false;
+      this.hash.query(t.position.x, t.position.z, 1.6, (o) => {
+        if (o.alive && o.team === s.team && o.unit !== s.unit) {
+          ally = true;
+          return true;
+        }
+      });
+      if (!ally) {
+        s.lof = 0;
+        return t;
+      }
+      engagedPick ??= t;
+    }
+    if (engagedPick) {
+      s.lof = 0;
+      s.lofTarget = engagedPick;
+      return engagedPick;
+    }
+    s.lof = worst || 3;
+    return null;
+  }
+
+  fireBolt(s: Soldier, target: Soldier, accuracy: number) {
+    this.arrows.fireBolt(s, target, accuracy);
+    sfx.arrowFired(s, true);
+  }
+
   /** 화살이 지나는 위치에 몸이 있는 병사를 찾아 명중 처리 */
   private arrowHit = (a: Arrow): boolean => {
     const c = CONFIG.projectiles;
     let hit: Soldier | null = null;
     this.hash.query(a.x, a.z, c.hitRadius + 0.6, (o) => {
       if (!o.alive || o === a.shooter || o.execRole === 'victim') return;
+      // 볼트: 같은 쇠뇌 부대 병사는 지나감 (그 외 사선 위 병사는 아군이어도 맞음)
+      if (a.bolt && o.unit === a.shooter.unit) return;
       const rel = a.y - o.position.y;
       if (rel < 0.15 || rel > o.bodyHeight) return;
       const r = c.hitRadius + o.radius - 0.35;
@@ -197,6 +340,10 @@ export class Battle implements UnitWorld, SoldierWorld {
       return true;
     });
     if (!hit) return false;
+    if (a.bolt && (hit as Soldier).team === a.shooter.team) {
+      this.arrows.friendlyHits++;
+      boltStats.friendly++;
+    }
     resolveArrowHit(a, hit);
     return true;
   };

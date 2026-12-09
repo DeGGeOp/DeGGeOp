@@ -84,6 +84,19 @@ for (const p of data.pages) for (const n of p.nodes) n.page = p.id;
   }
 }
 
+// 궁병 「관통력」: 단계·비용·적용 병과는 CONFIG.penetration 이 정함
+{
+  const pn = data.pages.flatMap((p) => p.nodes).find((n) => n.id === 'archer.special1');
+  const c = CONFIG.penetration;
+  if (pn) {
+    pn.cost = [...c.cost];
+    pn.maxLevel = c.cost.length;
+    pn.effects = { penetration: c.perLevel };
+    pn.effectTypes = c.crossbow ? ['archer', 'crossbow'] : ['archer'];
+    pn.desc = `관통력 +${Math.round(c.perLevel * 100)}%/단계 — 상대 방어력을 그만큼 무시 (일반 궁병${c.crossbow ? '·쇠뇌병' : ''}). ${c.cost.length}단계 마스터 시 신규 병과 쇠뇌병 해금`;
+  }
+}
+
 export const TECH = {
   stats: data.stats,
   pages: data.pages,
