@@ -72,10 +72,15 @@ export function resolveChargeImpact(cav: Soldier, foot: Soldier, time: number): 
     chargeStats.trample++;
     return 'hit';
   }
+  // 방패 대형 정면: 돌격 피해 감소
+  const shell = side === 'front' ? 1 - CONFIG.abilities.testudo.chargeReduce * foot.unit.testudoP : 1;
   const dmg =
-    c.chargeDamage * mul * sideMul * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * foot.unit.hitTakenMul * (0.85 + Math.random() * 0.3);
-  foot.takeHit(dmg, cav, c.chargeKnockback * k, 'charge', true);
-  if (foot.alive) {
+    shell * c.chargeDamage * mul * sideMul * k * cav.unit.horseEfficiency * bonus * (cav.unit.breaking ? b.damageMul : 1) * foot.unit.hitTakenMul * (0.85 + Math.random() * 0.3);
+  foot.takeHit(dmg, cav, c.chargeKnockback * k * shell, 'charge', true);
+  // 방패 대형 정면: 맞댄 방패에 부딪혀 말이 느려지고, 방패병은 버티고 서 있을 수 있음
+  const held = shell < 1 && Math.random() < CONFIG.abilities.testudo.knockResist * foot.unit.testudoP;
+  if (shell < 1) cav.speed *= 1 - CONFIG.abilities.testudo.chargeStop * foot.unit.testudoP;
+  if (foot.alive && !held) {
     // 기병 진행 방향 기준 옆으로 튕겨내고 넘어뜨림
     const hx = Math.sin(cav.heading);
     const hz = Math.cos(cav.heading);

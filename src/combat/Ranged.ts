@@ -1,10 +1,14 @@
 import { CONFIG } from '../core/config';
 import type { Soldier } from '../units/Soldier';
 import type { Arrow } from './Projectiles';
+import { unitSide } from './SpearWall';
+
+/** 방패 대형이 막아 낸 화살 수 (테스트 측정용) */
+export const testudoArrowStats = { blocked: 0 };
 
 /**
  * 화살 명중 처리.
- *  1) 검병 방패: 정면에서 온 화살은 높은 확률로 막음 (측면은 낮게, 뒤는 못 막음)
+ *  1) 검방패병 방패: 정면에서 온 화살은 높은 확률로 막음 (측면은 낮게, 뒤는 못 막음)
  *  2) 갑옷: 방어 기술에 비례해 튕겨 나감
  *  3) 피해 = 화살 피해 × 쏜 부대 스태미나 효율 × 상성 × (0.85~1.15)
  */
@@ -19,6 +23,20 @@ export function resolveArrowHit(a: Arrow, def: Soldier) {
     const front = -(a.vx * Math.sin(def.heading) + a.vz * Math.cos(def.heading)) / hv;
     const p = front > 0.3 ? c.shieldFront : front > -0.3 ? c.shieldSide : 0;
     if (Math.random() < p) {
+      def.onDefended(att, true);
+      return;
+    }
+  }
+  // 방패 대형: 정면·머리 위 -80%, 측면 -50%, 후방은 그대로 (일반 방패 막기와 별개로 한 번 더)
+  const tp = def.unit.testudoP;
+  if (tp > 0 && def.shielded) {
+    const t = CONFIG.abilities.testudo;
+    const hv = Math.hypot(a.vx, a.vz) || 1;
+    const top = Math.atan2(-a.vy, hv) > (t.arrowTopPitch * Math.PI) / 180;
+    const side = unitSide(def.unit, att.position.x, att.position.z);
+    const k = side === 'rear' ? 0 : top || side === 'front' ? t.arrowFront : side === 'flank' ? t.arrowSide : 0;
+    if (Math.random() < k * tp) {
+      testudoArrowStats.blocked++;
       def.onDefended(att, true);
       return;
     }

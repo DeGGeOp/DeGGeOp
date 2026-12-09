@@ -5,7 +5,8 @@ import { Team } from '../units/Materials';
 import { WeaponType } from '../units/Weapons';
 import { LooseHead } from '../units/LooseHead';
 import { HorseRig } from '../units/Horse';
-import { createPose } from '../units/Pose';
+import { copyPose, createPose, Pose } from '../units/Pose';
+import { SHIELD_ROLES, shieldArmPose } from './TowerShield';
 import { idlePose, seatPose } from '../animations/locomotion';
 import { CONFIG, UnitClass, UnitLook, WeaponModel } from '../core/config';
 
@@ -43,6 +44,8 @@ interface Template {
   headParts: { local: THREE.Matrix4; batch: Batch; color: THREE.Color | null }[];
   /** 기병창: 기본 로컬 회전 + 안장 위 카우치 자세에서의 몸(root) 기준 회전 */
   lance?: { obj: THREE.Object3D; local: THREE.Quaternion; rest: THREE.Quaternion };
+  /** 대방패병 탑방패: 기본 자세에서 팔(elbowL) 기준 위치 */
+  tower?: { obj: THREE.Object3D; localPos: THREE.Vector3 };
 }
 
 export class SoldierRenderer {
@@ -170,6 +173,26 @@ export class SoldierRenderer {
         rig.root.updateMatrixWorld(true);
         t.lance = { obj: lo, local: lo.quaternion.clone(), rest: lo.getWorldQuaternion(new THREE.Quaternion()) };
       }
+      const ts = rig.towerShieldObj;
+      if (ts) {
+        // 기본 검 자세에서 방패가 몸 기준 'hold' 자리에 오도록 팔 기준 위치·회전을 정함 (죽으면 팔을 따라 이대로)
+        const p = createPose();
+        idlePose(p, 0, 'sword');
+        rig.root.position.set(0, 0, 0);
+        rig.root.rotation.set(0, 0, 0);
+        rig.root.scale.set(1, 1, 1);
+        rig.applyPose(p);
+        rig.root.updateMatrixWorld(true);
+        const el = ts.parent!;
+        const inv = new THREE.Matrix4().copy(el.matrixWorld).invert();
+        const h = SHIELD_ROLES.hold;
+        const localPos = h.pos.clone().applyMatrix4(inv);
+        const qe = el.getWorldQuaternion(new THREE.Quaternion()).invert();
+        ts.position.copy(localPos);
+        ts.quaternion.copy(qe.multiply(h.quat));
+        ts.updateMatrixWorld(true);
+        t.tower = { obj: ts, localPos };
+      }
       this.templates.set(key, t);
     }
     return t;
@@ -203,6 +226,34 @@ export class SoldierRenderer {
     }
   }
   private camPos = new THREE.Vector3();
+  private tPose = createPose();
+  private sv = new THREE.Vector3();
+  private sv2 = new THREE.Vector3();
+  private sq = new THREE.Quaternion();
+  private sq2 = new THREE.Quaternion();
+  private sm = new THREE.Matrix4();
+  private ss = new THREE.Vector3();
+
+  /**
+   * 탑방패 자리: 평소엔 팔을 따라 움직이되 늘 똑바로 세움(몸 기준 hold 회전),
+   * 방패 대형 진행도 tp 만큼 역할 자리(정면·옆·지붕)로 옮김. 부위 행렬을 직접 써 넣음
+   */
+  private placeShield(obj: THREE.Object3D, root: THREE.Object3D, scale: number, role: 'front' | 'left' | 'right' | 'roof' | null, tp: number) {
+    // 팔을 따라가는 위치 (템플릿 로컬 그대로)
+    this.sv.setFromMatrixPosition(obj.matrixWorld);
+    this.sq.copy(root.quaternion).multiply(SHIELD_ROLES.hold.quat);
+    if (role) {
+      const r = SHIELD_ROLES[role];
+      this.sv2.copy(r.pos).applyMatrix4(root.matrixWorld);
+      this.sv.lerp(this.sv2, tp);
+      this.sq2.copy(root.quaternion).multiply(r.quat);
+      this.sq.slerp(this.sq2, tp);
+    }
+    this.ss.setScalar(scale);
+    this.sm.compose(this.sv, this.sq, this.ss);
+    obj.matrixWorld.copy(this.sm);
+    for (const c of obj.children) c.matrixWorld.multiplyMatrices(this.sm, c.matrix);
+  }
 
   private qa = new THREE.Quaternion();
   private qb = new THREE.Quaternion();
@@ -249,8 +300,18 @@ export class SoldierRenderer {
       root.rotation.set(0, s.heading, 0);
       root.scale.set(s.scaleW, s.scaleH, s.scaleW);
       t.rig.pikeAngle = s.pikeAngle;
-      t.rig.applyPose(s.pose, s.alive);
+      // 대방패병 방패 대형: 왼팔을 역할 자세로
+      const tw = t.tower;
+      const tp = tw && s.alive ? s.unit.testudoP : 0;
+      const role = tp > 0.001 ? s.testudoRole : null;
+      let pose: Pose = s.pose;
+      if (role) {
+        pose = copyPose(s.pose, this.tPose);
+        shieldArmPose(pose, role, tp);
+      }
+      t.rig.applyPose(pose, s.alive);
       root.updateMatrixWorld(true);
+      if (tw && s.alive) this.placeShield(tw.obj, root, s.scaleH, role, tp);
       const ln = t.lance;
       const lock = ln && s.mounted && s.alive ? s.lanceLock : 0;
       if (ln && lock > 0.01) {

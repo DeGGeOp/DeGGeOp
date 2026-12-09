@@ -1,6 +1,6 @@
 /**
  * 제6장 · 망치와 모루
- * 넓은 평원. 아군 검병 40×4(모루)가 가운데서 적 검병 30×10(5부대씩 앞뒤 2열)과 시작하자마자 맞붙고(자동 교전),
+ * 넓은 평원. 아군 검방패병 40×4(모루)가 가운데서 적 검방패병 30×10(5부대씩 앞뒤 2열)과 시작하자마자 맞붙고(자동 교전),
  * 적 뒷줄은 앞줄 부대가 무너지면 앞으로 나와 교대함 — 기병의 첫 목표는 이 뒷줄의 등.
  * 양 날개 끝(적에서 약 50m)의 기병 25×2(망치)가 옆으로 돌아 적의 등을 친다.
  * 적은 정면 보병만 노리고, 등을 맞기 전엔 돌아서지 않음. 단, 기병이 '걸어서' 가까이 오면 일부가 돌아섬.
@@ -175,12 +175,12 @@ export const CH6: TacticsChapter = {
   map: fieldMap('넓은 평원', 16, { flatRadius: 160, relief: 0.12 }),
   camera: { x: 0, z: 4, distance: 110, yaw: Math.PI + 0.25 },
   player: [
-    ...ANVIL_X.map((x, i) => ({ type: 'sword' as const, size: 40, x, z: ANVIL_Z, facing: 0, label: i === 1 ? '검병 40 × 4 (모루)' : '' })),
+    ...ANVIL_X.map((x, i) => ({ type: 'sword' as const, size: 40, x, z: ANVIL_Z, facing: 0, label: i === 1 ? '검방패병 40 × 4 (모루)' : '' })),
     { type: 'cavalry', size: 25, x: -72, z: -8, facing: 0, label: '기병 (망치)' },
     { type: 'cavalry', size: 25, x: 72, z: -8, facing: 0, label: '기병 (망치)' },
   ],
   enemy: [
-    ...ENEMY_X.map((x, i) => ({ type: 'sword' as const, size: 30, x, z: ENEMY_Z, facing: Math.PI, label: i === 2 ? '검병 30 × 10 (2열)' : '' })),
+    ...ENEMY_X.map((x, i) => ({ type: 'sword' as const, size: 30, x, z: ENEMY_Z, facing: Math.PI, label: i === 2 ? '검방패병 30 × 10 (2열)' : '' })),
     ...ENEMY_X.map((x) => ({ type: 'sword' as const, size: 30, x, z: REAR_Z, facing: Math.PI, label: '' })),
   ],
   diagram: {

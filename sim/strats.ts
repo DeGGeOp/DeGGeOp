@@ -37,8 +37,8 @@ export const STRATS: Record<string, Strategy[]> = {
     { name: '본대만 싸움 (별동대 대기)', good: false, act: () => {} },
   ],
   ch5: [
-    { name: '검병으로 출구 봉쇄 + 궁병 4부대 집중 사격', good: true, act: (c, dt) => ch5Block(c, dt, 'focus') },
-    { name: '검병이 다리를 건너 적 쪽으로 나가 싸움', good: false, act: ch5Cross },
+    { name: '검방패병으로 출구 봉쇄 + 궁병 4부대 집중 사격', good: true, act: (c, dt) => ch5Block(c, dt, 'focus') },
+    { name: '검방패병이 다리를 건너 적 쪽으로 나가 싸움', good: false, act: ch5Cross },
     { name: '출구 봉쇄 + 궁병이 흩어져 각자 다른 적을 쏨 (비교용)', good: true, compare: true, act: (c, dt) => ch5Block(c, dt, 'spread') },
   ],
   ch6: [
@@ -109,7 +109,7 @@ function split(c: TacCtx, dt: number) {
 // ---------------------------------------------------------------------------
 const EXIT_Z = -13;
 
-/** 검병 2부대: 출구 바로 앞에 넓은 대기 진형 */
+/** 검방패병 2부대: 출구 바로 앞에 넓은 대기 진형 */
 function ch5Hold(c: TacCtx) {
   once(c, 'block', () => {
     const [a, b] = c.player;
@@ -166,7 +166,7 @@ function ch5Block(c: TacCtx, dt: number, mode: 'focus' | 'spread') {
   }
 }
 
-/** 잘못된 전술: 검병이 다리를 건너 적 쪽 강둑에서 싸움 (궁병은 자동 사격) */
+/** 잘못된 전술: 검방패병이 다리를 건너 적 쪽 강둑에서 싸움 (궁병은 자동 사격) */
 function ch5Cross(c: TacCtx, dt: number) {
   c.mem.s_t = (c.mem.s_t ?? 0) - dt;
   if (c.mem.s_t > 0) return;
@@ -235,7 +235,7 @@ function ch6Hammer(c: TacCtx, dt: number, mode: 'rear' | 'front') {
 const { MARKER } = CH7_GEOM;
 const CH7_SLOTS = [-15, 0, 15];
 
-/** 검병이 언덕 위 적과 맞붙음 */
+/** 검방패병이 언덕 위 적과 맞붙음 */
 function ch7Engage(c: TacCtx) {
   CH7_GEOM.swords(c).forEach((u, i) => {
     if (down(u)) return;

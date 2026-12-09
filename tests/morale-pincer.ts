@@ -1,4 +1,4 @@
-/** [보병·사기] 보병 협공 — 검병 2 (정면+후방) vs 창병 */
+/** [보병·사기] 보병 협공 — 검방패병 2 (정면+후방) vs 창병 */
 import { MAP_BORDER_FIELD } from '../src/core/MapDef';
 import { chargeAll, defineTest, OX, OZ, unit } from '../src/battle/TestPreset';
 
@@ -7,7 +7,7 @@ export default defineTest({
   category: 'morale',
   order: 1,
   title: '보병 협공',
-  desc: '검병 2부대가 대기 창병을 정면과 등 뒤에서 협공 — 측면·후방 보너스, 사기 하락, 패주 확인',
+  desc: '검방패병 2부대가 대기 창병을 정면과 등 뒤에서 협공 — 측면·후방 보너스, 사기 하락, 패주 확인',
   map: MAP_BORDER_FIELD,
   camera: { x: OX, z: OZ + 12, distance: 50, yaw: -Math.PI / 2 - 0.5 },
   player: [unit('sword', OX, OZ - 6, 0), unit('sword', OX, OZ + 34, Math.PI)],

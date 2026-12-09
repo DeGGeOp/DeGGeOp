@@ -7,7 +7,7 @@ export default defineTest({
   category: 'terrain',
   order: 1,
   title: '고지 vs 저지',
-  desc: '같은 검병끼리: 저지의 아군이 중앙 언덕 위에서 대기하는 적을 공격 — 오르막·고지 보너스 확인',
+  desc: '같은 검방패병끼리: 저지의 아군이 중앙 언덕 위에서 대기하는 적을 공격 — 오르막·고지 보너스 확인',
   map: MAP_BORDER_FIELD,
   camera: { x: 0, z: -24, distance: 80, yaw: -Math.PI / 2 - 0.3 },
   player: [unit('sword', 0, -50, 0)],

@@ -7,7 +7,7 @@ export default defineTest({
   category: 'faction',
   order: 0,
   title: '정규군 외형 확인',
-  desc: '에델 왕국 정규군 창병·검병·궁병·기병(파랑 제복·가슴 문장)과 맞은편 농민 창병·낫병·적 정규군 검병(빨강·다른 문장) — 싸우지 않음, 카메라를 돌려 외형 비교',
+  desc: '에델 왕국 정규군 창병·검방패병·궁병·기병(파랑 제복·가슴 문장)과 맞은편 농민 창병·낫병·적 정규군 검방패병(빨강·다른 문장) — 싸우지 않음, 카메라를 돌려 외형 비교',
   map: MAP_BORDER_FIELD,
   camera: { x: OX, z: OZ + 7, distance: 17, yaw: -Math.PI / 2 - 0.35 },
   player: [

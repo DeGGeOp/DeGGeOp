@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { detail, Materials, Team, tinted } from './Materials';
-import { emblemMaterial, HERALDRY, mapUvToCell } from './Heraldry';
+import { emblemMaterial, HERALDRY, mapUvToCell, type EmblemCell } from './Heraldry';
 
 /**
  * 무기 모델 (기본 도형 조합).
@@ -99,6 +99,110 @@ export function createShield(team: Team): THREE.Group {
   const boss = mesh(KITE.boss, Materials.steel);
   boss.position.set(0, 0.06, 0.02);
   k.add(boss);
+  return g;
+}
+
+/**
+ * 대방패병의 큰 탑방패 (키의 약 2/3): 위가 살짝 둥근 직사각형, 가로로 휜 쇠판.
+ * 거친 짙은 철 + 두꺼운 테두리 + 리벳 + 가운데 돋을새김 문장(왕국 문장 칸).
+ * 로컬 좌표: 앞면 = +Z, 위 = +Y, 원점 = 방패 중심 (렌더러가 몸 기준으로 세워 둠)
+ */
+export const TOWER = { w: 0.62, h: 1.1, bend: 0.75 };
+const TOWER_GEO = (() => {
+  const { w, h, bend } = TOWER;
+  const R = w / bend; // 휜 반지름
+  const top = (u: number) => h / 2 + 0.05 * Math.cos(u * Math.PI * 0.5); // 위 가장자리 아치
+  /** u(-1~1 가로), y → 휜 면 위 점 (+off = 앞으로) */
+  const at = (u: number, y: number, off = 0) => {
+    const a = (u * bend) / 2;
+    return new THREE.Vector3(Math.sin(a) * (R + off), y, Math.cos(a) * (R + off) - R);
+  };
+  // 앞판: 가로 12 × 세로 2 칸, 뒤판은 짙은 면
+  const face = new THREE.BufferGeometry();
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const NU = 12;
+  for (let i = 0; i <= NU; i++) {
+    const u = -1 + (2 * i) / NU;
+    for (const yy of [-h / 2, top(u)]) {
+      const p = at(u, yy);
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  for (let i = 0; i < NU; i++) {
+    const a = i * 2;
+    idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  face.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  face.setIndex(idx);
+  face.computeVertexNormals();
+  // 두께: 같은 면을 조금 뒤로 (뒷면)
+  const back = face.clone().translate(0, 0, -0.025);
+  // 테두리: 가장자리를 따라 굵은 관
+  const edge: THREE.Vector3[] = [];
+  for (let i = 0; i <= NU; i++) edge.push(at(-1 + (2 * i) / NU, top(-1 + (2 * i) / NU), 0.01));
+  for (let i = NU; i >= 0; i--) edge.push(at(-1 + (2 * i) / NU, -h / 2, 0.01));
+  edge.push(edge[0].clone());
+  const rim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge, false, 'catmullrom', 0.05), 64, 0.022, 5, false);
+  // 가로 띠 두 줄 (쇠 보강판)
+  const bands = [-0.3, 0.3].map((y) => {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= NU; i++) pts.push(at(-1 + (2 * i) / NU, y, 0.006));
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.012, 4, false);
+  });
+  // 리벳: 테두리 안쪽 + 띠 위
+  const rivets: THREE.BufferGeometry[] = [];
+  const riv = (u: number, y: number) => {
+    const p = at(u, y, 0.012);
+    rivets.push(new THREE.SphereGeometry(0.016, 6, 4).translate(p.x, p.y, p.z));
+  };
+  for (let i = 0; i <= 6; i++) {
+    const u = -0.88 + (1.76 * i) / 6;
+    riv(u, -h / 2 + 0.05);
+    riv(u, top(u) - 0.05);
+    riv(u, -0.3);
+    riv(u, 0.3);
+  }
+  for (const y of [-0.42, -0.15, 0.15, 0.42]) {
+    riv(-0.9, y);
+    riv(0.9, y);
+  }
+  // 문장 돋을새김: 가운데 둥근 쇠 바탕 + 문장 데칼
+  const plate = new THREE.CylinderGeometry(0.17, 0.17, 0.03, 20).rotateX(Math.PI / 2).translate(0, 0.0, 0.02);
+  const plateRim = new THREE.TorusGeometry(0.17, 0.014, 5, 24).translate(0, 0, 0.034);
+  const crest = (c: number) => {
+    const g = new THREE.PlaneGeometry(0.26, 0.26);
+    mapUvToCell(g, c as EmblemCell, 0.02);
+    return g.translate(0, 0, 0.037);
+  };
+  return {
+    face,
+    back,
+    iron: mergeGeometries([rim, ...bands, plateRim, plate]),
+    rivets: mergeGeometries(rivets),
+    crest: [0, 1, 2, 3].map(crest),
+    /** 안쪽 손잡이 (팔에 거는 가죽 끈 두 개) */
+    straps: mergeGeometries([0.12, -0.12].map((y) => new THREE.BoxGeometry(0.2, 0.035, 0.03).translate(0, y, -0.05))),
+  };
+})();
+
+export function createTowerShield(team: Team): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'towerShield';
+  g.add(mesh(TOWER_GEO.face, Materials.darkIron));
+  g.add(mesh(TOWER_GEO.back, Materials.bootRegDark));
+  g.add(mesh(TOWER_GEO.iron, Materials.darkPlate));
+  g.add(detail(mesh(TOWER_GEO.rivets, Materials.darkPlate)));
+  g.add(detail(mesh(TOWER_GEO.crest[HERALDRY[team].emblem], emblemMaterial)));
+  g.add(mesh(TOWER_GEO.straps, Materials.leather));
+  return g;
+}
+
+/** 대방패병 검: 일반 검보다 조금 길고 넓은 칼날 */
+export function createBroadSword(): THREE.Group {
+  const g = createSword();
+  g.name = 'broadsword';
+  g.scale.set(1.35, 1.1, 1.12);
   return g;
 }
 

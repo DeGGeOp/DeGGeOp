@@ -1,7 +1,7 @@
 /**
  * [병과] 파이크병 테스트 정의 (tests/unit-pike-*.ts · unit-pikecmp-*.ts 가 씀).
  * 적(빨강) = 파이크 30명 (방진) 또는 비교용 동일 비용 창병, 아군(파랑) = 공격 측.
- * 판정은 파이크 판에만: 정면 기병·검병엔 압승, 측면·궁병엔 패배.
+ * 판정은 파이크 판에만: 정면 기병·검방패병엔 압승, 측면·궁병엔 패배.
  */
 import { cavalryBreakMeter, EZ, pushMeter } from './pikeTests';
 import { OX, OZ, unit } from './TestPreset';
@@ -42,19 +42,19 @@ export const wedge = {
 export const sword = {
   id: 'sword',
   order: 3,
-  title: '방진 vs 정면 검병',
-  desc: '검병이 파이크 방진 정면으로 진격 — 3열 찌르기·감속·밀어내기로 방진 압승',
+  title: '방진 vs 정면 검방패병',
+  desc: '검방패병이 파이크 방진 정면으로 진격 — 3열 찌르기·감속·밀어내기로 방진 압승',
   camera: cam,
   player: [unit('sword', OX, OZ - 40, 0)],
   simLimit: 150,
-  expect: (o: O) => (pikeWins(0.3)(o) ? null : '정면 검병을 압도하지 못함'),
+  expect: (o: O) => (pikeWins(0.3)(o) ? null : '정면 검방패병을 압도하지 못함'),
 };
 
 export const flank = {
   id: 'flank',
   order: 4,
-  title: 'vs 검병 측면 공격',
-  desc: '방진을 친 파이크 옆구리(서쪽)로 검병 2부대가 돌입 — 회전 불가·측면 사기 손실로 파이크 패배',
+  title: 'vs 검방패병 측면 공격',
+  desc: '방진을 친 파이크 옆구리(서쪽)로 검방패병 2부대가 돌입 — 회전 불가·측면 사기 손실로 파이크 패배',
   camera: { x: OX - 14, z: EZ, distance: 66, yaw: -Math.PI / 2 - 0.3 },
   player: [unit('sword', OX - 44, EZ - 6, Math.PI / 2), unit('sword', OX - 44, EZ + 8, Math.PI / 2)],
   simLimit: 150,
@@ -65,7 +65,7 @@ export const close = {
   id: 'close',
   order: 5,
   title: '근접 밀치기 (적이 파고든 상황)',
-  desc: '검병이 이미 파이크 앞줄 1m 안에 붙은 채 시작 — 찌르지 못하고 창대로 밀치기만 (빨간 원 = 근접 한계)',
+  desc: '검방패병이 이미 파이크 앞줄 1m 안에 붙은 채 시작 — 찌르지 못하고 창대로 밀치기만 (빨간 원 = 근접 한계)',
   camera: { x: OX, z: EZ - 8, distance: 34, yaw: -Math.PI / 2 - 0.6 },
   player: [unit('sword', OX, EZ - 7.5, 0)],
   ability: false,

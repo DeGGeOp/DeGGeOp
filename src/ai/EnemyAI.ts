@@ -218,6 +218,13 @@ export class EnemyAI {
       }
       memo.braceFacing = null;
     }
+    // 대방패병: 궁병 사거리 안에서 다가가는 동안 방패 대형, 맞붙을 만큼 가까워지면 해제 (어려움만)
+    if (u.ability === 'testudo' && this.difficulty === 'hard') {
+      const archers = foes.some((f) => f.type.ranged && dist(f, u) < 75);
+      const near = foes.some((f) => !f.type.ranged && dist(f, u) < 14);
+      const want = archers && !near && !u.engaged;
+      if (want !== u.abilityOn) u.toggleAbility();
+    }
     if (!this.advancing) return;
     if (u.abilityOn && (u.ability === 'spearWall' || u.ability === 'pikeSquare')) u.toggleAbility();
     this.attack(u, this.pick(u, foes, load), load);
@@ -368,7 +375,7 @@ export class EnemyAI {
     const L2 = bx * bx + bz * bz || 1;
     for (const f of foes) {
       if (f === target || f.type.ranged || f.isCavalry) continue;
-      if (f.fightingCount > f.aliveCount * 0.4 && f.type.cls !== 'spear') continue; // 바쁜 검병은 무시
+      if (f.fightingCount > f.aliveCount * 0.4 && f.type.cls !== 'spear') continue; // 바쁜 검방패병은 무시
       const t = Math.max(0, Math.min(1, ((f.center.x - ax) * bx + (f.center.z - az) * bz) / L2));
       const px = ax + bx * t - f.center.x;
       const pz = az + bz * t - f.center.z;

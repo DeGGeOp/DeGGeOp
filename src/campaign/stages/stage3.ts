@@ -136,7 +136,7 @@ export const STAGE3: CampaignStage = {
     measure: (c) => `파도 ${c.mem.wave ?? 0}/${WAVES.length} 출발`,
     simLimit: 420,
   },
-  // 생존 창병·검병 + 보상 800 으로 검병 1부대 더
+  // 생존 창병·검방패병 + 보상 800 으로 검방패병 1부대 더
   simArmy: [
     { type: 'spear', size: 27, xp: 14 },
     { type: 'sword', size: 27, xp: 12 },

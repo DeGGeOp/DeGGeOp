@@ -224,7 +224,7 @@ export const CH4: TacticsChapter = {
   camera: { x: 0, z: -40, distance: 95, yaw: Math.PI + 0.25 },
   player: [
     { type: 'sword', size: 30, x: -14, z: -65, facing: 0, label: '' },
-    { type: 'sword', size: 30, x: 0, z: -65, facing: 0, label: '검병 30 × 3' },
+    { type: 'sword', size: 30, x: 0, z: -65, facing: 0, label: '검방패병 30 × 3' },
     { type: 'sword', size: 30, x: 14, z: -65, facing: 0, label: '' },
   ],
   enemy: POSTS.map(([x, z, size], i) => ({ type: 'sword' as const, size, x, z, facing: Math.PI, label: `${i + 1}` })),

@@ -2,7 +2,7 @@ import { Pose } from '../units/Pose';
 import { Clip, defineClip } from './Clip';
 import type { WeaponStance } from './locomotion';
 
-/** 방패로 막기 (검병) */
+/** 방패로 막기 (검방패병) */
 export const shieldBlock = defineClip({
   name: 'shield-block',
   blendIn: 0.06,

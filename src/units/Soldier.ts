@@ -458,9 +458,30 @@ export class Soldier {
   engageT = 99;
 
   /** 교전 자세가 아니면서 움직이는 중 → 근접 방어 무시 (창벽진은 이동 불가라 해당 없음) */
+  /** 방패 대형 안쪽·뒷줄 (공격하지 않고 자리를 지킴) */
+  get testudoBack() {
+    return this.unit.testudoP > 0.5 && this.rank >= CONFIG.abilities.testudo.attackRanks;
+  }
+
+  /** 방패 대형에서 이 병사의 방패 역할: 앞줄 정면 · 양 끝 열 바깥 · 나머지 머리 위 */
+  get testudoRole(): 'front' | 'left' | 'right' | 'roof' {
+    const u = this.unit;
+    const cols = Math.max(1, Math.min(u.formation.cols, u.aliveCount));
+    const r = this.rank;
+    if (r === 0) return 'front';
+    const rows = Math.ceil(u.aliveCount / cols);
+    const inRow = r === rows - 1 ? u.aliveCount - r * cols : cols;
+    const c = this.slotIndex - r * cols;
+    if (c === 0) return 'left';
+    if (c === inRow - 1) return 'right';
+    return 'roof';
+  }
+
   get exposedMoving() {
     const di = CONFIG.defenseIgnore;
     if (this.unit.immobile) return false;
+    // 방패 대형: 이동 중에도 방패를 든 채 → '이동 중 방어 무시' 적용 안 됨 (후방 공격은 여전히 무시)
+    if (this.unit.testudoP >= 0.5) return false;
     return this.speed >= di.moveSpeed && this.engageT > di.engageGrace && !this.attacking;
   }
 
@@ -509,7 +530,7 @@ export class Soldier {
   onDefended(from: Soldier, arrow = false) {
     if (!this.alive) return;
     {
-      // 소리: 정면이면 방패(검병) 또는 무기로 막음, 그 밖은 피함(소리 없음)
+      // 소리: 정면이면 방패(검방패병) 또는 무기로 막음, 그 밖은 피함(소리 없음)
       const [, fz] = this.localDir(from);
       const front = fz < -0.2 || arrow;
       sfx.defended(this, front && this.shielded, front && !arrow && this.stance !== 'none', arrow);
@@ -722,6 +743,8 @@ export class Soldier {
       }
       // 창벽진·파이크 방진: 대열을 지킴 — 닿지 않는 적을 쫓아 나가지 않고 자기 자리로, 몸도 정면 ±45° 안에서만 돌림
       const wall = this.unit.immobile && !this.mounted;
+      // 방패 대형: 맨 앞줄만 공격, 나머지는 자기 자리에서 방패를 든 채 버팀
+      const shellHold = this.testudoBack;
       if (wall) {
         const gf = this.unit.formation.facing;
         let da = face - gf;
@@ -729,7 +752,8 @@ export class Soldier {
         const lim = Math.PI / 4;
         if (Math.abs(da) > lim) face = gf + Math.sign(da) * lim;
       }
-      if (wall && d > reach * 0.9 + this.pokeBonus) {
+      if (shellHold) face = this.unit.formation.facing;
+      if ((wall || shellHold) && (d > reach * 0.9 + this.pokeBonus || shellHold)) {
         this.navState = 'wall';
         this.strafeT = 0;
         if (this.goal) {

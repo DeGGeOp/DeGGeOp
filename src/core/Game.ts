@@ -1,5 +1,6 @@
 import { SpearWallDebug } from '../render/SpearWallDebug';
 import { FacingDebug } from '../render/FacingDebug';
+import { ShieldDebug } from '../render/ShieldDebug';
 import { PikeRangeDebug } from '../render/PikeRangeDebug';
 import { RangeDisplay } from '../render/RangeDisplay';
 import { OrderFx } from '../render/OrderFx';
@@ -80,6 +81,7 @@ const DEBUG_FIELD: Record<DebugKey, keyof GameSettings> = {
   conceal: 'debugConceal',
   spearWall: 'debugSpearWall',
   pikeRange: 'debugPikeRange',
+  shieldDir: 'debugShieldDir',
   facing: 'debugFacing',
   sounds: 'debugSounds',
   fps: 'showFps',
@@ -95,6 +97,7 @@ export class Game {
   private colliderDebug!: THREE.LineSegments;
   private readonly spearWallDebug = new SpearWallDebug();
   private readonly pikeRangeDebug = new PikeRangeDebug();
+  private readonly shieldDebug = new ShieldDebug();
   private readonly facingDebug = new FacingDebug();
   private readonly rangeDisplay = new RangeDisplay();
   private readonly orderFx = new OrderFx();
@@ -170,6 +173,7 @@ export class Game {
     this.buildMap();
     scene.add(this.spearWallDebug.group);
     scene.add(this.pikeRangeDebug.group);
+    scene.add(this.shieldDebug.group);
     scene.add(this.facingDebug.group);
     scene.add(this.rangeDisplay.group, this.orderFx.group);
     scene.add(this.ignoreDebug.mesh);
@@ -809,7 +813,7 @@ export class Game {
         front -= d + 5;
       }
           };
-    // 보병 정렬: 창병-검병 교차, 가운데에 검병
+    // 보병 정렬: 창병-검방패병 교차, 가운데에 검방패병
     inf.sort((a, b) => (a.type.cls === b.type.cls ? 0 : a.type.cls === 'sword' ? -1 : 1));
     const order: Unit[] = [];
     inf.forEach((u, k) => (k % 2 === 0 ? order.push(u) : order.unshift(u)));
@@ -1396,6 +1400,7 @@ export class Game {
     this.colliderDebug.visible = CONFIG.debug.colliders;
     this.spearWallDebug.update(this.battle.units);
     this.pikeRangeDebug.update(this.battle.units);
+    this.shieldDebug.update(this.battle.units);
     this.facingDebug.update(this.battle.time, this.battle.units);
     this.rangeDisplay.update(dt, this.phase === 'menu' || this.phase === 'result' ? [] : this.selected);
     this.orderFx.update(dt);

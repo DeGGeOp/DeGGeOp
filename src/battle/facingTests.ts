@@ -133,7 +133,7 @@ export function facingMeter() {
   };
 }
 
-const LABEL: Partial<Record<UnitTypeId, string>> = { sword: '검병', spear: '창병', pike: '파이크병', cavalry: '기병', archer: '궁병(단검)' };
+const LABEL: Partial<Record<UnitTypeId, string>> = { sword: '검방패병', spear: '창병', pike: '파이크병', cavalry: '기병', archer: '궁병(단검)' };
 
 /** 공격 부대 type 이 같은 병과 1부대에게 돌진 (run: 달리기). 양쪽 다 [돌격!] 때 서로를 공격 */
 export function facingTest(type: UnitTypeId, run: boolean, order: number, foe: UnitTypeId = type): TestPreset {

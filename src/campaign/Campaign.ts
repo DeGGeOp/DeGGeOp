@@ -154,8 +154,9 @@ export const UNLOCK_HINT: Partial<Record<UnitTypeId, string>> = {
   cavalry: '이후 스테이지에서 해금',
 };
 /** 정규군 병과 (모병 목록 순서) */
-export const KINGDOM_TYPES: UnitTypeId[] = ['spear', 'pike', 'sword', 'archer', 'cavalry'];
+export const KINGDOM_TYPES: UnitTypeId[] = ['spear', 'pike', 'sword', 'heavyShield', 'archer', 'cavalry'];
 UNLOCK_HINT.pike = '테크트리 창병 「사거리 증가」 마스터 시 해금';
+UNLOCK_HINT.heavyShield = '테크트리 보병 「방패 막기」 마스터 시 해금';
 
 /**
  * 테크트리 병과 노드(파이크병 등) 해금 반영: on = 지금 드러난 병과, off = 숨겨진 병과.

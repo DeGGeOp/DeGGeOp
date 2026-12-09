@@ -4,8 +4,8 @@
  * 적 창병 8부대가 두 파도로 건너옴: 1파 4부대가 동시에 출발해 다리 입구에 몰려 종대로 연달아 건너고(다리 위·입구에 밀집),
  * 1파 선두가 출구에서 맞붙고 15초 뒤(또는 1파 2부대가 무너지면 즉시) 2파 4부대가 동시에 출발.
  * 궁병 3부대 이상이 한 적을 동시에 쏘면 그 적의 사기가 빠르게 꺾임(집중 사격 공포) — 흩어 쏘면 출구가 버티지 못함.
- * 아군 검병 2부대로 출구를 막고, 둔덕 위 궁병 4부대가 다리 위에 몰린 적을 집중 사격.
- * 출구가 뚫리면(앞을 막는 검병이 없으면) 건너온 적은 넓게 펼쳐 궁병을 덮침.
+ * 아군 검방패병 2부대로 출구를 막고, 둔덕 위 궁병 4부대가 다리 위에 몰린 적을 집중 사격.
+ * 출구가 뚫리면(앞을 막는 검방패병이 없으면) 건너온 적은 넓게 펼쳐 궁병을 덮침.
  * 이 장의 배율(적 사기 상한·궁병 조준 규칙)은 이 파일에만 있고 일반 게임 CONFIG 는 그대로.
  */
 import { bridges, bridgeLocal, TT, terrainAt } from '../../core/Terrain';
@@ -179,8 +179,8 @@ export const CH5: TacticsChapter = {
   title: '화력 집중',
   desc: '좁은 길목은 적의 숫자를 무의미하게 만듭니다.\n길목을 막고, 몰려 있는 적에게 화살을 집중하세요.',
   lesson: '길목 봉쇄, 집중 사격',
-  goal: '다리를 건너오는 적 8부대를 모두 무찌르세요 (검병 2부대가 모두 패주하면 패배)',
-  loseHint: '검병 2부대로 다리 출구 앞을 [대기]로 막고, 궁병 여러 부대로 같은 적을 [공격]하세요.',
+  goal: '다리를 건너오는 적 8부대를 모두 무찌르세요 (검방패병 2부대가 모두 패주하면 패배)',
+  loseHint: '검방패병 2부대로 다리 출구 앞을 [대기]로 막고, 궁병 여러 부대로 같은 적을 [공격]하세요.',
   map: fieldMap('강가 나루', 15, {
     relief: 0.3,
     flatRadius: 120,
@@ -216,7 +216,7 @@ export const CH5: TacticsChapter = {
   camera: { x: 0, z: -22, distance: 85, yaw: Math.PI + 0.35 },
   player: [
     { type: 'sword', size: 30, x: -9, z: EXIT_Z - 9, facing: 0, label: '' },
-    { type: 'sword', size: 30, x: 9, z: EXIT_Z - 9, facing: 0, label: '검병 30 × 2' },
+    { type: 'sword', size: 30, x: 9, z: EXIT_Z - 9, facing: 0, label: '검방패병 30 × 2' },
     { type: 'archer', size: 30, x: -30, z: EXIT_Z - 34, facing: 0, label: '' },
     { type: 'archer', size: 30, x: -10, z: EXIT_Z - 40, facing: 0, label: '' },
     { type: 'archer', size: 30, x: 10, z: EXIT_Z - 40, facing: 0, label: '궁병 30 × 4' },
@@ -234,7 +234,7 @@ export const CH5: TacticsChapter = {
   hints: [
     {
       id: 'start',
-      text: '검병 두 부대로 다리 출구를 막으세요.\n[대기]로 출구 앞에 진형을 짜면 됩니다.',
+      text: '검방패병 두 부대로 다리 출구를 막으세요.\n[대기]로 출구 앞에 진형을 짜면 됩니다.',
       when: (c) => c.time > 0.3,
       duration: 9,
     },
@@ -274,7 +274,7 @@ export const CH5: TacticsChapter = {
   ],
   update: enemyAI,
   rangedPick: (a, l) => rangedPick(a, l),
-  // 다리 출구를 막던 검병 2부대가 모두 패주(또는 전멸)하면 패배
+  // 다리 출구를 막던 검방패병 2부대가 모두 패주(또는 전멸)하면 패배
   lost: (c) => c.player.filter((u) => u.type.id === 'sword').every(down),
   simLimit: 480,
 };

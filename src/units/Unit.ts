@@ -274,6 +274,7 @@ export class Unit {
   ) {
     this.type = UNIT_TYPES[typeId];
     this.stats = new UnitStats(this.type);
+    this.stamina = this.horseStamina = this.stats.staminaMax;
     const n = clampSize(this.type, size ?? this.type.unitSize);
     this.size = n;
     this.baseCols = autoCols(n, this.type.formAspect);
@@ -760,6 +761,7 @@ export class Unit {
 
   setRunning(on: boolean) {
     if (this.routing) return;
+    if (on && this.testudoOn) return; // 방패 대형 중엔 달리기 불가
     this.running = on;
     this.updateTravelSpeeds();
   }
@@ -773,8 +775,8 @@ export class Unit {
   // -------------------------------------------------------------------------
 
   /** 이 병과의 특수능력 (없으면 null → '준비 중') */
-  get ability(): 'spearWall' | 'pikeSquare' | 'wedge' | null {
-    return this.isPike ? 'pikeSquare' : this.type.cls === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
+  get ability(): 'spearWall' | 'pikeSquare' | 'wedge' | 'testudo' | null {
+    return this.type.model === 'heavyShield' ? 'testudo' : this.isPike ? 'pikeSquare' : this.type.cls === 'spear' ? 'spearWall' : this.isCavalry ? 'wedge' : null;
   }
 
   /** 파이크병 (긴 파이크 · 앞 3열 찌르기 · 근접 밀어내기 · 파이크 방진) */
@@ -793,6 +795,16 @@ export class Unit {
   /** 창벽진 진행도 (창병만) */
   get wallP() {
     return this.type.cls === 'spear' ? this.abilityP : 0;
+  }
+
+  /** 방패 대형 진행도 (대방패병만) */
+  get testudoP() {
+    return this.type.model === 'heavyShield' ? this.abilityP : 0;
+  }
+
+  /** 방패 대형이 켜져 있음 (달리기 불가) */
+  get testudoOn() {
+    return this.type.model === 'heavyShield' && this.abilityOn;
   }
 
   /** 쐐기대형 진행도 (기병만) */
@@ -822,6 +834,22 @@ export class Unit {
       } else this.abilityOn = false; // 창을 거둔 뒤(releaseTime) 원래 간격으로
       return;
     }
+    if (this.ability === 'testudo') {
+      // 방패 대형: 간격을 좁히고 달리기 해제. 이동은 가능 (느리게)
+      this.abilityOn = !this.abilityOn;
+      const k = this.abilityOn ? CONFIG.abilities.testudo.spacingMul : 1 / CONFIG.abilities.testudo.spacingMul;
+      if (this.abilityOn) this.running = false;
+      const f = this.formation;
+      if (f.sx !== undefined) f.sx *= k;
+      if (f.sz !== undefined) f.sz *= k;
+      if (this.moveDest && this.moveDest !== f) {
+        if (this.moveDest.sx !== undefined) this.moveDest.sx *= k;
+        if (this.moveDest.sz !== undefined) this.moveDest.sz *= k;
+      }
+      this.reassign();
+      if (this.order === 'hold') this.formed = false;
+      return;
+    }
     this.abilityOn = !this.abilityOn;
   }
 
@@ -838,6 +866,12 @@ export class Unit {
         const f = this.fromCenter(this.center.x, this.center.z, this.facing);
         this.orderHold(f);
       }
+      return;
+    }
+    if (ab === 'testudo') {
+      const a = CONFIG.abilities.testudo;
+      this.abilityP = this.abilityOn ? Math.min(1, this.abilityP + dt / a.setTime) : Math.max(0, this.abilityP - dt / a.releaseTime);
+      if (Math.abs(this.abilityP - prev) > 0 && (this.abilityP === 0 || this.abilityP === 1)) this.updateTravelSpeeds();
       return;
     }
     const w = CONFIG.abilities.wedge;
@@ -871,7 +905,11 @@ export class Unit {
   get moveSpeed() {
     const eff = this.isCavalry ? this.horseStage.efficiency : this.efficiency;
     const k = 1 - (1 - eff) * CONFIG.stamina.speedInfluence;
-    return this.type.walkSpeed * (this.running || this.charging ? this.runMultiplier : 1) * k;
+    // 방패 대형: 달리기 불가 · 속도 감소 (형성 정도에 비례)
+    const tp = this.testudoP;
+    const run = (this.running || this.charging) && !this.testudoOn;
+    const tk = 1 - (1 - CONFIG.abilities.testudo.speedMul) * Math.max(tp, this.testudoOn ? 1 : 0);
+    return this.type.walkSpeed * (run ? this.runMultiplier : 1) * k * tk;
   }
 
   get runMultiplier() {
@@ -893,7 +931,7 @@ export class Unit {
     const w = this.type.weight;
     let d = 0;
     if (combat) d -= c.combatDrain * w;
-    if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w;
+    if (isMoving) d -= (running ? c.runDrain : c.walkDrain) * w * (1 + (CONFIG.abilities.testudo.moveDrainMul - 1) * this.testudoP);
     const st0 = this.stats;
     d *= this.tStamina * tutorialMods.staminaDrain * st0.staminaDrainMul; // 지형·오르막 배율 (튜토리얼 배율은 평소 1) × 테크
     // 회복: 숲 그늘에서 쉬면 +20%, 습지·여울 안에서는 -50%
@@ -939,10 +977,15 @@ export class Unit {
 
   private setFormation(f: Formation) {
     // 숲·바위지대에선 대형 간격이 자동으로 조금 벌어짐
-    const sp = f.sx === undefined ? this.spacingMulAt(f) : 1;
+    const sp0 = f.sx === undefined;
+    const sp = sp0 ? this.spacingMulAt(f) : 1;
     if (f.sx === undefined) f.sx = (this.type.spacingX ?? CONFIG.formation.spacingX) * sp;
     if (f.sz === undefined) f.sz = (this.type.spacingZ ?? CONFIG.formation.spacingZ) * sp;
     if (this.isCavalry) f.wedge = this.abilityP;
+    if (this.testudoOn && sp0) {
+      f.sx = f.sx! * CONFIG.abilities.testudo.spacingMul;
+      f.sz = f.sz! * CONFIG.abilities.testudo.spacingMul;
+    }
     this.formation = f;
     this.reassign();
   }

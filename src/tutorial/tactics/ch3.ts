@@ -17,8 +17,8 @@ export const CH3: TacticsChapter = {
     { type: 'sword', size: 10, x: -23, z: -4, facing: 0, label: '별동대' },
   ],
   enemy: [
-    { type: 'sword', size: 20, x: -11, z: 45, facing: Math.PI, label: '검병 20' },
-    { type: 'sword', size: 20, x: 11, z: 45, facing: Math.PI, label: '검병 20' },
+    { type: 'sword', size: 20, x: -11, z: 45, facing: Math.PI, label: '검방패병 20' },
+    { type: 'sword', size: 20, x: 11, z: 45, facing: Math.PI, label: '검방패병 20' },
   ],
   diagram: {
     view: [-45, -32, 35, 55],

@@ -7,7 +7,7 @@ export default defineTest({
   category: 'terrain',
   order: 4,
   title: '숲 은폐',
-  desc: '서쪽 숲에 숨은 적 검병 옆을 아군 검병이 걸어서 지나감 — 몇 m 에서 발견하는지 (원 = 발견 거리, 기본 25m)',
+  desc: '서쪽 숲에 숨은 적 검방패병 옆을 아군 검방패병이 걸어서 지나감 — 몇 m 에서 발견하는지 (원 = 발견 거리, 기본 25m)',
   map: MAP_BORDER_FIELD,
   camera: { x: -70, z: 0, distance: 95, yaw: -Math.PI / 2 - 0.2 },
   player: [unit('sword', -56, -70, 0)],

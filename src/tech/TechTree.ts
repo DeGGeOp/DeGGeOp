@@ -71,6 +71,19 @@ interface TechData {
 const data = raw as unknown as TechData;
 for (const p of data.pages) for (const n of p.nodes) n.page = p.id;
 
+// 보병 「방패 막기」: 단계·비용·적용 병과는 CONFIG.shieldBlock 이 정함 (json 값을 덮어씀)
+{
+  const sb = data.pages.flatMap((p) => p.nodes).find((n) => n.id === 'infantry.special1');
+  const c = CONFIG.shieldBlock;
+  if (sb) {
+    sb.cost = [...c.cost];
+    sb.maxLevel = c.cost.length;
+    sb.effects = { block: c.perLevel };
+    sb.effectTypes = c.heavyShield ? ['sword', 'heavyShield'] : ['sword'];
+    sb.desc = `근접 공격 막기 확률 +${Math.round(c.perLevel * 1000) / 10}%p/단계 (검방패병${c.heavyShield ? '·대방패병' : ''}). ${c.cost.length}단계 마스터 시 신규 병과 대방패병 해금`;
+  }
+}
+
 export const TECH = {
   stats: data.stats,
   pages: data.pages,

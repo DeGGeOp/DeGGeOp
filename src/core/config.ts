@@ -10,7 +10,7 @@ import type { WeaponType } from '../units/Weapons';
 export type UnitClass = 'spear' | 'sword' | 'archer' | 'cavalry';
 
 /** 병과 id. 새 진영 병과는 여기에 추가하고 UNIT_TYPES 에 데이터를 넣는다 */
-export type UnitTypeId = UnitClass | 'pike' | 'peasantSpear' | 'peasantScythe';
+export type UnitTypeId = UnitClass | 'pike' | 'heavyShield' | 'peasantSpear' | 'peasantScythe';
 
 /** 진영 (외형·이름표·모병 가능 여부 구분). 나중에 귀족군·바르크 왕국군 등을 추가 */
 export type FactionId = 'edel' | 'peasant';
@@ -20,9 +20,10 @@ export const FACTIONS: Record<FactionId, { name: string; desc: string }> = {
 };
 
 /** 외형 (졸라맨 위에 덧붙이는 옷·모자). 없으면 정규군 기본 외형 */
-export type UnitLook = 'peasant' | 'pike';
+export type UnitLook = 'peasant' | 'pike' | 'heavyShield';
 /** 무기 모양 바꾸기 (동작은 weapon 그대로). 농민 창병 = 쇠스랑, 농민 낫병 = 낫·도끼 */
-export type WeaponModel = 'pitchfork' | 'farmTool' | 'pike';
+/** heavyShield = 대방패병: 넓은 검 + 키 2/3 높이 무쇠 사각 방패 */
+export type WeaponModel = 'pitchfork' | 'farmTool' | 'pike' | 'heavyShield';
 
 export interface UnitTypeConfig {
   id: UnitTypeId;
@@ -83,6 +84,10 @@ export interface UnitTypeConfig {
     /** 명중 정확도 배율 */
     accuracy: number;
   };
+  /** 기본 막기 확률 추가 (%p, 0.15 = +15%p) — 근접 공격을 막을 확률에 더함 (대방패병) */
+  blockBonus?: number;
+  /** 스태미나 최대치 배율 (기본 1) */
+  staminaMaxMul?: number;
   /** 이번 단계에서 전투 배치 가능 여부 */
   implemented: boolean;
 }
@@ -119,6 +124,31 @@ export const PIKE = {
   marchAngle: 1.3,
   /** 파이크 각도가 바뀌는 속도 (/초) */
   angleRate: 2.2,
+};
+
+/** 검방패병 기본값 (대방패병 수치의 기준) */
+const SWORD_BASE = { hp: 100, attack: 46, defense: 32, damage: 16, walkSpeed: 1.55, cost: 500, weight: 1.15 };
+
+/**
+ * 대방패병 (보병 계열 파생 병과, 테크트리 보병 「방패 막기」 마스터 시 해금).
+ * 수치는 검방패병 대비 배율로 — UNIT_TYPES.heavyShield 가 이 값으로 만들어짐.
+ * 보병 페이지의 원(공격력·방어력·체력·기력) 보너스는 검방패병과 똑같이 받음
+ */
+export const HEAVY = {
+  /** 공격력 (공격 기술·피해 모두) */
+  attackMul: 0.9,
+  hpMul: 1.25,
+  /** 방어 기술 (상대 명중률 감소) */
+  defenseMul: 1.5,
+  /** 기본 막기 확률 추가 (%p) */
+  blockBonus: 0.15,
+  /** 스태미나 최대치 · 소모 속도 */
+  staminaMaxMul: 1.3,
+  drainMul: 1.5,
+  speedMul: 0.85,
+  costMul: 1.5,
+  /** 공격 간격 (넓고 무거운 검) */
+  attackInterval: 1.25,
 };
 
 export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
@@ -174,22 +204,49 @@ export const UNIT_TYPES: Record<UnitTypeId, UnitTypeConfig> = {
     id: 'sword',
     cls: 'sword',
     faction: 'edel',
-    name: '검병',
+    name: '검방패병',
     weapon: 'sword',
     unitSize: 30,
     minSize: 10,
     maxSize: 40,
     formAspect: 3.3,
-    hp: 100,
-    attack: 46,
-    defense: 32,
-    damage: 16,
+    hp: SWORD_BASE.hp,
+    attack: SWORD_BASE.attack,
+    defense: SWORD_BASE.defense,
+    damage: SWORD_BASE.damage,
     reach: 1.15,
     attackInterval: 1.1,
-    walkSpeed: 1.55,
-    cost: 500,
+    walkSpeed: SWORD_BASE.walkSpeed,
+    cost: SWORD_BASE.cost,
     bonusVs: { spear: 1.25 },
-    weight: 1.15,
+    weight: SWORD_BASE.weight,
+    implemented: true,
+  },
+  heavyShield: {
+    id: 'heavyShield',
+    cls: 'sword',
+    faction: 'edel',
+    name: '대방패병',
+    weapon: 'sword',
+    model: 'heavyShield',
+    look: 'heavyShield',
+    shield: true,
+    unitSize: 30,
+    minSize: 10,
+    maxSize: 40,
+    formAspect: 3.3,
+    hp: Math.round(SWORD_BASE.hp * HEAVY.hpMul),
+    attack: Math.round(SWORD_BASE.attack * HEAVY.attackMul),
+    defense: Math.round(SWORD_BASE.defense * HEAVY.defenseMul),
+    damage: Math.round(SWORD_BASE.damage * HEAVY.attackMul * 10) / 10,
+    reach: 1.25,
+    attackInterval: HEAVY.attackInterval,
+    walkSpeed: Math.round(SWORD_BASE.walkSpeed * HEAVY.speedMul * 100) / 100,
+    cost: Math.round(SWORD_BASE.cost * HEAVY.costMul),
+    bonusVs: { spear: 1.25 },
+    weight: SWORD_BASE.weight * HEAVY.drainMul,
+    blockBonus: HEAVY.blockBonus,
+    staminaMaxMul: HEAVY.staminaMaxMul,
     implemented: true,
   },
   archer: {
@@ -335,6 +392,15 @@ function steps(base: string, n: number) {
 
 export const CONFIG = {
   /**
+   * 테크트리 보병 「방패 막기」 별 노드: 단계당 근접 막기 확률 +perLevel(%p), 단계별 비용.
+   * 마스터(마지막 단계) 시 대방패병 해금. heavyShield = 대방패병에도 적용할지
+   */
+  shieldBlock: {
+    perLevel: 0.025,
+    cost: [400, 600, 800, 1000],
+    heavyShield: true,
+  },
+  /**
    * 게임 이름 — 게임 안의 모든 표기(탭 제목·메인 메뉴 로고·로딩 화면·HUD·홈 화면 manifest)가 이 값을 씀.
    * 이름을 바꿀 땐 여기만 고치면 됨 (package.json·README·CREDITS·워크플로 제목은 문서라 따로).
    */
@@ -437,7 +503,7 @@ export const CONFIG = {
     aimHeight: 1.0,
     /** 명중 판정 반경 (병사 중심에서) */
     hitRadius: 0.42,
-    /** 방패 막기 확률 (정면 / 측면) — 검병 */
+    /** 방패 막기 확률 (정면 / 측면) — 검방패병 */
     shieldFront: 0.6,
     shieldSide: 0.2,
     /** 갑옷: 방어 기술 / 이 값 = 화살이 튕겨 나갈 확률 */
@@ -535,6 +601,41 @@ export const CONFIG = {
       sideMoraleMul: 2,
       /** 앞 몇 열이 파이크를 겨누는지 (나머지는 비스듬히) */
       levelRanks: 4,
+    },
+    /**
+     * 대방패병: 방패 대형 (토글, 테스투도) — 촘촘히 붙어 방패를 맞대 상자 모양 방패 벽.
+     * 앞열 = 정면, 양 끝 열 = 바깥 옆, 안쪽·뒷열 = 머리 위 지붕. 후방은 방패가 없음
+     */
+    testudo: {
+      name: '방패 대형',
+      icon: '▣',
+      /** 완성까지 / 푸는 데 걸리는 시간 (초) */
+      setTime: 2,
+      releaseTime: 1,
+      /** 대형 간격 배율 (촘촘하게) */
+      spacingMul: 0.72,
+      /** 받는 화살 피해 감소: 정면·위(가파르게 떨어지는 화살) / 측면 (후방은 그대로) */
+      arrowFront: 0.8,
+      arrowSide: 0.5,
+      /** 이 각도(도) 이상 내리꽂히는 화살은 '위에서' 온 것으로 봄 (지붕 방패) */
+      arrowTopPitch: 40,
+      /** 정면 근접 막기 확률 추가 (%p) */
+      frontBlock: 0.12,
+      /** 정면 돌격(모멘텀 공격·기병 돌격) 피해 감소 */
+      chargeReduce: 0.3,
+      /** 정면 기병 돌격이 돌파로 이어지지 않을 확률 (방패 벽, 부딪힐 때마다 판정 → 1 이면 다 짠 대형은 정면 돌파 불가) */
+      breakResist: 1,
+      /** 정면 기병 돌격에 부딪힌 방패병이 넘어지지 않고 버틸 확률 */
+      knockResist: 0.5,
+      /** 정면 기병 돌격이 방패 벽에 부딪힐 때 말 속도 감소 */
+      chargeStop: 0.35,
+      /** 이동 속도 배율 (달리기 불가) */
+      speedMul: 0.5,
+      /** 공격: 앞 몇 열만 · 피해 배율 */
+      attackRanks: 1,
+      damageMul: 0.5,
+      /** 방패 대형으로 움직일 때 스태미나 소모 배율 */
+      moveDrainMul: 1.6,
     },
     /** 기병: 쐐기대형 (토글) */
     wedge: {
@@ -915,7 +1016,7 @@ export const CONFIG = {
     /** 교전 자세를 잠깐 벗어나도 이 시간(초) 동안은 교전 자세 유지 (작은 발걸음 흔들림 방지) */
     engageGrace: 0.6,
   },
-  debug: { facing: false, stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false },
+  debug: { facing: false, stamina: false, targets: false, cavPath: false, colliders: false, sounds: false, spearWall: false, defenseIgnore: false, conceal: false, pikeRange: false, shieldDir: false },
   /**
    * 사운드 (public/sounds/*.mp3). 같은 그룹 파일이 여러 개면 랜덤 재생.
    * 파일이 없거나 불러오지 못한 그룹은 합성 소리(synth)로 대신함.

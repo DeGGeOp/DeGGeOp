@@ -1,5 +1,5 @@
 /**
- * 기본 배치 (DOM 없음): 앞줄 보병(창·검 교차, 가운데 검병), 뒷줄 궁병, 양 날개 기병.
+ * 기본 배치 (DOM 없음): 앞줄 보병(창·검 교차, 가운데 검방패병), 뒷줄 궁병, 양 날개 기병.
  * 캠페인 배치 화면의 [자동 배치], 커스텀 배틀(양측), 시뮬레이션이 같이 쓴다.
  */
 import { CONFIG, UNIT_TYPES, UnitTypeId } from '../core/config';
@@ -56,7 +56,7 @@ export function autoPlacements(army: { type: UnitTypeId; size: number }[], zone:
   const inf = items.filter((it) => !it.t.ranged && it.t.cls !== 'cavalry');
   const arch = items.filter((it) => it.t.ranged);
   const cav = items.filter((it) => it.t.cls === 'cavalry');
-  // 보병 정렬: 창병-검병 교차, 가운데에 검병
+  // 보병 정렬: 창병-검방패병 교차, 가운데에 검방패병
   inf.sort((a, b) => (a.t.cls === b.t.cls ? 0 : a.t.cls === 'sword' ? -1 : 1));
   const order: Item[] = [];
   inf.forEach((u, k) => (k % 2 === 0 ? order.push(u) : order.unshift(u)));

@@ -35,6 +35,9 @@ export const Materials = {
   bootRegDark: new THREE.MeshStandardMaterial({ color: 0x55331c, roughness: 0.8 }),
   brass: new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.4, metalness: 0.7 }),
   /** 파이크병: 판금 흉갑·철모 (밝은 강철), 깃털 장식 (흰색), 짙은 천 (줄무늬 바지·소매 트임) */
+  /** 대방패병: 살짝 광택 있는 짙은 판금 · 거친 짙은 철 (탑방패) */
+  darkPlate: new THREE.MeshStandardMaterial({ color: 0x7c828c, roughness: 0.3, metalness: 0.72 }),
+  darkIron: new THREE.MeshStandardMaterial({ color: 0x5d5f63, roughness: 0.8, metalness: 0.45, side: THREE.DoubleSide }),
   plate: new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.28, metalness: 0.78 }),
   feather: new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.9, side: THREE.DoubleSide }),
   clothDark: new THREE.MeshStandardMaterial({ color: 0x23252b, roughness: 0.9 }),

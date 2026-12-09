@@ -12,7 +12,7 @@ export default defineTest({
   category: 'terrain',
   order: 3,
   title: '장애물 통과',
-  desc: '검병은 바위지대(큰 바위 우회·작은 바위 밟기)를 건너고 기병은 그 너머 궁병에게 돌격, 기병 1부대는 서쪽 숲을 가로지름',
+  desc: '검방패병은 바위지대(큰 바위 우회·작은 바위 밟기)를 건너고 기병은 그 너머 궁병에게 돌격, 기병 1부대는 서쪽 숲을 가로지름',
   map: MAP_BORDER_FIELD,
   camera: { x: -70, z: -60, distance: 110, yaw: -Math.PI / 2 - 0.4 },
   player: [unit('sword', -64, -134, 0), unit('cavalry', -48, -140, 0), unit('cavalry', -96, -70, 0)],
@@ -20,7 +20,7 @@ export default defineTest({
   charge: (c) => {
     const [inf, cav, forest] = c.player;
     const arch = c.enemy[0];
-    // 검병은 바위지대 건너편까지 걸어서, 기병은 궁병을 향해 돌격 (바위 뒤는 화살 엄폐)
+    // 검방패병은 바위지대 건너편까지 걸어서, 기병은 궁병을 향해 돌격 (바위 뒤는 화살 엄폐)
     inf.orderMove(-62, -80);
     if (!down(arch)) cav.orderAttack(arch);
     forest.orderMove(FOREST_GOAL.x, FOREST_GOAL.z);
@@ -36,7 +36,7 @@ export default defineTest({
   won: (c) => c.mem.infAt !== undefined && c.mem.cavAt !== undefined && c.mem.forestAt !== undefined,
   measure: (c) => {
     const t = (v?: number) => (v === undefined ? '—' : `${v.toFixed(0)}초`);
-    return `바위 통과 검병 ${t(c.mem.infAt)} · 기병 ${t(c.mem.cavAt)} · 숲 통과 기병 ${t(c.mem.forestAt)}`;
+    return `바위 통과 검방패병 ${t(c.mem.infAt)} · 기병 ${t(c.mem.cavAt)} · 숲 통과 기병 ${t(c.mem.forestAt)}`;
   },
   debug: ['colliders'],
   simLimit: 180,

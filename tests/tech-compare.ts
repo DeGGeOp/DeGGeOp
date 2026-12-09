@@ -1,10 +1,10 @@
-/** [테크] 테크 비교 — 같은 검병 30명끼리, 아군만 공격력·방어력 최대 */
+/** [테크] 테크 비교 — 같은 검방패병 30명끼리, 아군만 공격력·방어력 최대 */
 import { MAP_BORDER_FIELD } from '../src/core/MapDef';
 import { defineTest, OX, OZ, unit } from '../src/battle/TestPreset';
 import { down } from '../src/battle/BattleSetup';
 import { maxLevelsWhere } from '../src/tech/TechTree';
 
-/** 검병 공격력·방어력 5단계 전부 (+20% · +20%) */
+/** 검방패병 공격력·방어력 5단계 전부 (+20% · +20%) */
 const MAX_SWORD = maxLevelsWhere((n) => n.page === 'infantry' && (n.stat === 'attack' || n.stat === 'defense'));
 
 export default defineTest({
@@ -12,7 +12,7 @@ export default defineTest({
   category: 'tech',
   order: 1,
   title: '테크 비교',
-  desc: '같은 검병 30명끼리, 아군(파랑)만 공격력·방어력 최대 (+20%) — 정면으로 맞붙어 테크 효과 확인',
+  desc: '같은 검방패병 30명끼리, 아군(파랑)만 공격력·방어력 최대 (+20%) — 정면으로 맞붙어 테크 효과 확인',
   map: MAP_BORDER_FIELD,
   camera: { x: OX, z: OZ + 10, distance: 45, yaw: -Math.PI / 2 - 0.4 },
   player: [unit('sword', OX, OZ, 0, { size: 30 })],

@@ -10,7 +10,7 @@ export default defineTest({
   category: 'terrain',
   order: 2,
   title: '평지 돌격 vs 습지 돌격',
-  desc: '기병 2부대가 같은 검병에게 동시에 돌격: 왼쪽은 평지, 오른쪽은 습지(돌격력 30%, 돌파 불가)',
+  desc: '기병 2부대가 같은 검방패병에게 동시에 돌격: 왼쪽은 평지, 오른쪽은 습지(돌격력 30%, 돌파 불가)',
   map: MAP_BORDER_FIELD,
   camera: { x: 51, z: 36, distance: 85, yaw: 0.15 },
   player: [unit('cavalry', 34, 74, Math.PI), unit('cavalry', 68, 74, Math.PI)],

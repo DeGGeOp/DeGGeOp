@@ -1,6 +1,6 @@
 /**
  * 제7장 · 거짓 후퇴
- * 가파른 언덕 위에 적 검병 30×4 + 창병 30×1 (정면으로 치면 지는 규모). 아군 쪽으로 완만한 평지,
+ * 가파른 언덕 위에 적 검방패병 30×4 + 창병 30×1 (정면으로 치면 지는 규모). 아군 쪽으로 완만한 평지,
  * 양옆 숲에 아군 기병 20×2 가 숨어 있음 (숲 은폐).
  * 적 AI: 언덕에서 버티며 올라오는 부대만 맞받아침. 맞붙었던 상대가 등을 돌려 물러나면 패주로 착각해
  * 달려서 언덕을 내려와 쫓음 — 병사마다 가장 가까운 아군을 쫓느라 대열이 흩어짐(받는 피해·사기 하락 증가),
@@ -183,7 +183,7 @@ export const CH7: TacticsChapter = {
   title: '거짓 후퇴',
   desc: '언덕 위의 적은 공격하기 어렵습니다.\n도망치는 척해서 적을 언덕에서 끌어내리고,\n쫓아오느라 흐트러진 적을 되돌아서 치세요.',
   lesson: '거짓 후퇴로 적을 끌어내려 흐트러진 대열 치기',
-  goal: '적 5부대를 모두 무찌르세요 (검병 3부대가 모두 패주하면 패배)',
+  goal: '적 5부대를 모두 무찌르세요 (검방패병 3부대가 모두 패주하면 패배)',
   loseHint: '잠깐 맞붙은 뒤 [대기]로 표시된 지점까지 물러나고, 돌아서서 맞선 뒤 숲 속 기병으로 덮치세요.',
   map: fieldMap('언덕 아래 들판', 17, {
     hills: [HILL],
@@ -197,7 +197,7 @@ export const CH7: TacticsChapter = {
   camera: { x: 0, z: 14, distance: 105, yaw: Math.PI + 0.3 },
   player: [
     { type: 'sword', size: 30, x: -20, z: 8, facing: 0, label: '' },
-    { type: 'sword', size: 30, x: 0, z: 8, facing: 0, label: '검병 30 × 3' },
+    { type: 'sword', size: 30, x: 0, z: 8, facing: 0, label: '검방패병 30 × 3' },
     { type: 'sword', size: 30, x: 20, z: 8, facing: 0, label: '' },
     { type: 'cavalry', size: 20, x: -46, z: -14, facing: 0.6, label: '기병 (숲 매복)' },
     { type: 'cavalry', size: 20, x: 46, z: -14, facing: -0.6, label: '기병 (숲 매복)' },
@@ -208,7 +208,7 @@ export const CH7: TacticsChapter = {
     x,
     z,
     facing: Math.PI,
-    label: i === 1 ? '검병 30 × 4' : i === 2 ? '창병 30' : '',
+    label: i === 1 ? '검방패병 30 × 4' : i === 2 ? '창병 30' : '',
   })),
   diagram: {
     view: [-75, -38, 75, 95],

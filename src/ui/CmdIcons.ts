@@ -2,7 +2,7 @@
  * 명령 버튼 아이콘 (인라인 SVG, 단색 흰 선, viewBox 24). 외부 이미지 없음.
  * 튜토리얼·전술 교본 문구의 [공격] 같은 표기 옆에도 같은 아이콘을 작게 붙인다.
  */
-export type CmdIconId = 'attack' | 'move' | 'hold' | 'run' | 'spearWall' | 'pikeSquare' | 'wedge' | 'special';
+export type CmdIconId = 'attack' | 'move' | 'hold' | 'run' | 'spearWall' | 'pikeSquare' | 'wedge' | 'testudo' | 'special';
 
 const P: Record<CmdIconId, string> = {
   // 검 두 자루 X 자 (칼날 · 코등이 · 손잡이)
@@ -23,6 +23,8 @@ const P: Record<CmdIconId, string> = {
   pikeSquare: `<rect x="2.5" y="12" width="7" height="9" fill="currentColor" stroke="none" opacity="0.55"/>${[13, 16.5, 20].map((y) => `<line x1="3" y1="${y}" x2="18.5" y2="${y - 9}"/><path d="M${17.4} ${y - 11.4} L${21.5} ${y - 11} L${19.6} ${y - 7.3} Z" fill="currentColor" stroke-width="1"/>`).join('')}`,
   // 쐐기대형: 뾰족한 삼각형
   wedge: `<path d="M12 2.5 L21 20.5 L3 20.5 Z" stroke-linejoin="round"/><path d="M12 9 L16 17 L8 17 Z" fill="currentColor" stroke="none" opacity="0.55"/>`,
+  // 방패 대형: 앞줄 방패 3장 + 위를 덮은 지붕 방패 (상자 모양 방패 벽)
+  testudo: `<path d="M3 9.5 L21 9.5" stroke-width="1.6"/>${[3.2, 9.4, 15.6].map((x) => `<rect x="${x}" y="3.5" width="5.2" height="5" rx="0.6" fill="currentColor" stroke="none" opacity="0.55"/><rect x="${x}" y="11" width="5.2" height="9.5" rx="0.8" stroke-width="1.6"/><circle cx="${x + 2.6}" cy="15.7" r="0.9" fill="currentColor" stroke="none"/>`).join('')}`,
   // 특수능력 없음: 반짝이 별
   special: `<path d="M12 3 L14 10 L21 12 L14 14 L12 21 L10 14 L3 12 L10 10 Z" stroke-linejoin="round"/>`,
 };
@@ -39,6 +41,7 @@ const TXT_ICON: [RegExp, CmdIconId][] = [
   [/\[창벽진\]/g, 'spearWall'],
   [/\[파이크 방진\]/g, 'pikeSquare'],
   [/\[쐐기대형\]/g, 'wedge'],
+  [/\[방패 대형\]/g, 'testudo'],
   [/\[특수능력\]/g, 'special'],
 ];
 

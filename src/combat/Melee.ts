@@ -97,9 +97,16 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
   const fl = CONFIG.flank;
   const sideHit = side === 'front' ? 0 : fl.hitBonus[side];
   const sideDmg = side === 'front' ? 1 : fl.damageMul[side];
-  const chance = Math.min(
-    c.maxHitChance,
-    Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3 + sideHit,
+  // 방패 막기 (테크 「방패 막기」·대방패병) + 방패 대형 정면 추가 막기 — 등 뒤 공격엔 무효
+  const tp = def.unit.testudoP;
+  const defFront = tp > 0 && unitSide(def.unit, att.position.x, att.position.z) === 'front';
+  const block = side === 'rear' || !def.shielded ? 0 : def.unit.stats.block + (defFront ? CONFIG.abilities.testudo.frontBlock * tp : 0);
+  const chance = Math.max(
+    block > 0 ? c.minHitChance : 0,
+    Math.min(
+      c.maxHitChance,
+      Math.max(c.minHitChance, c.baseHitChance + (attack - defense) / 100) + (def.downed ? m.downedHitBonus : 0) + momK * 0.3 + sideHit,
+    ) - block,
   );
   // 누워 있는 적은 막지 못함 (일어나는 중에도 맞음)
   const lying = def.lieAmount > 0.3;
@@ -129,6 +136,10 @@ export function resolveMeleeHit(att: Soldier, def: Soldier, clip: Clip) {
     att.takeHit(blocked * (att.mounted ? a.reflectCavalry : a.reflectInfantry), def, 0.8, 'melee');
     if (!att.alive) return;
   }
+  // 방패 대형: 정면 돌격 피해 감소 · 대형 안에서 찌르는 앞줄은 피해 감소
+  if (defFront && mom >= m.braceMin) dmg *= 1 - CONFIG.abilities.testudo.chargeReduce * tp;
+  const atp = att.unit.testudoP;
+  if (atp > 0) dmg *= 1 - (1 - CONFIG.abilities.testudo.damageMul) * atp;
   if (dmg >= def.hp && momK < 0.3 && tryExecution(att, def)) return;
   // 가로베기로 마무리하면 머리가 날아갈 수 있음
   const cause = clip.name === 'sword-slash' ? 'slash' : 'melee';

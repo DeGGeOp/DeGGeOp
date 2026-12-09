@@ -1,6 +1,6 @@
 /**
  * 테크 수치 조정용 (브라우저 없이): npm run sim:tech [-- --runs 20]
- * '테크 비교' 테스트(검병 30 vs 30, 아군만 공격력·방어력 최대)를 단계당 수치·규칙을 바꿔 가며 돌려 승률을 보고한다.
+ * '테크 비교' 테스트(검방패병 30 vs 30, 아군만 공격력·방어력 최대)를 단계당 수치·규칙을 바꿔 가며 돌려 승률을 보고한다.
  * 목표: 테크 최대 쪽 승률 약 80~90%.
  */
 import { BattleRunner } from '../src/battle/BattleRunner';
@@ -44,7 +44,7 @@ function run(label: string, perLevel: number | null, toDamage: number) {
   );
 }
 
-console.log(`테크 비교 (검병 30 vs 30, 공격력·방어력 5단계) — ${RUNS}판씩`);
+console.log(`테크 비교 (검방패병 30 vs 30, 공격력·방어력 5단계) — ${RUNS}판씩`);
 run('대조군: 테크 없음', 0, 1);
 for (const p of [0.01, 0.02, 0.03, 0.04]) run(`단계당 +${Math.round(p * 100)}% (최대 +${Math.round(p * 500)}%), 공격력 → 명중+피해`, p, 1);
 for (const p of [0.02, 0.03, 0.04]) run(`단계당 +${Math.round(p * 100)}% (최대 +${Math.round(p * 500)}%), 공격력 → 명중만`, p, 0);

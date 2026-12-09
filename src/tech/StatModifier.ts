@@ -10,7 +10,7 @@ import type { UnitTypeConfig, UnitTypeId } from '../core/config';
 import { TECH_NODES, TECH_PAGES, TechLevels } from './TechTree';
 
 /** 보정할 수 있는 능력치 */
-export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain' | 'reach' | 'range';
+export type StatKey = 'attack' | 'defense' | 'hp' | 'staminaMax' | 'staminaRecover' | 'staminaDrain' | 'reach' | 'block' | 'range';
 
 /** 가산 비율 묶음 (0.04 = +4%) */
 export type StatBonus = Partial<Record<StatKey, number>>;
@@ -23,6 +23,7 @@ export const STAT_LABELS: Record<StatKey, string> = {
   staminaRecover: '기력 회복',
   staminaDrain: '기력 소모',
   reach: '창 사거리',
+  block: '막기 확률',
   range: '활 사거리',
 };
 
@@ -69,6 +70,8 @@ export class UnitStats {
   readonly reachMul: number;
   /** 활 사거리 배율 (테크 사거리 강화) */
   readonly rangeMul: number;
+  /** 근접 막기 확률 추가 (%p 합: 병과 기본 blockBonus + 테크 방패 막기) */
+  readonly block: number;
 
   constructor(
     readonly base: UnitTypeConfig,
@@ -79,11 +82,12 @@ export class UnitStats {
     this.defense = base.defense * m('defense');
     this.hp = base.hp * m('hp');
     this.damageMul = 1 + (bonus.attack ?? 0) * STAT_RULES.attackToDamage;
-    this.staminaMax = 100 * m('staminaMax');
+    this.staminaMax = 100 * (base.staminaMaxMul ?? 1) * m('staminaMax');
     this.staminaRecoverMul = m('staminaRecover');
     this.staminaDrainMul = Math.max(0.1, m('staminaDrain'));
     this.reachMul = m('reach');
     this.rangeMul = m('range');
+    this.block = (base.blockBonus ?? 0) + (bonus.block ?? 0);
   }
 
   /** 보정이 하나라도 있는지 */
