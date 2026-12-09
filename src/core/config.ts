@@ -478,6 +478,16 @@ export const CONFIG = {
    * 테크트리 보병 「방패 막기」 별 노드: 단계당 근접 막기 확률 +perLevel(%p), 단계별 비용.
    * 마스터(마지막 단계) 시 대방패병 해금. 검방패병에만 적용 (파생 병과는 자기 노드 묶음만 받음)
    */
+  /**
+   * 파생 병과 해금 비용 (골드): 특수 능력 별을 마스터하면 병과 네모가 '잠긴 상태'로 등장하고, 이 골드를 내야 해금.
+   * 병과별 값은 data/techtree.json 병과 노드의 unlockCost 가 우선 (없으면 여기 값 → default)
+   */
+  derivedUnlock: {
+    default: 1200,
+    pike: 1200,
+    heavyShield: 1200,
+    crossbow: 1200,
+  } as Record<string, number>,
   shieldBlock: {
     perLevel: 0.025,
     cost: [400, 600, 800, 1000],

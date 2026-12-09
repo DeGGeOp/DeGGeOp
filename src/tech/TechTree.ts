@@ -47,6 +47,10 @@ export interface TechNode {
   effectTypes?: UnitTypeId[];
   /** 병과 노드(kind unit): 등장하면 해금되는 병과 */
   unitType?: UnitTypeId;
+  /** 파생 병과 노드: 해금 툴팁의 짧은 장단점 요약 */
+  summary?: string;
+  /** 파생 병과 노드: 해금 비용 (골드, 없으면 CONFIG.derivedUnlock) */
+  unlockCost?: number;
   /** 파생 병과 노드: 자기 묶음 원 비용 조정 (stat → 단계별 비용) */
   groupCost?: Record<string, number[]>;
   /** 파생 병과 묶음 노드: 그 묶음의 병과 노드 id (자동 생성) */
@@ -95,8 +99,13 @@ function buildDerivedGroups() {
   for (const p of data.pages) {
     for (const u of [...p.nodes]) {
       if (u.kind !== 'unit' || !u.unitType || u.comingSoon) continue;
+      // 병과 네모 = 1단계짜리 노드 (단계 1 = 골드로 해금함)
+      const dc = CONFIG.derivedUnlock;
+      u.maxLevel = 1;
+      u.cost = [u.unlockCost ?? dc[u.unitType] ?? dc.default];
+      // 묶음은 병과를 해금(네모 1단계)해야 펼쳐짐
       const add = (n: Omit<TechNode, 'page' | 'hidden' | 'revealedBy' | 'group'>) => {
-        const full: TechNode = { ...n, page: p.id, hidden: true, revealedBy: u.revealedBy, group: u.id };
+        const full: TechNode = { ...n, page: p.id, hidden: true, revealedBy: u.id, group: u.id };
         p.nodes.push(full);
         data.connections!.push([u.id, full.id]);
       };
@@ -200,8 +209,10 @@ export function registerTechPage(p: TechPage, connections: [string, string][]) {
   extraConnections.push(...connections);
 }
 
-/** 찍을 수 있는 노드인지 (단계가 있는 노드: 원, 그리고 준비 중이 아닌 별) */
-export const levelable = (n: TechNode) => (n.kind === 'stat' || n.kind === 'special') && !!n.maxLevel && !n.comingSoon;
+/** 찍을 수 있는 노드인지 (단계가 있는 노드: 원, 준비 중이 아닌 별, 골드로 해금하는 파생 병과 네모) */
+export const levelable = (n: TechNode) => (n.kind === 'stat' || n.kind === 'special' || (n.kind === 'unit' && !!n.unitType)) && !!n.maxLevel && !n.comingSoon;
+/** 파생 병과 네모가 해금됐는지 (등장 + 골드로 해금) */
+export const unitUnlocked = (levels: TechLevels, n: TechNode) => n.kind === 'unit' && !!n.unitType && !n.comingSoon && nodeVisible(levels, n) && (levels[n.id] ?? 0) >= 1;
 /** 노드가 지금 보이는지: 숨겨진 노드는 revealedBy 노드가 마스터됐을 때만 */
 export function nodeVisible(levels: TechLevels, n: TechNode): boolean {
   if (!n.hidden) return true;
@@ -221,7 +232,7 @@ export const pageLabel = (id: string) => TECH_PAGES.get(id)?.label ?? id;
 export type TechLevels = Record<string, number>;
 
 export interface TechSave {
-  version: 4;
+  version: 5;
   levels: TechLevels;
   /** 스테이지별 이미 보상받은 별 수 ('kingdom:1' · 'tactics:ch3') — 처음 달성한 별만 골드 */
   earned: Record<string, number>;
@@ -235,7 +246,7 @@ const KEY = 'jollaman.tech.v1';
 const OLD_BRANCH: Record<string, string> = { sword: 'infantry', spear: 'spear', cavalry: 'cavalry', archer: 'archer' };
 
 function newTech(): TechSave {
-  return { version: 4, levels: {}, earned: {}, paid: {} };
+  return { version: 5, levels: {}, earned: {}, paid: {} };
 }
 
 /** 훈장 시절 노드 비용 (단계 n = n 훈장) — 저장 변환용 */
@@ -268,8 +279,14 @@ export function loadTech(): TechSave {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!s) return newTech();
-    const out: TechSave = { version: 4, levels: migrate(s), earned: s.earned ?? {}, paid: s.paid ?? {} };
-    if (s.version !== 4) {
+    const out: TechSave = { version: 5, levels: migrate(s), earned: s.earned ?? {}, paid: s.paid ?? {} };
+    if ((s.version ?? 0) < 5) {
+      // v5: 파생 병과는 골드로 해금. 이미 드러나(해금돼) 있던 병과는 해금 상태 유지 (비용 소급 없음)
+      for (const n of unitNodes()) if (nodeVisible(out.levels, n) && !out.levels[n.id]) out.levels[n.id] = 1;
+      writeTech(out);
+      syncTechUnits(out.levels);
+    }
+    if ((s.version ?? 0) < 4) {
       // 훈장 → 골드: 남은 훈장 1개당 200골드 (찍어 둔 단계는 그대로, 이미 쓴 훈장은 변환 안 함)
       const earned = Object.values(out.earned).reduce((a, b) => a + b, 0) + (Number(s.bonus) || 0);
       const spent = Object.values(out.levels).reduce((a, lv) => a + OLD_MEDAL_COST(lv), 0);
@@ -349,8 +366,6 @@ export type NodeState = 'max' | 'owned' | 'available' | 'locked' | 'soon';
 /** 노드 상태: 최대 / 찍음(1단계 이상) / 찍을 수 있음 / 잠김 / 준비 중 */
 export function nodeState(levels: TechLevels, n: TechNode): NodeState {
   if (n.kind === 'root') return 'max';
-  // 드러난 병과 노드 = 해금됨
-  if (n.kind === 'unit' && n.unitType && !n.comingSoon) return 'max';
   if (!levelable(n)) return 'soon';
   const lv = levelOf(levels, n.id);
   if (lv >= maxLevel(n)) return 'max';
@@ -389,7 +404,7 @@ const unitNodes = () => [...TECH_NODES.values()].filter((n) => n.kind === 'unit'
 export function syncTechUnits(levels = loadTech().levels): number {
   const on: UnitTypeId[] = [];
   const off: UnitTypeId[] = [];
-  for (const n of unitNodes()) (nodeVisible(levels, n) ? on : off).push(n.unitType!);
+  for (const n of unitNodes()) (unitUnlocked(levels, n) ? on : off).push(n.unitType!);
   return applyTechUnlocks(on, off);
 }
 
@@ -398,7 +413,7 @@ export function resetLosses(page: string, levels = loadTech().levels): { type: U
   const after: TechLevels = {};
   for (const [id, lv] of Object.entries(levels)) if (TECH_NODES.get(id)?.page !== page) after[id] = lv;
   return unitNodes()
-    .filter((n) => nodeVisible(levels, n) && !nodeVisible(after, n))
+    .filter((n) => unitUnlocked(levels, n) && !unitUnlocked(after, n))
     .map((n) => ({ type: n.unitType!, label: n.label, squads: rosterCount(n.unitType!) }));
 }
 

@@ -1077,6 +1077,10 @@ body.tactics .tac-bubble::after { display: none; }
 .tm-node:focus-visible { outline: 1px dashed var(--tt-royal); outline-offset: 4px; }
 .tm-node > .tt-art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 .tm-node.sel { z-index: 3; }
+/* 잠긴 파생 병과 네모: 어둡게 + 자물쇠 (골드로 해금) */
+.tm-node.u-locked > .tt-shield { filter: brightness(0.62) saturate(0.4); }
+.tm-node .tm-lock { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; transform: translate(-50%, -30%); pointer-events: none; }
+.tm-node.k-unit .tm-under { top: calc(100% + 16px); }
 /* 파생 병과 전용 노드 묶음: 기본 묶음보다 작게 */
 .tm-node.g-sub { transform: translate(-50%, -50%) scale(0.8); }
 /* 잠김 · 골드 부족 */

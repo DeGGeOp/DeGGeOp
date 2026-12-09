@@ -7,6 +7,7 @@
     "maxLevel, cost[단계-1] = 그 단계 골드 비용, effects = 단계당 효과 (0.04 = +4%).",
     "connections: 지도에 그리는 선 [노드A, 노드B] — 여기 적힌 것만 그림 (자동 연결 없음). 선은 해금 조건과 무관.",
     "해금: 페이지 중심은 처음부터 해금 → requires 가 없는 노드는 바로 찍을 수 있음. requires = 선행 노드 (다른 페이지 노드 id 도 가능), requireMode = any / all(기본).",
+    "unitType 이 있는 병과 노드(파생 병과): revealedBy 별을 마스터하면 잠긴 상태로 등장 → unlockCost 골드(없으면 CONFIG.derivedUnlock)를 내고 해금해야 모병·재훈련 가능, 해금하면 주변 묶음(derivedGroup)이 펼쳐짐.",
     "hidden: true = 해금 전엔 아예 그리지 않음. revealedBy: 노드id = 그 노드를 마스터하는 순간 등장 (선이 잉크로 뻗고 노드가 튀어나옴). 선을 그리려면 connections 에 [revealedBy, 이 노드] 도 적기. revealedBy 가 없으면 계속 숨김.",
     "x, y = 지도 좌표 (px, 중심 노드 = 0,0).",
     "effectTypes: effects 를 받는 병과를 페이지 unitTypes 중 일부로 제한 (예: 사거리 증가 = 일반 창병만). unitType: 병과 노드(unit)가 등장하면 해금되는 병과."
@@ -84,7 +85,7 @@
         {"id":"infantry.special2","kind":"special","label":"특수 능력","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
         {"id":"infantry.special3","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
         {"id":"infantry.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
-        {"id":"infantry.unit1","kind":"unit","hidden":true,"revealedBy":"infantry.special1","unitType":"heavyShield","label":"대방패병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 키의 2/3 높이 무쇠 방패와 전신 판금. 잘 막고 오래 버티지만 느리고 기력 소모가 큼. 특수능력 방패 대형. 모병·재훈련(검방패병 ↔ 대방패병) 가능"},
+        {"id":"infantry.unit1","kind":"unit","hidden":true,"revealedBy":"infantry.special1","unitType":"heavyShield","unlockCost":1200,"summary":"장점: 큰 탑방패로 잘 막고 오래 버팀, 방패 대형으로 화살을 막음 · 단점: 느리고 기력 소모가 큼, 공격이 약함","label":"대방패병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 키의 2/3 높이 무쇠 방패와 전신 판금. 잘 막고 오래 버티지만 느리고 기력 소모가 큼. 특수능력 방패 대형. 모병·재훈련(검방패병 ↔ 대방패병) 가능"},
         {"id":"infantry.unit2","kind":"unit","hidden":true,"label":"중장 검방패병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 중장 검방패병 (준비 중)"},
         {"id":"infantry.unit3","kind":"unit","hidden":true,"label":"경보병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 경보병 (준비 중)"}
       ]
@@ -101,7 +102,7 @@
         {"id":"spear.special2","kind":"special","label":"특수 능력","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
         {"id":"spear.special3","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
         {"id":"spear.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
-        {"id":"spear.unit1","kind":"unit","hidden":true,"revealedBy":"spear.special1","unitType":"pike","label":"파이크병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 아주 긴 파이크로 앞 3열이 함께 찌르고 판금 흉갑으로 단단함. 특수능력 파이크 방진. 모병·재훈련(창병 ↔ 파이크병) 가능"},
+        {"id":"spear.unit1","kind":"unit","hidden":true,"revealedBy":"spear.special1","unitType":"pike","unlockCost":1200,"summary":"장점: 긴 파이크로 앞 3열이 함께 찌르고 기병 돌격에 강함, 파이크 방진 · 단점: 가까이 붙은 적에 약하고 측면·후방이 취약","label":"파이크병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 아주 긴 파이크로 앞 3열이 함께 찌르고 판금 흉갑으로 단단함. 특수능력 파이크 방진. 모병·재훈련(창병 ↔ 파이크병) 가능"},
         {"id":"spear.unit2","kind":"unit","hidden":true,"label":"창방패병","icon":"derived","x":-304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 창방패병 (준비 중)"}
       ]
     },
@@ -133,7 +134,7 @@
         {"id":"archer.special2","kind":"special","label":"화살 수","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 화살 수 (준비 중)"},
         {"id":"archer.special3","kind":"special","label":"사거리","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 사거리 (준비 중)"},
         {"id":"archer.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"궁병 특수 능력 자리 (준비 중)"},
-        {"id":"archer.unit1","kind":"unit","hidden":true,"revealedBy":"archer.special1","unitType":"crossbow","label":"쇠뇌병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 쇠뇌로 빠르고 곧게 쏘는 직사 사격(관통력 50%). 장전이 느리고 사선이 막히면 쏘지 못함. 사슬갑옷·짧은 검으로 궁병보다 근접전에 강함. 모병·재훈련(궁병 ↔ 쇠뇌병) 가능"},
+        {"id":"archer.unit1","kind":"unit","hidden":true,"revealedBy":"archer.special1","unitType":"crossbow","unlockCost":1200,"summary":"장점: 볼트가 빠르고 곧게 날아 갑옷을 잘 뚫음(관통력 50%), 근접도 궁병보다 강함 · 단점: 장전이 느리고 사선이 막히면 못 쏨, 사거리가 짧음","label":"쇠뇌병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 쇠뇌로 빠르고 곧게 쏘는 직사 사격(관통력 50%). 장전이 느리고 사선이 막히면 쏘지 못함. 사슬갑옷·짧은 검으로 궁병보다 근접전에 강함. 모병·재훈련(궁병 ↔ 쇠뇌병) 가능"},
         {"id":"archer.unit2","kind":"unit","hidden":true,"label":"장궁병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 장궁병 (준비 중)"},
         {"id":"archer.unit3","kind":"unit","hidden":true,"label":"불화살 궁병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 불화살 궁병 (준비 중)"}
       ]

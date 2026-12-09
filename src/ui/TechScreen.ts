@@ -433,15 +433,19 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const unitDone = delay + (fx0.lineTime + fx0.popTime) * 1000;
     const groupIdx = new Map<string, number>();
     for (const m of show) {
-      if (m.group && show.some((u) => u.id === m.group)) {
+      if (m.group) {
+        // 해금한 병과 네모 주위로 차례로 펼쳐짐 (네모가 같이 등장하는 중이면 그 뒤)
         const i = groupIdx.get(m.group) ?? 0;
         groupIdx.set(m.group, i + 1);
-        appear(m, unitDone + i * fx0.groupStagger * 1000, fx0.groupLineTime, fx0.groupPopTime, false);
+        const base = show.some((u) => u.id === m.group) ? unitDone : delay + 120;
+        appear(m, base + i * fx0.groupStagger * 1000, fx0.groupLineTime, fx0.groupPopTime, false);
       } else appear(m, delay);
     }
-    // 신규 병과 해금 알림 (화면 아래)
-    const newUnits = show.filter((m) => m.kind === 'unit' && m.unitType);
-    if (newUnits.length) notify(`신규 병과 해금: ${newUnits.map((m) => m.label).join(', ')}`, delay + CONFIG.techFx.lineTime * 1000);
+    // 신규 병과 해금 알림 (화면 아래): 골드로 해금한 순간 + 종소리
+    if (n && n.kind === 'unit' && n.unitType && levelOf(L, n.id) >= 1) {
+      notify(`신규 병과 해금: ${n.label}`, delay);
+      setTimeout(() => sfx.ui('techtree_reveal'), delay + 80);
+    }
     hide.forEach(vanish);
     // 새로 나타난 노드가 화면 밖이면 페이지 전체가 들어오게 천천히 물러남
     if (show.length) {
@@ -469,7 +473,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     const lv = levelOf(L, n.id);
     const max = maxLevel(n);
     const head = `<div class="tm-tip-h"><span class="tm-tip-ic k-${n.kind}">${techIcon(iconOf(n), 20)}</span><b>${esc(n.label)}</b>${
-      levelable(n) ? `<span class="tm-lv">${lv ? ROMAN[lv] : '0'} / ${ROMAN[max]}</span>` : ''
+      levelable(n) && n.kind !== 'unit' ? `<span class="tm-lv">${lv ? ROMAN[lv] : '0'} / ${ROMAN[max]}</span>` : ''
     }<button class="tm-x" data-a="close" title="닫기">✕</button></div>`;
     let body = '';
     if (n.kind === 'root') {
@@ -486,7 +490,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
           .join('')}</div>
           ${
             confirmReset
-              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다. 해금 별이 풀리면 파생 병과 노드 묶음도 함께 사라지고, 묶음에 쓴 골드도 포함됩니다.</p>${(() => {
+              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다. 해금 별이 풀리면 파생 병과와 노드 묶음도 함께 사라지고, 파생 병과 해금 비용·묶음에 쓴 골드도 모두 포함됩니다.</p>${(() => {
                   const w = src.resetWarn?.(n.page);
                   return w ? `<p class="tm-warn">⚠ ${esc(w)}</p>` : '';
                 })()}<div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset">초기화</button></div></div>`
@@ -510,6 +514,11 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
             ? `<div class="tm-confirm"><p>${esc(n.label)} 전용 노드를 초기화하고 ${back}골드를 돌려받습니다. (병과 해금은 그대로)</p><div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset-group">초기화</button></div></div>`
             : `<button class="sc-btn tm-reset" data-a="reset-group" ${groupLevelsOn(L, n.id) ? '' : 'disabled'}>초기화 <small>${esc(n.label)} 전용 노드 · ${back}골드 반환</small></button>`;
       }
+    } else if (n.kind === 'unit' && n.unitType && levelable(n)) {
+      // 잠긴 파생 병과: 장단점 요약 · 해금 비용 · [해금]
+      const lock = src.lock(n.page);
+      body = `<p>${esc(n.desc ?? '')}</p>${n.summary ? `<p class="tm-dim">${esc(n.summary)}</p>` : ''}<p class="tm-dim">해금하면 모병·재훈련에서 고를 수 있고, 주변에 ${esc(n.label)} 전용 강화 노드가 펼쳐집니다.</p>`;
+      body += lock ? `<p class="tm-warn">${esc(lock)}</p>` : buyRow(n, st, lv, have, L, '해금');
     } else if (!levelable(n)) {
       body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
     } else {
@@ -797,18 +806,24 @@ function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
   } else {
     art = orderSvg({ seed: n.id, locked: st === 'soon' || st === 'locked', selected: sel, size: n.kind === 'slot' ? NA.order.width * 0.9 : NA.order.width });
   }
-  if (lv5) under += tallySvg(lv, { seed: n.id, max });
+  const lockedUnit = n.kind === 'unit' && lv5 && lv < max;
+  if (lv5 && n.kind !== 'unit') under += tallySvg(lv, { seed: n.id, max });
+  if (lockedUnit) art += LOCK_BADGE;
   if (buyable) under += costHtml(cost, { seed: n.id, poor });
   if (n.kind === 'special' || n.kind === 'slot') {
     if (n.kind === 'slot') under += `<span class="tm-name">${esc(n.label)}</span>`;
     if (st === 'soon') under += `<span class="tm-soon">준비 중</span>`;
   }
-  return `<button class="tm-node k-${n.kind} s-${st}${poor ? ' poor' : ''}${sel ? ' sel' : ''}${n.group ? ' g-sub' : ''}" data-node="${esc(n.id)}"
+  return `<button class="tm-node k-${n.kind} s-${st}${poor ? ' poor' : ''}${sel ? ' sel' : ''}${n.group ? ' g-sub' : ''}${lockedUnit ? ' u-locked' : ''}" data-node="${esc(n.id)}"
     style="left:${n.x}px;top:${n.y}px;width:${r * 2}px;height:${r * 2}px" aria-label="${esc(n.label)}">
     ${art}
     ${under ? `<span class="tm-under${side ? ' side' : ''}">${under}</span>` : ''}
   </button>`;
 }
+
+/** 잠긴 파생 병과 네모 위 자물쇠 (잉크 선화) */
+const LOCK_BADGE =
+  '<svg class="tm-lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="10.5" width="13" height="10" rx="1.6" fill="var(--tt-parchment, #efe4c8)" stroke="var(--tt-ink)" stroke-width="1.6"/><path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" fill="none" stroke="var(--tt-ink)" stroke-width="1.6"/><path d="M12 14.2v2.8" stroke="var(--tt-ink)" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
 /** 비용 + [강화]/[해금] (길게 누르기) */
 function buyRow(n: TechNode, st: NodeState, lv: number, have: number, L: TechLevels, verb: string) {
@@ -818,7 +833,7 @@ function buyRow(n: TechNode, st: NodeState, lv: number, have: number, L: TechLev
     st === 'locked'
       ? req || '선행 노드를 먼저 찍어야 합니다'
       : have < cost
-        ? '골드 부족'
+        ? `골드 부족 — ${cost - have}골드 더 필요`
         : '';
   const ok = !reason;
   return `${reason ? `<p class="tm-warn">${esc(reason)}</p>` : ''}
