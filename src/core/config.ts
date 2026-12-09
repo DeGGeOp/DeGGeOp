@@ -163,7 +163,7 @@ const ARCHER_BASE = { hp: 80, attack: 18, defense: 15, damage: 9, walkSpeed: 1.6
 
 /**
  * 쇠뇌병 (궁병 계열 파생 병과, 테크트리 궁병 「관통력」 마스터 시 해금).
- * 직사만 · 장전이 느림 · 볼트 피해 약 2배 · 관통력 50% 고정. 궁병 페이지 원 보너스는 그대로 받음
+ * 직사만 · 장전이 느림 · 볼트 피해 약 2배 · 관통력 50% 고정. 궁병 페이지 보너스는 받지 않고 쇠뇌병 전용 노드 묶음만 받음
  */
 export const CROSSBOW = {
   /** 사거리 = 궁병 기본 사거리 × 이 값 */
@@ -476,21 +476,19 @@ function steps(base: string, n: number) {
 export const CONFIG = {
   /**
    * 테크트리 보병 「방패 막기」 별 노드: 단계당 근접 막기 확률 +perLevel(%p), 단계별 비용.
-   * 마스터(마지막 단계) 시 대방패병 해금. heavyShield = 대방패병에도 적용할지
+   * 마스터(마지막 단계) 시 대방패병 해금. 검방패병에만 적용 (파생 병과는 자기 노드 묶음만 받음)
    */
   shieldBlock: {
     perLevel: 0.025,
     cost: [400, 600, 800, 1000],
-    heavyShield: true,
   },
   /**
    * 궁병 특수 능력 「관통력」 (궁병 페이지 별 archer.special1): 단계당 관통력, 단계별 비용.
-   * 마스터 시 쇠뇌병 해금. crossbow = 쇠뇌병에도 적용할지 (기본: 고정 관통력이라 미적용)
+   * 마스터 시 쇠뇌병 해금. 일반 궁병에만 적용 (쇠뇌병은 고정 관통력 + 자기 노드 묶음)
    */
   penetration: {
     perLevel: 0.04,
     cost: [500, 700, 900, 1100],
-    crossbow: false,
   },
   /** 쇠뇌병 (위 CROSSBOW 상수) */
   crossbow: CROSSBOW,
@@ -1275,6 +1273,10 @@ export const CONFIG = {
     /** 초기화로 사라질 때: 노드가 줄어드는 시간 → 선이 거둬지는 시간 (초) */
     hideNodeTime: 0.25,
     hideLineTime: 0.4,
+    /** 파생 병과 묶음 펼침 (병과 네모가 나타난 뒤): 선 · 튀어나옴 · 노드 사이 간격 (초) — 합 ≈ 0.5초 */
+    groupLineTime: 0.16,
+    groupPopTime: 0.22,
+    groupStagger: 0.04,
   },
   /** 직접 그린 에셋 (public/art/) — 파일이 없으면 기본 그림 사용 */
   art: {

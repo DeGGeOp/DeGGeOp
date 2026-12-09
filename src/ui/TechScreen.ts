@@ -15,8 +15,12 @@
 import { UNIT_TYPES, UnitTypeId } from '../core/config';
 import { STAT_LABELS, StatKey } from '../tech/StatModifier';
 import {
+  groupLevelsOn,
+  groupNodes,
+  groupRefund,
   levelOf,
   levelable,
+  resetGroup,
   loadTech,
   nodeVisible,
   maxLevel,
@@ -136,6 +140,9 @@ export interface TechSource {
   remember?: boolean;
   /** 페이지 초기화 경고 (다시 잠기는 병과·되돌아가는 부대) */
   resetWarn?(page: string): string;
+  /** 파생 병과 묶음만 초기화 → 돌려준 골드 (없으면 버튼 없음) */
+  resetGroup?(unitId: string): number;
+  groupRefund?(unitId: string): number;
 }
 
 const PAGES = TECH.pages.map((p) => p.id);
@@ -170,6 +177,8 @@ function realSource(): TechSource {
       }
     },
     remember: true,
+    resetGroup,
+    groupRefund: (u) => groupRefund(loadTech(), u),
     resetWarn: (p) =>
       resetLosses(p)
         .map((x) => `${x.label}이(가) 다시 잠깁니다${x.squads ? ` — 보유 중인 ${x.label} ${x.squads}부대는 일반 ${UNIT_TYPES[UNIT_TYPES[x.type].cls as UnitTypeId].name}으로 되돌아갑니다` : ''}.`)
@@ -315,23 +324,22 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
   const lineLen = (l: SVGLineElement) => Math.hypot(l.x2.baseVal.value - l.x1.baseVal.value, l.y2.baseVal.value - l.y1.baseVal.value);
 
   /** 등장: 선이 잉크로 그려지듯 뻗고 → 선 끝에 노드가 튀어나옴 + 짧은 종소리 */
-  const appear = (n: TechNode, delay: number) => {
-    const f = CONFIG.techFx;
+  const appear = (n: TechNode, delay: number, lineTime = CONFIG.techFx.lineTime, popTime = CONFIG.techFx.popTime, sound = true) => {
     const line = lineTo(n.id);
     let t = delay;
     if (line) {
       const len = lineLen(line);
       line.style.strokeDasharray = `${len}`;
-      line.animate({ strokeDashoffset: [`${len}`, '0'] }, { duration: f.lineTime * 1000, delay: t, easing: 'ease-in-out', fill: 'backwards' }).onfinish = () => {
+      line.animate({ strokeDashoffset: [`${len}`, '0'] }, { duration: lineTime * 1000, delay: t, easing: 'ease-in-out', fill: 'backwards' }).onfinish = () => {
         line.style.strokeDasharray = '';
       };
-      t += f.lineTime * 1000;
+      t += lineTime * 1000;
     }
     nodeEl(n.id)?.animate(
       { scale: ['0', '1.3', '0.92', '1'], opacity: ['0', '1', '1', '1'] },
-      { duration: f.popTime * 1000, delay: t, easing: 'ease-out', fill: 'backwards' },
+      { duration: popTime * 1000, delay: t, easing: 'ease-out', fill: 'backwards' },
     );
-    setTimeout(() => sfx.ui('techtree_reveal'), t);
+    if (sound) setTimeout(() => sfx.ui('techtree_reveal'), t);
   };
 
   /** 초기화로 사라짐: 노드가 줄어들고 → 선이 거꾸로 거둬짐 → 다시 그림 */
@@ -420,7 +428,17 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
         sfx.ui('techtree_upgrade');
       }
     }
-    show.forEach((m) => appear(m, delay));
+    // 병과 노드가 먼저 (별 → 선 → 네모), 그 뒤 주변 묶음이 차례로 펼쳐짐
+    const fx0 = CONFIG.techFx;
+    const unitDone = delay + (fx0.lineTime + fx0.popTime) * 1000;
+    const groupIdx = new Map<string, number>();
+    for (const m of show) {
+      if (m.group && show.some((u) => u.id === m.group)) {
+        const i = groupIdx.get(m.group) ?? 0;
+        groupIdx.set(m.group, i + 1);
+        appear(m, unitDone + i * fx0.groupStagger * 1000, fx0.groupLineTime, fx0.groupPopTime, false);
+      } else appear(m, delay);
+    }
     // 신규 병과 해금 알림 (화면 아래)
     const newUnits = show.filter((m) => m.kind === 'unit' && m.unitType);
     if (newUnits.length) notify(`신규 병과 해금: ${newUnits.map((m) => m.label).join(', ')}`, delay + CONFIG.techFx.lineTime * 1000);
@@ -456,7 +474,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
     let body = '';
     if (n.kind === 'root') {
       const pg = TECH_PAGES.get(n.page)!;
-      const stats = pg.nodes.filter((x) => x.kind === 'stat');
+      const stats = pg.nodes.filter((x) => x.kind === 'stat' && !x.group);
       const pageSpent = src.refund(n.page);
       body = `<p>${esc(n.desc ?? '')}</p>`;
       if (stats.length) {
@@ -468,7 +486,7 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
           .join('')}</div>
           ${
             confirmReset
-              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다.</p>${(() => {
+              ? `<div class="tm-confirm"><p>이 페이지의 테크를 초기화하고 ${pageSpent}골드를 돌려받습니다. 해금 별이 풀리면 파생 병과 노드 묶음도 함께 사라지고, 묶음에 쓴 골드도 포함됩니다.</p>${(() => {
                   const w = src.resetWarn?.(n.page);
                   return w ? `<p class="tm-warn">⚠ ${esc(w)}</p>` : '';
                 })()}<div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset">초기화</button></div></div>`
@@ -477,6 +495,21 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       } else body += `<p class="tm-dim">보유 골드 ${have}</p>`;
     } else if (n.kind === 'unit' && n.unitType && st === 'max') {
       body = `<p>${esc(n.desc ?? '')}</p><p class="tm-max">✔ 해금됨 — 모병·재훈련에서 고를 수 있습니다</p>`;
+      // 파생 병과 전용 노드 묶음: 요약 + 묶음만 초기화
+      const gs = groupNodes(n.id).filter((x) => x.kind === 'stat');
+      if (gs.length) {
+        const back = src.groupRefund?.(n.id) ?? 0;
+        body += `<p class="tm-dim">${esc(n.label)}은(는) ${esc(TECH_PAGES.get(n.page)!.label)} 페이지 보너스를 받지 않고 주변 전용 노드만 받습니다.</p><div class="tm-sum">${gs
+          .map((x) => {
+            const l = levelOf(L, x.id);
+            return `<span>${techIcon(x.icon, 14)} ${esc(TECH.stats[x.stat ?? '']?.label ?? x.label)} <b>${l ? ROMAN[l] : '-'}</b>${l ? ` <em>${esc(effectText(x.effects ?? {}, l))}</em>` : ''}</span>`;
+          })
+          .join('')}</div>`;
+        if (src.resetGroup)
+          body += confirmReset
+            ? `<div class="tm-confirm"><p>${esc(n.label)} 전용 노드를 초기화하고 ${back}골드를 돌려받습니다. (병과 해금은 그대로)</p><div class="sc-row"><button class="sc-btn" data-a="reset-no">취소</button><button class="sc-btn primary" data-a="reset-group">초기화</button></div></div>`
+            : `<button class="sc-btn tm-reset" data-a="reset-group" ${groupLevelsOn(L, n.id) ? '' : 'disabled'}>초기화 <small>${esc(n.label)} 전용 노드 · ${back}골드 반환</small></button>`;
+      }
     } else if (!levelable(n)) {
       body = `<p>${esc(n.desc ?? '')}</p><p class="tm-dim">준비 중</p>`;
     } else {
@@ -496,6 +529,16 @@ export function techScreen(sc: Screens, h: { back: () => void; backLabel?: strin
       }
       confirmReset = false;
       src.reset(n.page);
+      afterChange(null);
+    });
+    tipEl.querySelector('[data-a=reset-group]')?.addEventListener('click', () => {
+      if (!confirmReset) {
+        confirmReset = true;
+        render();
+        return;
+      }
+      confirmReset = false;
+      src.resetGroup?.(n.id);
       afterChange(null);
     });
     tipEl.querySelector('[data-a=reset-no]')?.addEventListener('click', () => {
@@ -760,7 +803,7 @@ function nodeHtml(n: TechNode, L: TechLevels, have: number, sel: boolean) {
     if (n.kind === 'slot') under += `<span class="tm-name">${esc(n.label)}</span>`;
     if (st === 'soon') under += `<span class="tm-soon">준비 중</span>`;
   }
-  return `<button class="tm-node k-${n.kind} s-${st}${poor ? ' poor' : ''}${sel ? ' sel' : ''}" data-node="${esc(n.id)}"
+  return `<button class="tm-node k-${n.kind} s-${st}${poor ? ' poor' : ''}${sel ? ' sel' : ''}${n.group ? ' g-sub' : ''}" data-node="${esc(n.id)}"
     style="left:${n.x}px;top:${n.y}px;width:${r * 2}px;height:${r * 2}px" aria-label="${esc(n.label)}">
     ${art}
     ${under ? `<span class="tm-under${side ? ' side' : ''}">${under}</span>` : ''}

@@ -1,7 +1,7 @@
 {
   "version": 5,
   "_doc": [
-    "pages: 화살표로 넘기는 순서. unitTypes = 이 페이지 스탯이 적용되는 병과.",
+    "pages: 화살표로 넘기는 순서. unitTypes = 이 페이지 원·별이 적용되는 기본 병과 (파생 병과는 넣지 않음 — derivedGroup 묶음을 받음).",
     "kind (모양): root = 병과 네모(페이지 중심, 처음부터 해금) / stat = 일반 능력 원(여러 번 찍음) / special = 특수 능력 별 / unit = 병과 네모(숨김 등장용) / slot = 빈 자리 원.",
     "comingSoon: true = 준비 중 (툴팁에 '준비 중', 강화 버튼 없음).",
     "maxLevel, cost[단계-1] = 그 단계 골드 비용, effects = 단계당 효과 (0.04 = +4%).",
@@ -11,6 +11,25 @@
     "x, y = 지도 좌표 (px, 중심 노드 = 0,0).",
     "effectTypes: effects 를 받는 병과를 페이지 unitTypes 중 일부로 제한 (예: 사거리 증가 = 일반 창병만). unitType: 병과 노드(unit)가 등장하면 해금되는 병과."
   ],
+  "derivedGroup": {
+    "_doc": [
+      "파생 병과 노드 묶음 템플릿: unitType 이 있는 병과 노드(kind unit, 준비 중 아님)마다 그 네모를 중심으로 자동 생성.",
+      "파생 병과는 기본 병과 페이지의 원·별 보너스를 받지 않고 이 묶음 노드만 받음. 묶음은 병과 노드와 함께 등장(revealedBy 같음).",
+      "stats: 원 4개 (dir = 네모에서 본 방향, radius 만큼 떨어짐). 비용·효과·최대 단계는 같은 페이지의 같은 stat 원을 복사.",
+      "병과 노드에 groupCost: {\"attack\": [..]} 를 적으면 그 병과의 원 비용만 따로 조정. 노드 id = 병과노드id.stat (예: spear.unit1.attack).",
+      "specials: 별 자리 (dir outward = 페이지 중심에서 바깥쪽 대각선). 지금은 준비 중."
+    ],
+    "radius": 120,
+    "stats": [
+      {"stat":"attack","dir":[0,-1]},
+      {"stat":"defense","dir":[1,0]},
+      {"stat":"hp","dir":[0,1]},
+      {"stat":"stamina","dir":[-1,0]}
+    ],
+    "specials": [
+      {"key":"special1","dir":"outward","label":"{unit} 특수 능력","comingSoon":true,"desc":"{unit} 전용 특수 능력 자리 (준비 중)"}
+    ]
+  },
   "stats": {
     "attack": {
       "label": "공격력",
@@ -54,24 +73,24 @@
       ]
     },
     {
-      "id": "infantry", "label": "보병", "unitTypes": ["sword", "heavyShield"], "icon": "unit:sword",
+      "id": "infantry", "label": "보병", "unitTypes": ["sword"], "icon": "unit:sword",
       "nodes": [
-        {"id":"infantry.core","kind":"root","label":"검방패병","icon":"unit:sword","x":0,"y":0,"desc":"보병(검방패병·대방패병) 계열 테크의 중심"},
+        {"id":"infantry.core","kind":"root","label":"검방패병","icon":"unit:sword","x":0,"y":0,"desc":"보병 계열 테크의 중심 — 이 페이지의 원·별은 검방패병에게만 적용 (대방패병은 자기 노드 묶음)"},
         {"id":"infantry.attack","kind":"stat","stat":"attack","label":"보병 공격력","icon":"sword","x":0,"y":-185,"maxLevel":5,"cost":[200,300,400,500,600],"effects":{"attack":0.04}},
         {"id":"infantry.defense","kind":"stat","stat":"defense","label":"보병 방어력","icon":"shield","x":185,"y":0,"maxLevel":5,"cost":[160,240,320,400,480],"effects":{"defense":0.04}},
         {"id":"infantry.hp","kind":"stat","stat":"hp","label":"보병 체력","icon":"heart","x":0,"y":185,"maxLevel":5,"cost":[160,240,320,400,480],"effects":{"hp":0.05}},
         {"id":"infantry.stamina","kind":"stat","stat":"stamina","label":"보병 기력","icon":"bolt","x":-185,"y":0,"maxLevel":5,"cost":[100,140,180,220,260],"effects":{"staminaMax":0.05,"staminaRecover":0.05,"staminaDrain":-0.03}},
-        {"id":"infantry.special1","kind":"special","label":"방패 막기","icon":"special","x":185,"y":-185,"maxLevel":4,"cost":[400,600,800,1000],"effects":{"block":0.025},"effectTypes":["sword","heavyShield"],"desc":"근접 공격 막기 확률 +2.5%p/단계 (검방패병·대방패병). 4단계 마스터 시 신규 병과 대방패병 해금. 단계·비용·적용 병과는 CONFIG.shieldBlock"},
+        {"id":"infantry.special1","kind":"special","label":"방패 막기","icon":"special","x":185,"y":-185,"maxLevel":4,"cost":[400,600,800,1000],"effects":{"block":0.025},"effectTypes":["sword"],"desc":"근접 공격 막기 확률 +2.5%p/단계 (검방패병만). 4단계 마스터 시 신규 병과 대방패병 해금. 단계·비용·적용 병과는 CONFIG.shieldBlock"},
         {"id":"infantry.special2","kind":"special","label":"특수 능력","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
         {"id":"infantry.special3","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
         {"id":"infantry.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"보병 특수 능력 자리 (준비 중)"},
-        {"id":"infantry.unit1","kind":"unit","hidden":true,"revealedBy":"infantry.special1","unitType":"heavyShield","label":"대방패병","icon":"derived","x":340,"y":-340,"desc":"신규 병과 — 키의 2/3 높이 무쇠 방패와 전신 판금. 잘 막고 오래 버티지만 느리고 기력 소모가 큼. 특수능력 방패 대형. 모병·재훈련(검방패병 ↔ 대방패병) 가능"},
+        {"id":"infantry.unit1","kind":"unit","hidden":true,"revealedBy":"infantry.special1","unitType":"heavyShield","label":"대방패병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 키의 2/3 높이 무쇠 방패와 전신 판금. 잘 막고 오래 버티지만 느리고 기력 소모가 큼. 특수능력 방패 대형. 모병·재훈련(검방패병 ↔ 대방패병) 가능"},
         {"id":"infantry.unit2","kind":"unit","hidden":true,"label":"중장 검방패병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 중장 검방패병 (준비 중)"},
         {"id":"infantry.unit3","kind":"unit","hidden":true,"label":"경보병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 경보병 (준비 중)"}
       ]
     },
     {
-      "id": "spear", "label": "창병", "unitTypes": ["spear", "pike"], "icon": "unit:spear",
+      "id": "spear", "label": "창병", "unitTypes": ["spear"], "icon": "unit:spear",
       "nodes": [
         {"id":"spear.core","kind":"root","label":"창병","icon":"unit:spear","x":0,"y":0,"desc":"창병 계열 테크의 중심 — 무료 징집병도 창병 페이지 스탯을 받습니다 (징집병이 생기면 unitTypes 에 추가)"},
         {"id":"spear.attack","kind":"stat","stat":"attack","label":"창병 공격력","icon":"sword","x":0,"y":-185,"maxLevel":5,"cost":[200,300,400,500,600],"effects":{"attack":0.04}},
@@ -82,7 +101,7 @@
         {"id":"spear.special2","kind":"special","label":"특수 능력","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
         {"id":"spear.special3","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
         {"id":"spear.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"창병 특수 능력 자리 (준비 중)"},
-        {"id":"spear.unit1","kind":"unit","hidden":true,"revealedBy":"spear.special1","unitType":"pike","label":"파이크병","icon":"derived","x":340,"y":-340,"desc":"신규 병과 — 아주 긴 파이크로 앞 3열이 함께 찌르고 판금 흉갑으로 단단함. 특수능력 파이크 방진. 모병·재훈련(창병 ↔ 파이크병) 가능"},
+        {"id":"spear.unit1","kind":"unit","hidden":true,"revealedBy":"spear.special1","unitType":"pike","label":"파이크병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 아주 긴 파이크로 앞 3열이 함께 찌르고 판금 흉갑으로 단단함. 특수능력 파이크 방진. 모병·재훈련(창병 ↔ 파이크병) 가능"},
         {"id":"spear.unit2","kind":"unit","hidden":true,"label":"창방패병","icon":"derived","x":-304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 창방패병 (준비 중)"}
       ]
     },
@@ -103,7 +122,7 @@
       ]
     },
     {
-      "id": "archer", "label": "궁병", "unitTypes": ["archer", "crossbow"], "icon": "unit:archer",
+      "id": "archer", "label": "궁병", "unitTypes": ["archer"], "icon": "unit:archer",
       "nodes": [
         {"id":"archer.core","kind":"root","label":"궁병","icon":"unit:archer","x":0,"y":0,"desc":"궁병 계열 테크의 중심"},
         {"id":"archer.attack","kind":"stat","stat":"attack","label":"궁병 공격력","icon":"sword","x":0,"y":-185,"maxLevel":5,"cost":[200,300,400,500,600],"effects":{"attack":0.04}},
@@ -114,7 +133,7 @@
         {"id":"archer.special2","kind":"special","label":"화살 수","icon":"special","x":185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 화살 수 (준비 중)"},
         {"id":"archer.special3","kind":"special","label":"사거리","icon":"special","x":-185,"y":185,"comingSoon":true,"desc":"궁병 특수 능력 자리: 사거리 (준비 중)"},
         {"id":"archer.special4","kind":"special","label":"특수 능력","icon":"special","x":-185,"y":-185,"comingSoon":true,"desc":"궁병 특수 능력 자리 (준비 중)"},
-        {"id":"archer.unit1","kind":"unit","hidden":true,"revealedBy":"archer.special1","unitType":"crossbow","label":"쇠뇌병","icon":"derived","x":340,"y":-340,"desc":"신규 병과 — 쇠뇌로 빠르고 곧게 쏘는 직사 사격(관통력 50%). 장전이 느리고 사선이 막히면 쏘지 못함. 사슬갑옷·짧은 검으로 궁병보다 근접전에 강함. 모병·재훈련(궁병 ↔ 쇠뇌병) 가능"},
+        {"id":"archer.unit1","kind":"unit","hidden":true,"revealedBy":"archer.special1","unitType":"crossbow","label":"쇠뇌병","icon":"derived","x":440,"y":-440,"desc":"신규 병과 — 쇠뇌로 빠르고 곧게 쏘는 직사 사격(관통력 50%). 장전이 느리고 사선이 막히면 쏘지 못함. 사슬갑옷·짧은 검으로 궁병보다 근접전에 강함. 모병·재훈련(궁병 ↔ 쇠뇌병) 가능"},
         {"id":"archer.unit2","kind":"unit","hidden":true,"label":"장궁병","icon":"derived","x":304,"y":304,"comingSoon":true,"desc":"파생 병과 자리: 장궁병 (준비 중)"},
         {"id":"archer.unit3","kind":"unit","hidden":true,"label":"불화살 궁병","icon":"derived","x":-430,"y":0,"comingSoon":true,"desc":"파생 병과 자리: 불화살 궁병 (준비 중)"}
       ]

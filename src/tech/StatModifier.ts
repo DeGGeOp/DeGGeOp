@@ -34,15 +34,18 @@ export function addBonus(a: StatBonus, b: StatBonus): StatBonus {
   return out;
 }
 
-/** 노드별 단계 중 이 병과에 적용되는 효과 합 (단계당 효과 × 단계, 그 노드 페이지의 unitTypes 에 든 병과만) */
+/**
+ * 노드별 단계 중 이 병과에 적용되는 효과 합 (단계당 효과 × 단계).
+ * 적용 병과 = 노드의 effectTypes, 없으면 그 페이지의 unitTypes (기본 병과만).
+ * 파생 병과(파이크병·대방패병·쇠뇌병 …)는 페이지 unitTypes 에 없으므로 자기 묶음 노드(effectTypes = 그 병과)만 받음.
+ */
 export function techBonus(levels: TechLevels, unitType: UnitTypeId): StatBonus {
   let b: StatBonus = {};
   for (const [id, lv] of Object.entries(levels)) {
     const n = TECH_NODES.get(id);
     if (!n?.effects || lv <= 0) continue;
-    if (!TECH_PAGES.get(n.page)?.unitTypes?.includes(unitType)) continue;
-    // 노드가 적용 병과를 따로 정했으면 그 병과만 (예: 사거리 증가 = 일반 창병만, 파이크병 제외)
-    if (n.effectTypes && !n.effectTypes.includes(unitType)) continue;
+    const types = n.effectTypes ?? TECH_PAGES.get(n.page)?.unitTypes;
+    if (!types?.includes(unitType)) continue;
     const e: StatBonus = {};
     for (const [k, v] of Object.entries(n.effects) as [StatKey, number][]) e[k] = v * lv;
     b = addBonus(b, e);

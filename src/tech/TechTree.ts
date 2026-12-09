@@ -47,6 +47,10 @@ export interface TechNode {
   effectTypes?: UnitTypeId[];
   /** 병과 노드(kind unit): 등장하면 해금되는 병과 */
   unitType?: UnitTypeId;
+  /** 파생 병과 노드: 자기 묶음 원 비용 조정 (stat → 단계별 비용) */
+  groupCost?: Record<string, number[]>;
+  /** 파생 병과 묶음 노드: 그 묶음의 병과 노드 id (자동 생성) */
+  group?: string;
   /** 속한 페이지 (불러올 때 채움) */
   page: string;
 }
@@ -54,14 +58,22 @@ export interface TechNode {
 export interface TechPage {
   id: string;
   label: string;
-  /** 이 페이지 스탯이 적용되는 병과 (내정처럼 없으면 병과 스탯 없음) */
+  /** 이 페이지 원·별이 적용되는 기본 병과 (파생 병과 제외, 내정처럼 없으면 병과 스탯 없음) */
   unitTypes?: UnitTypeId[];
   icon: string;
   nodes: TechNode[];
 }
 
+/** 파생 병과 노드 묶음 템플릿 (data 의 derivedGroup) */
+interface DerivedGroupTemplate {
+  radius: number;
+  stats: { stat: string; dir: [number, number] }[];
+  specials: { key: string; dir: 'outward' | [number, number]; label: string; comingSoon?: boolean; desc?: string }[];
+}
+
 interface TechData {
   version: number;
+  derivedGroup?: DerivedGroupTemplate;
   stats: Record<string, { label: string; icon: string }>;
   /** 지도에 그릴 연결선 (적힌 것만) */
   connections?: [string, string][];
@@ -71,6 +83,61 @@ interface TechData {
 const data = raw as unknown as TechData;
 for (const p of data.pages) for (const n of p.nodes) n.page = p.id;
 
+/**
+ * 파생 병과 묶음 자동 생성: unitType 이 있는 병과 노드마다 원 4개(공·방·체·기력) + 별 자리.
+ * 원 비용·효과·최대 단계는 같은 페이지의 같은 stat 원을 복사 (병과 노드 groupCost 로 조정),
+ * 효과는 그 파생 병과에만 (effectTypes), 병과 노드와 함께 등장 (revealedBy 같음).
+ */
+function buildDerivedGroups() {
+  const t = data.derivedGroup;
+  if (!t) return;
+  data.connections ??= [];
+  for (const p of data.pages) {
+    for (const u of [...p.nodes]) {
+      if (u.kind !== 'unit' || !u.unitType || u.comingSoon) continue;
+      const add = (n: Omit<TechNode, 'page' | 'hidden' | 'revealedBy' | 'group'>) => {
+        const full: TechNode = { ...n, page: p.id, hidden: true, revealedBy: u.revealedBy, group: u.id };
+        p.nodes.push(full);
+        data.connections!.push([u.id, full.id]);
+      };
+      for (const s of t.stats) {
+        const base = p.nodes.find((x) => x.kind === 'stat' && x.stat === s.stat && !x.group);
+        if (!base) continue;
+        add({
+          id: `${u.id}.${s.stat}`,
+          kind: 'stat',
+          stat: s.stat,
+          label: `${u.label} ${data.stats[s.stat]?.label ?? s.stat}`,
+          icon: base.icon,
+          x: u.x + s.dir[0] * t.radius,
+          y: u.y + s.dir[1] * t.radius,
+          maxLevel: base.maxLevel,
+          cost: [...(u.groupCost?.[s.stat] ?? base.cost ?? [])],
+          effects: { ...base.effects },
+          effectTypes: [u.unitType],
+        });
+      }
+      for (const sp of t.specials) {
+        // 바깥쪽 대각선: 페이지 중심 → 병과 노드 방향
+        const d: [number, number] = sp.dir === 'outward' ? [Math.sign(u.x) || 1, Math.sign(u.y) || -1] : sp.dir;
+        const k = t.radius * 0.72;
+        add({
+          id: `${u.id}.${sp.key}`,
+          kind: 'special',
+          label: sp.label.replace('{unit}', u.label),
+          icon: 'special',
+          x: u.x + d[0] * k,
+          y: u.y + d[1] * k,
+          comingSoon: sp.comingSoon,
+          desc: sp.desc?.replace('{unit}', u.label),
+          effectTypes: [u.unitType],
+        });
+      }
+    }
+  }
+}
+buildDerivedGroups();
+
 // 보병 「방패 막기」: 단계·비용·적용 병과는 CONFIG.shieldBlock 이 정함 (json 값을 덮어씀)
 {
   const sb = data.pages.flatMap((p) => p.nodes).find((n) => n.id === 'infantry.special1');
@@ -79,8 +146,8 @@ for (const p of data.pages) for (const n of p.nodes) n.page = p.id;
     sb.cost = [...c.cost];
     sb.maxLevel = c.cost.length;
     sb.effects = { block: c.perLevel };
-    sb.effectTypes = c.heavyShield ? ['sword', 'heavyShield'] : ['sword'];
-    sb.desc = `근접 공격 막기 확률 +${Math.round(c.perLevel * 1000) / 10}%p/단계 (검방패병${c.heavyShield ? '·대방패병' : ''}). ${c.cost.length}단계 마스터 시 신규 병과 대방패병 해금`;
+    sb.effectTypes = ['sword'];
+    sb.desc = `근접 공격 막기 확률 +${Math.round(c.perLevel * 1000) / 10}%p/단계 (검방패병만 — 대방패병은 자기 노드 묶음). ${c.cost.length}단계 마스터 시 신규 병과 대방패병 해금`;
   }
 }
 
@@ -92,8 +159,8 @@ for (const p of data.pages) for (const n of p.nodes) n.page = p.id;
     pn.cost = [...c.cost];
     pn.maxLevel = c.cost.length;
     pn.effects = { penetration: c.perLevel };
-    pn.effectTypes = c.crossbow ? ['archer', 'crossbow'] : ['archer'];
-    pn.desc = `관통력 +${Math.round(c.perLevel * 100)}%/단계 — 상대 방어력을 그만큼 무시 (일반 궁병${c.crossbow ? '·쇠뇌병' : ''}). ${c.cost.length}단계 마스터 시 신규 병과 쇠뇌병 해금`;
+    pn.effectTypes = ['archer'];
+    pn.desc = `관통력 +${Math.round(c.perLevel * 100)}%/단계 — 상대 방어력을 그만큼 무시 (일반 궁병만 — 쇠뇌병은 고정 관통력 + 자기 노드 묶음). ${c.cost.length}단계 마스터 시 신규 병과 쇠뇌병 해금`;
   }
 }
 
@@ -350,6 +417,24 @@ export function upgradeNode(id: string): string | null {
   writeTech(s);
   syncTechUnits(s.levels);
   return null;
+}
+
+/** 파생 병과 묶음 노드들 (병과 노드 id) */
+export const groupNodes = (unitId: string) => TECH.nodes.filter((n) => n.group === unitId);
+/** 파생 병과 묶음 초기화 때 돌려받을 골드 */
+export const groupRefund = (s: TechSave, unitId: string) => Object.entries(s.paid).reduce((a, [id, g]) => a + (TECH_NODES.get(id)?.group === unitId ? g : 0), 0);
+/** 묶음에 찍은 단계가 있는지 */
+export const groupLevelsOn = (L: TechLevels, unitId: string) => Object.entries(L).some(([id, lv]) => lv > 0 && TECH_NODES.get(id)?.group === unitId);
+
+/** 파생 병과 묶음만 초기화 (병과 해금은 그대로). 돌려준 골드 */
+export function resetGroup(unitId: string): number {
+  const s = loadTech();
+  const back = groupRefund(s, unitId);
+  for (const id of Object.keys(s.levels)) if (TECH_NODES.get(id)?.group === unitId) delete s.levels[id];
+  for (const id of Object.keys(s.paid)) if (TECH_NODES.get(id)?.group === unitId) delete s.paid[id];
+  writeTech(s);
+  addGold(back);
+  return back;
 }
 
 /** 페이지 초기화: 페이지 하나를 모두 풀고 낸 골드를 100% 돌려받음. 돌려준 골드 */
